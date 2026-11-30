@@ -84,6 +84,7 @@ Every file, with a one-line purpose.
 | `babel.config.js` | `babel-preset-expo`, which wires the Reanimated worklets plugin. |
 | `vitest.config.ts` | Node-environment test runner for the pure engine. |
 | `.gitignore` | Ignores node_modules, the generated `android/`, build output, secrets. |
+| `.gitattributes` | Normalises the line endings to LF so the generated Android project is identical on every machine. |
 | `assets/` | The icon, the splash image and the Android adaptive icons. |
 | `index.ts` | Not used. `expo-router/entry` is the entry point. |
 
@@ -370,6 +371,7 @@ Choices the documents did not specify, or where a lean was needed.
 | 27 | Every day key is a local calendar date, never a UTC date. | The day loop runs on the user's wall clock: the plan is revealed at their wake time and the day closes at their Complete Day time. `new Date().toISOString().slice(0, 10)` returns the UTC date, which is the wrong day for every user whose offset is not zero. `dateKey` and `addDaysKey` in `src/engine/timers.ts` are the only way to make a day key now. |
 | 28 | `Profile.onboarded` records that the Awakening finished. | The first-run check used "the letter is empty", but the letter can be cleared later in Settings, which sent the user back to onboarding. A flag separates "has never been through the Awakening" from "has no letter". |
 | 29 | The Kotlin package extends `BaseReactPackage`, not `ReactPackage`. | React Native 0.88 in bridgeless mode only calls `createNativeModules` when legacy interop is enabled. A plain `ReactPackage` is never asked for its modules, so the bridge would resolve to null at runtime. `BaseReactPackage.getModule` is the lazy path the New Architecture uses. |
+| 30 | Reduced motion is a global setting, not a per-screen one. | `ReducedMotionConfig` with `ReduceMotion.System` sits in the root layout, so every Reanimated animation in the app respects the system setting. The Core keeps its own check because Skia draws outside Reanimated. |
 
 ---
 
@@ -410,8 +412,11 @@ Choices the documents did not specify, or where a lean was needed.
 
 ## 6. Next steps
 
-1. Push to GitHub and run the workflow. Fix whatever the first Gradle build
-   reports, then confirm that the debug APK installs on a real device.
+1. **Push the repository to GitHub.** The local history exists (branch `main`),
+   but there is no remote and no GitHub CLI on this machine. Create the
+   repository, add the remote, push, and run the workflow. Fix whatever the
+   first Gradle build reports, then confirm that the debug APK installs on a
+   real device.
 2. On the device: grant Usage Access, grant Health Connect, allow the
    overlay, then play one full day — awaken, plan, complete, return.
 3. Run the pre-ship checklist (design.md 21) on every screen on a mid-range

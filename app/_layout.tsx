@@ -22,6 +22,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { ReduceMotion, ReducedMotionConfig } from 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { StoreProvider } from '../src/state/store';
@@ -60,6 +61,9 @@ export default function RootLayout(): React.ReactElement {
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
         <StoreProvider>
+          {/* Every animation in the app respects the system setting for
+              reduced motion (docs/design.md 8). */}
+          <ReducedMotionConfig mode={ReduceMotion.System} />
           <StatusBar style="light" />
           <Stack
             screenOptions={{
