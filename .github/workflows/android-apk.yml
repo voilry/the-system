@@ -96,7 +96,7 @@ jobs:
             echo "::group::The build failed"
             grep -E "^e: |error:|FAILURE:|What went wrong|^Caused by:|\* What went wrong" ../build-debug.log | head -n 60 || true
             echo "::endgroup::"
-            grep -E "^e: |error:" ../build-debug.log | head -n 30 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/^/::error ::/' || true
+            grep -E "^e: |error:" ../build-debug.log | head -n 30 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/^/::error::/' || true
             exit 1
           fi
 
@@ -109,7 +109,7 @@ jobs:
             echo "::group::The release build failed"
             grep -E "^e: |error:|FAILURE:|What went wrong|^Caused by:" ../build-release.log | head -n 60 || true
             echo "::endgroup::"
-            grep -E "^e: |error:" ../build-release.log | head -n 30 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/^/::error ::/' || true
+            grep -E "^e: |error:" ../build-release.log | head -n 30 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/^/::error::/' || true
             exit 1
           fi
 

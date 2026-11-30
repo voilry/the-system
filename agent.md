@@ -61,6 +61,8 @@ pipeline always produces something installable.
   economy, the data. It wins on all behaviour and logic.
 - `docs/design.md` — look, type, colour, motion, components, screens. It wins
   on everything visual.
+- `docs/build-status.md` — the APK pipeline: what was built, what broke, what
+  is still unknown about the Kotlin, and the order to fix it in.
 
 Where either document marks something *(proposed)* or lists it under open
 decisions, the stated lean is the default. Each lean is recorded in section 5
@@ -87,6 +89,14 @@ Every file, with a one-line purpose.
 | `.gitattributes` | Normalises the line endings to LF so the generated Android project is identical on every machine. |
 | `assets/` | The icon, the splash image and the Android adaptive icons. |
 | `index.ts` | Not used. `expo-router/entry` is the entry point. |
+
+### `docs/`
+
+| Path | Purpose |
+|---|---|
+| `docs/plan.md` | The behaviour source of truth: the idea, the engine, the economy, the data. |
+| `docs/design.md` | The visual source of truth: colour, type, motion, components, screens. |
+| `docs/build-status.md` | The APK pipeline: the three CI runs, the open log-visibility issue, the likely Kotlin failures, the fix order. |
 
 ### `app/` — routes (Expo Router)
 
@@ -384,16 +394,23 @@ Choices the documents did not specify, or where a lean was needed.
    not against a compiler. The bridge was reviewed against the React Native
    0.88 sources in `node_modules` for the package API and the
    `ActivityEventListener` signature, but a compiler is still the judge.
-2. **The plan quality prototype (plan.md 23, step 0) has not been run.** It
+   **The full record is in `docs/build-status.md`.**
+2. **The build output cannot be read from this machine.** GitHub gates the
+   job log and the artifact download behind a signed-in account. The
+   unauthenticated API works but is rate-limited. The fix is to publish the
+   log where it can be read without a login: job annotations with the correct
+   `::error::` syntax, the job summary, and a `ci-logs` branch. Only the
+   first of the three is done.
+3. **The plan quality prototype (plan.md 23, step 0) has not been run.** It
    needs a human to play five to seven fake days against the planner and judge
    whether the plans adapt, avoid repetition and feel personal. The engine
    supports it; the judgement does not belong to the agent.
-3. **No provider endpoint is configured by default.** The planner needs a
+4. **No provider endpoint is configured by default.** The planner needs a
    base URL, model and API key in Settings. Without one, the app runs on the
    starter plan.
-4. **Health Connect is implemented but untested on a device.** The permission
+5. **Health Connect is implemented but untested on a device.** The permission
    flow and the read path are written; the verification pass is still open.
-5. **Auto-run is best-effort by design.** Some manufacturers kill the
+6. **Auto-run is best-effort by design.** Some manufacturers kill the
    background job. Complete Day always works.
 
 ### What is verified, and how
@@ -405,20 +422,21 @@ Choices the documents did not specify, or where a lean was needed.
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
-| Kotlin compile | GitHub Actions | **Not yet run.** |
+| Kotlin compile | GitHub Actions | **Ran and failed.** The `apk` job reaches `assembleDebug` and fails on the first Kotlin compile. The compiler output is not readable from this machine — see `docs/build-status.md`. |
 | On-device pass | Manual | **Not yet run.** |
 
 ---
 
 ## 6. Next steps
 
-1. **Push the repository to GitHub.** The local history exists (branch `main`),
-   but there is no remote and no GitHub CLI on this machine. Create the
-   repository, add the remote, push, and run the workflow. Fix whatever the
-   first Gradle build reports, then confirm that the debug APK installs on a
-   real device.
-2. On the device: grant Usage Access, grant Health Connect, allow the
-   overlay, then play one full day — awaken, plan, complete, return.
+1. **The APK build is on hold at the user's request.** The current issues are
+   written down in `docs/build-status.md`: the three CI runs, the
+   log-visibility problem, the six most likely Kotlin failures, and the order
+   to fix them in. The `::error::` annotation syntax is already corrected in
+   the workflow; the log branch and the job summary are not.
+2. On the device, once an APK exists: grant Usage Access, grant Health
+   Connect, allow the overlay, then play one full day — awaken, plan,
+   complete, return.
 3. Run the pre-ship checklist (design.md 21) on every screen on a mid-range
    Android at 360×800 and 412×915, with the system font scale at 100% and
    130%, and with reduced motion on.
