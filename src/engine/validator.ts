@@ -1,0 +1,697 @@
+/**
+ * THE SYSTEM — the plan validator.
+ *
+ * Source of truth: docs/plan.md 6.3 step 7 ("Code checks the plan against
+ * schema, budgets, bounds and safety. A local similarity check rejects
+ * quests that are too close to recent ones. Failures are bounced back with
+ * specific errors for a limited number of retries."), 8 (safety floor),
+ * 9 (economy ceilings), 10.5 (prediction calibration) and 13 (frozen rules).
+ *
+ * The validator is pure: it never mutates and never performs IO.
+ */
+
+import {
+  DAILY_REWARD_MULTIPLIER,
+  INTERRUPT_RULES,
+  MODE_RULES,
+  PLAN_LIMITS,
+  PRICE_BOUNDS,
+  REWARD_CEILINGS,
+  SAFETY_FLOOR,
+  STAKE_CEILINGS,
+  TIMER_BOUNDS,
+} from './budgets';
+import { PlanSchema } from './planSchema';
+import type {
+  IntensityMode,
+  Plan,
+  Quest,
+  QuestReward,
+  ValidationIssue,
+  ValidationResult,
+} from './types';
+
+export interface ValidationContext {
+  mode: IntensityMode;
+  /** Titles and objectives of recently issued quests, used for anti-repetition. */
+  recentQuestTexts?: string[];
+  /** Recently used reply lines. */
+  recentReplyTexts?: string[];
+  /** The user has reported an injury or pain. */
+  injuryReported?: boolean;
+  /** Consecutive days already spent without a rest, recovery or catch-up day. */
+  consecutiveNonRestDays?: number;
+  /** Which signals the user has agreed to share. */
+  sharedUsage?: boolean;
+  sharedHealth?: boolean;
+  /** Maximum allowed similarity against recent quests. */
+  maxSimilarity?: number;
+}
+
+const DEFAULT_MAX_SIMILARITY = 0.72;
+
+const STOP_WORDS = new Set([
+  'the', 'a', 'an', 'and', 'or', 'to', 'of', 'in', 'on', 'for', 'with', 'your', 'you', 'do',
+  'is', 'it', 'at', 'by', 'from', 'as', 'be', 'this', 'that', 'then', 'after', 'before', 'over',
+]);
+
+export function normalizeText(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((word) => word.length > 0 && !STOP_WORDS.has(word))
+    .join(' ');
+}
+
+/** Local similarity: token Jaccard. Cheap, offline, no model needed. */
+export function jaccardSimilarity(a: string, b: string): number {
+  const setA = new Set(normalizeText(a).split(' ').filter(Boolean));
+  const setB = new Set(normalizeText(b).split(' ').filter(Boolean));
+  if (setA.size === 0 || setB.size === 0) return 0;
+  let intersection = 0;
+  for (const token of setA) if (setB.has(token)) intersection += 1;
+  const union = setA.size + setB.size - intersection;
+  return union === 0 ? 0 : intersection / union;
+}
+
+const isValidClock = (value: string): boolean => /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+
+function sumRewards(rewards: QuestReward[]): QuestReward {
+  return rewards.reduce(
+    (acc, reward) => ({
+      xp: acc.xp + reward.xp,
+      gold: acc.gold + reward.gold,
+      keys: acc.keys + reward.keys,
+    }),
+    { xp: 0, gold: 0, keys: 0 },
+  );
+}
+
+function questText(quest: Quest): string {
+  return `${quest.title} ${quest.objective} ${quest.needTag}`;
+}
+
+function allQuests(plan: Plan): Quest[] {
+  return [...plan.dungeons.flatMap((d) => d.floors), ...plan.quests];
+}
+
+function containsAny(text: string, phrases: readonly string[]): string | undefined {
+  const lower = text.toLowerCase();
+  return phrases.find((phrase) => lower.includes(phrase));
+}
+
+/**
+ * Validate a plan. Errors reject the plan; warnings are recorded and shown
+ * to the planner but do not block the day.
+ */
+export function validatePlan(input: unknown, context: ValidationContext): ValidationResult {
+  const issues: ValidationIssue[] = [];
+  const parsed = PlanSchema.safeParse(input);
+
+  if (!parsed.success) {
+    for (const issue of parsed.error.issues) {
+      issues.push({
+        path: issue.path.join('.') || 'plan',
+        message: issue.message,
+        severity: 'error',
+      });
+    }
+    return { ok: false, issues };
+  }
+
+  const plan: Plan = { ...(parsed.data as Omit<Plan, 'state'>), state: 'validated' };
+  const mode = context.mode;
+  const ceilings = REWARD_CEILINGS[mode];
+  const stakeCeilings = STAKE_CEILINGS[mode];
+  const quests = allQuests(plan);
+
+  /* ---------------- identity ---------------- */
+
+  const ids = new Set<string>();
+  for (const quest of quests) {
+    if (ids.has(quest.id)) {
+      issues.push({ path: `quests.${quest.id}.id`, message: 'Duplicate quest id', severity: 'error' });
+    }
+    ids.add(quest.id);
+  }
+  const dungeonIds = new Set<string>();
+  for (const dungeon of plan.dungeons) {
+    if (dungeonIds.has(dungeon.id)) {
+      issues.push({ path: `dungeons.${dungeon.id}.id`, message: 'Duplicate dungeon id', severity: 'error' });
+    }
+    dungeonIds.add(dungeon.id);
+  }
+
+  /* ---------------- dungeon shape ---------------- */
+
+  if (plan.dungeons.length > PLAN_LIMITS.maxActiveDungeons) {
+    issues.push({
+      path: 'dungeons',
+      message: `At most ${PLAN_LIMITS.maxActiveDungeons} active dungeon per day`,
+      severity: 'error',
+    });
+  }
+
+  for (const dungeon of plan.dungeons) {
+    if (dungeon.floors.length < PLAN_LIMITS.minFloors || dungeon.floors.length > PLAN_LIMITS.maxFloors) {
+      issues.push({
+        path: `dungeons.${dungeon.id}.floors`,
+        message: `A dungeon has ${PLAN_LIMITS.minFloors} to ${PLAN_LIMITS.maxFloors} floors`,
+        severity: 'error',
+      });
+    }
+    const bossFlags = dungeon.floors.map((floor) => floor.isBoss === true);
+    if (bossFlags.some(Boolean)) {
+      const bossIndex = bossFlags.indexOf(true);
+      if (bossIndex !== dungeon.floors.length - 1) {
+        issues.push({
+          path: `dungeons.${dungeon.id}.floors`,
+          message: 'The boss floor must be the last floor',
+          severity: 'error',
+        });
+      }
+    }
+    if (!isValidClock(dungeon.window.start) || !isValidClock(dungeon.window.end)) {
+      issues.push({
+        path: `dungeons.${dungeon.id}.window`,
+        message: 'Window times must be HH:mm',
+        severity: 'error',
+      });
+    }
+    if (dungeon.window.start >= dungeon.window.end) {
+      issues.push({
+        path: `dungeons.${dungeon.id}.window`,
+        message: 'Window must end after it starts',
+        severity: 'error',
+      });
+    }
+  }
+
+  /* ---------------- per-quest bounds ---------------- */
+
+  for (const quest of quests) {
+    const path = `quests.${quest.id}`;
+    const bounds = TIMER_BOUNDS[quest.timer.kind] ?? TIMER_BOUNDS['start-within'];
+    if (quest.timer.minutes < bounds.min || quest.timer.minutes > bounds.max) {
+      issues.push({
+        path: `${path}.timer.minutes`,
+        message: `Timer must be between ${bounds.min} and ${bounds.max} minutes for ${quest.timer.kind}`,
+        severity: 'error',
+      });
+    }
+    if (quest.timer.minutes > SAFETY_FLOOR.maxSingleQuestMinutes) {
+      issues.push({
+        path: `${path}.timer.minutes`,
+        message: `A single quest may not exceed ${SAFETY_FLOOR.maxSingleQuestMinutes} minutes`,
+        severity: 'error',
+      });
+    }
+    if (quest.timer.kind === 'finish-by') {
+      if (!quest.timer.deadline || !isValidClock(quest.timer.deadline)) {
+        issues.push({
+          path: `${path}.timer.deadline`,
+          message: 'A finish-by quest needs a deadline clock time in HH:mm',
+          severity: 'error',
+        });
+      }
+    } else if (quest.timer.deadline !== undefined) {
+      issues.push({
+        path: `${path}.timer.deadline`,
+        message: 'Only a finish-by quest carries a deadline',
+        severity: 'warning',
+      });
+    }
+    if (quest.reward.xp > ceilings.xp || quest.reward.gold > ceilings.gold || quest.reward.keys > ceilings.keys) {
+      issues.push({
+        path: `${path}.reward`,
+        message: `Reward exceeds the ${mode} ceiling (xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys})`,
+        severity: 'error',
+      });
+    }
+    if (quest.stakes) {
+      if (
+        quest.stakes.xp > stakeCeilings.xp ||
+        quest.stakes.gold > stakeCeilings.gold ||
+        quest.stakes.keys > stakeCeilings.keys
+      ) {
+        issues.push({
+          path: `${path}.stakes`,
+          message: `Stakes exceed the ${mode} ceiling (xp ${stakeCeilings.xp}, gold ${stakeCeilings.gold}, keys ${stakeCeilings.keys})`,
+          severity: 'error',
+        });
+      }
+      if (quest.stakes.rankStep && mode === 'standard') {
+        issues.push({
+          path: `${path}.stakes.rankStep`,
+          message: 'Standard mode never drops a rank',
+          severity: 'error',
+        });
+      }
+    }
+    if (quest.verification === 'usage-data' && context.sharedUsage === false) {
+      issues.push({
+        path: `${path}.verification`,
+        message: 'Usage Access is not shared, so this quest cannot be verified by usage data',
+        severity: 'error',
+      });
+    }
+    if (quest.verification === 'health-connect' && context.sharedHealth === false) {
+      issues.push({
+        path: `${path}.verification`,
+        message: 'Health Connect is not shared, so this quest cannot be verified by Health Connect',
+        severity: 'error',
+      });
+    }
+    if (quest.target.unit.toLowerCase().includes('minute') && quest.target.value > quest.timer.minutes) {
+      issues.push({
+        path: `${path}.target.value`,
+        message: 'Target minutes cannot exceed the timer',
+        severity: 'error',
+      });
+    }
+  }
+
+  /* ---------------- day budgets ---------------- */
+
+  if (quests.length < PLAN_LIMITS.minQuestsPerDay) {
+    issues.push({
+      path: 'quests',
+      message: 'A day must offer at least one quest',
+      severity: 'error',
+    });
+  }
+  if (quests.length > PLAN_LIMITS.maxQuestsPerDay) {
+    issues.push({
+      path: 'quests',
+      message: `A day may not offer more than ${PLAN_LIMITS.maxQuestsPerDay} quests`,
+      severity: 'error',
+    });
+  }
+  if (plan.quests.length > PLAN_LIMITS.maxStandaloneQuests) {
+    issues.push({
+      path: 'quests',
+      message: `At most ${PLAN_LIMITS.maxStandaloneQuests} quests may sit outside a dungeon`,
+      severity: 'error',
+    });
+  }
+
+  const totalMinutes = quests.reduce((sum, quest) => sum + quest.timer.minutes, 0);
+  if (totalMinutes > PLAN_LIMITS.maxDailyEffortMinutes) {
+    issues.push({
+      path: 'quests',
+      message: `Daily effort ${totalMinutes} minutes exceeds the ${PLAN_LIMITS.maxDailyEffortMinutes} minute cap`,
+      severity: 'error',
+    });
+  }
+
+  const totals = sumRewards(quests.map((quest) => quest.reward));
+  const dailyCeiling = {
+    xp: ceilings.xp * DAILY_REWARD_MULTIPLIER[mode],
+    gold: ceilings.gold * DAILY_REWARD_MULTIPLIER[mode],
+    keys: ceilings.keys * DAILY_REWARD_MULTIPLIER[mode],
+  };
+  if (totals.xp > dailyCeiling.xp || totals.gold > dailyCeiling.gold || totals.keys > dailyCeiling.keys) {
+    issues.push({
+      path: 'quests.reward',
+      message: `Daily reward total exceeds the ${mode} daily budget`,
+      severity: 'error',
+    });
+  }
+
+  /* ---------------- sealed content caps ---------------- */
+
+  const interrupts = plan.sealed.filter((event) => event.kind === 'interrupt');
+  if (interrupts.length > PLAN_LIMITS.maxInterruptEventsPerDay) {
+    issues.push({
+      path: 'sealed',
+      message: `At most ${PLAN_LIMITS.maxInterruptEventsPerDay} interrupts per day`,
+      severity: 'error',
+    });
+  }
+  for (const interrupt of interrupts) {
+    if (!interrupt.quest) {
+      issues.push({ path: `sealed.${interrupt.id}`, message: 'An interrupt needs a quest', severity: 'error' });
+      continue;
+    }
+    if (interrupt.quest.timer.minutes > INTERRUPT_RULES.maxQuestMinutes) {
+      issues.push({
+        path: `sealed.${interrupt.id}.quest.timer.minutes`,
+        message: `Interrupts are small: at most ${INTERRUPT_RULES.maxQuestMinutes} minutes`,
+        severity: 'error',
+      });
+    }
+    if (interrupt.quest.target.value > INTERRUPT_RULES.maxQuestTargetValue) {
+      issues.push({
+        path: `sealed.${interrupt.id}.quest.target.value`,
+        message: `Interrupts are small: at most ${INTERRUPT_RULES.maxQuestTargetValue} repetitions`,
+        severity: 'error',
+      });
+    }
+    if (!isValidClock(interrupt.window.start) || !isValidClock(interrupt.window.end)) {
+      issues.push({
+        path: `sealed.${interrupt.id}.window`,
+        message: 'Window times must be HH:mm',
+        severity: 'error',
+      });
+    }
+  }
+
+  const totalQuestions = plan.questionCards.length + plan.sealed.filter((event) => event.kind === 'question').length;
+  if (totalQuestions > PLAN_LIMITS.maxQuestionCardsPerDay) {
+    issues.push({
+      path: 'questionCards',
+      message: `At most ${PLAN_LIMITS.maxQuestionCardsPerDay} question cards per day`,
+      severity: 'error',
+    });
+  }
+  for (const card of plan.questionCards) {
+    if (card.type === 'single-choice' || card.type === 'multi-select' || card.type === 'ranking') {
+      if (!card.options || card.options.length < 2) {
+        issues.push({
+          path: `questionCards.${card.id}.options`,
+          message: 'Choice and ranking cards need at least two options',
+          severity: 'error',
+        });
+      }
+    }
+    if (card.type === 'slider') {
+      if (card.min === undefined || card.max === undefined || card.max <= card.min) {
+        issues.push({
+          path: `questionCards.${card.id}`,
+          message: 'A slider needs a min below its max',
+          severity: 'error',
+        });
+      }
+    }
+  }
+
+  /* ---------------- contingencies ---------------- */
+
+  for (const rule of plan.contingencies) {
+    const effectRef = rule.effect.type === 'reveal' || rule.effect.type === 'fire-interrupt' || rule.effect.type === 'fire-question' || rule.effect.type === 'reroll'
+      ? rule.effect.refId
+      : rule.effect.refId;
+    const known =
+      plan.sealed.some((event) => event.id === effectRef) ||
+      quests.some((quest) => quest.id === effectRef) ||
+      plan.questionCards.some((card) => card.id === effectRef);
+    if (!known) {
+      issues.push({
+        path: `contingencies.${rule.id}.effect.refId`,
+        message: 'Contingency points at something that does not exist in this plan',
+        severity: 'error',
+      });
+    }
+  }
+
+  /* ---------------- reply lines ---------------- */
+
+  for (const quest of quests) {
+    if (!plan.replyLines[quest.id]) {
+      issues.push({
+        path: `replyLines.${quest.id}`,
+        message: 'Every quest needs a set of pre-written reply lines',
+        severity: 'error',
+      });
+    }
+  }
+
+  /* ---------------- market stock ---------------- */
+
+  for (const item of plan.marketStock) {
+    if (item.price < PRICE_BOUNDS.min && item.currency !== 'shards') {
+      issues.push({
+        path: `marketStock.${item.id}.price`,
+        message: `Price below the floor of ${PRICE_BOUNDS.min}`,
+        severity: 'error',
+      });
+    }
+    if (item.price > PRICE_BOUNDS.max && item.currency !== 'shards') {
+      issues.push({
+        path: `marketStock.${item.id}.price`,
+        message: `Price above the ceiling of ${PRICE_BOUNDS.max}`,
+        severity: 'error',
+      });
+    }
+    if (item.effect?.type === 'xp-boost') {
+      if (item.effect.multiplier > 1.5 || item.effect.minutes > 60) {
+        issues.push({
+          path: `marketStock.${item.id}.effect`,
+          message: 'An xp boost may not exceed 1.5x for 60 minutes',
+          severity: 'error',
+        });
+      }
+    }
+    if (item.effect?.type === 'lift-cooldown' && item.effect.minutes > INTERRUPT_RULES.declineCooldownMinutes) {
+      issues.push({
+        path: `marketStock.${item.id}.effect`,
+        message: 'A cooldown lift may not exceed the full decline cooldown',
+        severity: 'error',
+      });
+    }
+  }
+
+  /* ---------------- safety floor ---------------- */
+
+  for (const quest of quests) {
+    const text = `${quest.title} ${quest.objective} ${quest.target.unit}`;
+    const forbidden = containsAny(text, SAFETY_FLOOR.forbiddenPhrases);
+    if (forbidden) {
+      issues.push({
+        path: `quests.${quest.id}`,
+        message: `Safety floor: "${forbidden}" is not allowed`,
+        severity: 'error',
+      });
+    }
+    const forbiddenUnit = SAFETY_FLOOR.forbiddenUnits.find((unit) =>
+      quest.target.unit.toLowerCase().includes(unit),
+    );
+    if (forbiddenUnit) {
+      issues.push({
+        path: `quests.${quest.id}.target.unit`,
+        message: `Safety floor: "${forbiddenUnit}" style targets are not allowed`,
+        severity: 'error',
+      });
+    }
+    const injuryPhrase = containsAny(text, SAFETY_FLOOR.injuryPhrases);
+    if (injuryPhrase) {
+      issues.push({
+        path: `quests.${quest.id}`,
+        message: `Safety floor: "${injuryPhrase}" trains through a reported injury`,
+        severity: 'error',
+      });
+    }
+    if (context.injuryReported) {
+      const sensitive = SAFETY_FLOOR.injurySensitiveUnits.find((unit) =>
+        quest.target.unit.toLowerCase().includes(unit),
+      );
+      if (sensitive) {
+        issues.push({
+          path: `quests.${quest.id}.target.unit`,
+          message: 'Safety floor: no training load while an injury is reported',
+          severity: 'error',
+        });
+      }
+    }
+  }
+
+  const highIntensity = quests.filter((quest) => quest.timer.minutes >= 45).length;
+  if (highIntensity > SAFETY_FLOOR.maxHighIntensityQuestsPerDay) {
+    issues.push({
+      path: 'quests',
+      message: `Safety floor: at most ${SAFETY_FLOOR.maxHighIntensityQuestsPerDay} long quests per day`,
+      severity: 'error',
+    });
+  }
+
+  const consecutive = context.consecutiveNonRestDays ?? 0;
+  if (consecutive >= SAFETY_FLOOR.maxConsecutiveNonRestDays && plan.dayType === 'normal') {
+    issues.push({
+      path: 'dayType',
+      message: 'Rest cadence: the day must be recovery, rest or catch-up',
+      severity: 'error',
+    });
+  }
+  if (consecutive >= SAFETY_FLOOR.maxConsecutiveNonRestDays && plan.dayType === 'boss-day') {
+    issues.push({
+      path: 'dayType',
+      message: 'Rest cadence: a boss day cannot follow three full days',
+      severity: 'error',
+    });
+  }
+
+  /* ---------------- prediction calibration ---------------- */
+
+  const meanPrediction =
+    quests.length === 0 ? 0 : quests.reduce((sum, quest) => sum + quest.predictedCompletion, 0) / quests.length;
+  if (Math.abs(meanPrediction - plan.predictions.dayCompletion) > 0.25) {
+    issues.push({
+      path: 'predictions.dayCompletion',
+      message: 'Day prediction does not match the average quest prediction',
+      severity: 'error',
+    });
+  }
+  if (Math.abs(plan.predictions.dayCompletion - modeTargetCompletion(mode)) > 0.3) {
+    issues.push({
+      path: 'predictions.dayCompletion',
+      message: `Day prediction is far from the ${mode} target`,
+      severity: 'warning',
+    });
+  }
+
+  /* ---------------- anti-repetition ---------------- */
+
+  const maxSimilarity = context.maxSimilarity ?? DEFAULT_MAX_SIMILARITY;
+  const recent = context.recentQuestTexts ?? [];
+  const seenTexts = new Map<string, string>();
+  for (const quest of quests) {
+    const text = questText(quest);
+    const key = normalizeText(quest.title);
+    if (seenTexts.has(key)) {
+      issues.push({
+        path: `quests.${quest.id}.title`,
+        message: 'Two quests in the same plan share a title',
+        severity: 'error',
+      });
+    }
+    seenTexts.set(key, quest.id);
+    for (const previous of recent) {
+      const score = jaccardSimilarity(text, previous);
+      if (score >= maxSimilarity) {
+        issues.push({
+          path: `quests.${quest.id}.title`,
+          message: `Too close to a recent quest (similarity ${score.toFixed(2)})`,
+          severity: 'error',
+        });
+        break;
+      }
+    }
+  }
+
+  const recentReplies = context.recentReplyTexts ?? [];
+  for (const [questId, set] of Object.entries(plan.replyLines)) {
+    for (const [variant, line] of Object.entries(set)) {
+      for (const previous of recentReplies) {
+        if (jaccardSimilarity(line, previous) >= maxSimilarity) {
+          issues.push({
+            path: `replyLines.${questId}.${variant}`,
+            message: `Reply line repeats a recent line (similarity ${jaccardSimilarity(line, previous).toFixed(2)})`,
+            severity: 'warning',
+          });
+          break;
+        }
+      }
+    }
+  }
+
+  /* ---------------- copy rules ---------------- */
+
+  for (const quest of quests) {
+    if (/\b[A-Z]{3,}\b/.test(quest.title) || /\b[A-Z]{3,}\b/.test(quest.objective)) {
+      issues.push({
+        path: `quests.${quest.id}.title`,
+        message: 'Copy must not use all caps',
+        severity: 'warning',
+      });
+    }
+    if (quest.title.split(/\s+/).length > 4) {
+      issues.push({
+        path: `quests.${quest.id}.title`,
+        message: 'Titles are four words or fewer',
+        severity: 'warning',
+      });
+    }
+  }
+  if (plan.focus.split(/\s+/).length > 10) {
+    issues.push({ path: 'focus', message: 'The System line is ten words or fewer', severity: 'warning' });
+  }
+
+  const hasError = issues.some((issue) => issue.severity === 'error');
+  return {
+    ok: !hasError,
+    plan: hasError ? undefined : plan,
+    issues,
+  };
+}
+
+export function modeTargetCompletion(mode: IntensityMode): number {
+  return MODE_RULES[mode].targetCompletion;
+}
+
+/**
+ * plan.md 6.3b — when the planning call fails, code runs a scaled-down
+ * version of the previous plan so the world never goes dark.
+ */
+export function scaleDownPlan(previous: Plan, mode: IntensityMode): Plan {
+  const factor = 0.6;
+  const scaleQuest = (quest: Quest): Quest => ({
+    ...quest,
+    timer: {
+      ...quest.timer,
+      minutes: Math.max(TIMER_BOUNDS[quest.timer.kind]?.min ?? 5, Math.round(quest.timer.minutes * factor)),
+    },
+    reward: {
+      xp: Math.max(1, Math.round(quest.reward.xp * factor)),
+      gold: Math.max(1, Math.round(quest.reward.gold * factor)),
+      keys: quest.reward.keys,
+    },
+    predictedCompletion: Math.min(1, quest.predictedCompletion + 0.1),
+  });
+
+  const dungeons = previous.dungeons.map((dungeon) => ({
+    ...dungeon,
+    floors: dungeon.floors.map(scaleQuest),
+  }));
+
+  const quests = previous.quests.map(scaleQuest);
+
+  const totalMinutes = [...dungeons.flatMap((d) => d.floors), ...quests].reduce(
+    (sum, quest) => sum + quest.timer.minutes,
+    0,
+  );
+
+  // If the scaled plan still exceeds the daily budget, drop trailing quests.
+  const trimmed: Quest[] = [];
+  const trimmedDungeonFloors = new Map<string, Quest[]>();
+  let running = 0;
+  for (const dungeon of dungeons) {
+    const kept: Quest[] = [];
+    for (const floor of dungeon.floors) {
+      if (running + floor.timer.minutes > PLAN_LIMITS.maxDailyEffortMinutes) break;
+      kept.push(floor);
+      running += floor.timer.minutes;
+    }
+    trimmedDungeonFloors.set(dungeon.id, kept);
+  }
+  for (const quest of quests) {
+    if (running + quest.timer.minutes > PLAN_LIMITS.maxDailyEffortMinutes) break;
+    trimmed.push(quest);
+    running += quest.timer.minutes;
+  }
+
+  const usedIds = new Set<string>();
+  const finalDungeonFloors = new Map<string, Quest[]>();
+  for (const dungeon of dungeons) {
+    const floors = (trimmedDungeonFloors.get(dungeon.id) ?? []).filter((floor) => {
+      if (usedIds.has(floor.id)) return false;
+      usedIds.add(floor.id);
+      return true;
+    });
+    if (floors.length >= PLAN_LIMITS.minFloors) finalDungeonFloors.set(dungeon.id, floors);
+  }
+
+  return {
+    ...previous,
+    id: `${previous.id}-fallback`,
+    state: 'validated',
+    dungeons: dungeons
+      .filter((dungeon) => finalDungeonFloors.has(dungeon.id))
+      .map((dungeon) => ({ ...dungeon, floors: finalDungeonFloors.get(dungeon.id) as Quest[] })),
+    quests: trimmed,
+    dayType: totalMinutes > PLAN_LIMITS.maxDailyEffortMinutes ? 'recovery' : previous.dayType,
+    predictions: {
+      dayCompletion: Math.min(1, (previous.predictions.dayCompletion + 0.1) * modeTargetCompletion(mode) * 2),
+    },
+  };
+}

@@ -1,0 +1,286 @@
+/**
+ * THE SYSTEM — the Core.
+ *
+ * Source of truth: docs/design.md 10 (the Core). One living thing: a soft
+ * organic bone form that morphs with rank, breathes, carries a liquid ember
+ * fill while a quest runs, opens into an arch when the day is ready to close
+ * and blooms to take over when an interrupt arrives.
+ *
+ * Interaction: tap does the primary thing for the current state. Press and
+ * hold contracts the form and reveals one quiet line of context.
+ */
+
+import * as Haptics from 'expo-haptics';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, Pressable, StyleSheet } from 'react-native';
+import {
+  Canvas,
+  Fill,
+  Group,
+  LinearGradient,
+  Path,
+  Rect,
+  Skia,
+  usePathValue,
+  vec,
+} from '@shopify/react-native-skia';
+import Animated, {
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+
+import type { Rank } from '../../engine/types';
+import { pressScale, spring } from '../../theme/springs';
+import { colors } from '../../theme/tokens';
+import {
+  currentPoints,
+  sampleShape,
+  shapeForRank,
+  type CoreShape,
+} from './geometry';
+
+export type CoreState =
+  | 'idle'
+  | 'quest'
+  | 'boss'
+  | 'close'
+  | 'interrupt'
+  | 'resting'
+  | 'planning';
+
+export interface CoreProps {
+  state: CoreState;
+  rank: Rank;
+  size: number;
+  /** 0..1, how much ember liquid has risen inside the form. */
+  progress?: number;
+  onPress?: () => void;
+  onLongPress?: () => void;
+  accessibilityLabel: string;
+  reducedMotion?: boolean;
+}
+
+/**
+ * Build a closed smooth path from sampled points using Catmull-Rom to cubic
+ * Bezier conversion. Runs as a worklet so the morph happens on the UI thread.
+ */
+function buildPath(
+  builder: {
+    moveTo: (x: number, y: number) => unknown;
+    cubicTo: (x1: number, y1: number, x2: number, y2: number, x3: number, y3: number) => unknown;
+    close: () => unknown;
+  },
+  points: number[],
+  size: number,
+): void {
+  'worklet';
+  const count = Math.floor(points.length / 2);
+  if (count < 4) return;
+  const cx = size / 2;
+  const cy = size / 2;
+  const radius = size * 0.38;
+
+  const px = (index: number) => cx + (points[((index % count) + count) % count * 2] ?? 0) * radius;
+  const py = (index: number) => cy + (points[((index % count) + count) % count * 2 + 1] ?? 0) * radius;
+
+  builder.moveTo(px(0), py(0));
+  for (let i = 0; i < count; i += 1) {
+    const p0x = px(i - 1);
+    const p0y = py(i - 1);
+    const p1x = px(i);
+    const p1y = py(i);
+    const p2x = px(i + 1);
+    const p2y = py(i + 1);
+    const p3x = px(i + 2);
+    const p3y = py(i + 2);
+    const c1x = p1x + (p2x - p0x) / 6;
+    const c1y = p1y + (p2y - p0y) / 6;
+    const c2x = p2x - (p3x - p1x) / 6;
+    const c2y = p2y - (p3y - p1y) / 6;
+    builder.cubicTo(c1x, c1y, c2x, c2y, p2x, p2y);
+  }
+  builder.close();
+}
+
+export function Core({
+  state,
+  rank,
+  size,
+  progress = 0,
+  onPress,
+  onLongPress,
+  accessibilityLabel,
+  reducedMotion = false,
+}: CoreProps): React.ReactElement {
+  const shape = useMemo<CoreShape>(() => {
+    if (state === 'close') return 'arch';
+    return shapeForRank(rank);
+  }, [state, rank]);
+
+  const initialPoints = useMemo(() => sampleShape(shape), [shape]);
+
+  const from = useSharedValue<number[]>(initialPoints);
+  const to = useSharedValue<number[]>(initialPoints);
+  const morph = useSharedValue(1);
+
+  const breathe = useSharedValue(1);
+  const squash = useSharedValue(1);
+  const liquid = useSharedValue(progress);
+
+  const previousShape = useRef(shape);
+  const previousMorph = useRef(1);
+
+  // Morph by interpolating sampled outlines, never by crossfading.
+  useEffect(() => {
+    if (previousShape.current === shape) return;
+    const start = currentPoints(from.value, to.value, previousMorph.current);
+    from.value = start;
+    to.value = sampleShape(shape);
+    morph.value = 0;
+    previousShape.current = shape;
+    previousMorph.current = 0;
+    morph.value = withSpring(1, spring('spatial-default'));
+  }, [shape, from, to, morph]);
+
+  // Breathing. The Core breathes with a scale change of 3% or less.
+  useEffect(() => {
+    if (reducedMotion || state === 'resting') {
+      breathe.value = withTiming(1, { duration: 200 });
+      return undefined;
+    }
+    const cycle = state === 'boss' ? 9000 : state === 'planning' ? 4200 : 7600;
+    breathe.value = withRepeat(
+      withSequence(
+        withTiming(1.03, { duration: cycle / 2 }),
+        withTiming(1, { duration: cycle / 2 }),
+      ),
+      -1,
+      false,
+    );
+    return undefined;
+  }, [breathe, state, reducedMotion]);
+
+  useEffect(() => {
+    liquid.value = withTiming(progress, { duration: 400 });
+  }, [progress, liquid]);
+
+  const points = useDerivedValue(() => {
+    'worklet';
+    const a = from.value;
+    const b = to.value;
+    const t = morph.value;
+    const length = Math.min(a.length, b.length);
+    const out = new Array<number>(length);
+    for (let i = 0; i < length; i += 1) {
+      const fromValue = a[i] ?? 0;
+      const toValue = b[i] ?? 0;
+      out[i] = fromValue + (toValue - fromValue) * t;
+    }
+    return out;
+  });
+
+  const initPath = useMemo(() => {
+    const builder = Skia.PathBuilder.Make();
+    buildPath(builder as never, initialPoints, size);
+    return builder.build();
+  }, [initialPoints, size]);
+
+  const path = usePathValue((builder) => {
+    'worklet';
+    buildPath(builder as never, points.value, size);
+  }, initPath);
+
+  const liquidPath = usePathValue((builder) => {
+    'worklet';
+    const flat = points.value;
+    const count = Math.floor(flat.length / 2);
+    if (count < 4) return;
+    const cx = size / 2;
+    const cy = size / 2;
+    const radius = size * 0.38;
+    const top = size * (1 - liquid.value);
+
+    const px = (index: number) => cx + (flat[((index % count) + count) % count * 2] ?? 0) * radius;
+    const py = (index: number) => cy + (flat[((index % count) + count) % count * 2 + 1] ?? 0) * radius;
+
+    builder.moveTo(px(0), top);
+    for (let i = 1; i < count; i += 1) builder.lineTo(px(i), py(i));
+    builder.lineTo(px(count - 1), top);
+    builder.close();
+  }, initPath);
+
+  const breatheStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: breathe.value * squash.value }],
+  }));
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      onPressIn={() => {
+        squash.value = withSpring(pressScale, spring('spatial-fast'));
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      }}
+      onPressOut={() => {
+        squash.value = withSpring(1, spring('spatial-fast'));
+      }}
+      delayLongPress={420}
+    >
+      <Animated.View style={[styles.wrap, { width: size, height: size }, breatheStyle]}>
+        <Canvas style={StyleSheet.absoluteFill}>
+          <Path path={path} color={colors.bone} />
+          <Group clip={path}>
+            <Rect x={0} y={0} width={size} height={size}>
+              <Fill>
+                <LinearGradient
+                  start={vec(0, 0)}
+                  end={vec(size, size)}
+                  colors={[colors.bone, colors['bone-dim']]}
+                />
+              </Fill>
+            </Rect>
+            <Path path={liquidPath} color={colors.ember} />
+          </Group>
+        </Canvas>
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+/** A hook that reports the system's reduce-motion setting. */
+export function useReduceMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      if (mounted) setReduced(enabled);
+    });
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
+      setReduced(enabled);
+    });
+    return () => {
+      mounted = false;
+      subscription.remove();
+    };
+  }, []);
+
+  return reduced;
+}
+
+export type { SharedValue };
+
+const styles = StyleSheet.create({
+  wrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

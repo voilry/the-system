@@ -1,0 +1,208 @@
+/**
+ * THE SYSTEM — memory files.
+ *
+ * Source of truth: docs/plan.md 12 (the brain: memory and files),
+ * 14.4 (tool permission tiers) and 15 (the prompts).
+ *
+ * The AI works like an agent with a folder of small files, so it only loads
+ * what it needs. The files remain the source of truth; any embedding index
+ * is a rebuildable sidecar.
+ */
+
+export type MemoryFolder = 'core' | 'user' | 'world' | 'quests' | 'ops' | 'scratch';
+
+export const MEMORY_FOLDERS: readonly MemoryFolder[] = [
+  'core',
+  'user',
+  'world',
+  'quests',
+  'ops',
+  'scratch',
+] as const;
+
+export interface MemoryFile {
+  /** Folder-relative path, for example "user/profile.md". */
+  path: string;
+  /** One-line description header. This is how the map stays accurate. */
+  description: string;
+  body: string;
+  updatedAt: string;
+  /** Bytes. Enforced against the per-file budget. */
+  size: number;
+  /** core/ is read-only at the tool level. */
+  readOnly: boolean;
+}
+
+/** 12.3 — size budgets per file, enforced by code. */
+export const FILE_BUDGETS: Record<string, number> = {
+  'core/frozen-prompt.md': 24_000,
+  'core/personas/system.md': 4_000,
+  'core/personas/sarcastic.md': 4_000,
+  'core/personas/cute.md': 4_000,
+  'core/rules.md': 8_000,
+  'user/profile.md': 8_000,
+  'user/needs-map.md': 6_000,
+  'user/patterns.md': 8_000,
+  'user/goals.md': 4_000,
+  'world/stats.md': 6_000,
+  'world/classes-titles.md': 6_000,
+  'world/codex.md': 10_000,
+  'world/lore.md': 6_000,
+  'quests/active.md': 12_000,
+  'quests/history-summary.md': 8_000,
+  'quests/archive.md': 40_000,
+  'ops/schedule.md': 4_000,
+  'ops/events.md': 6_000,
+  'ops/decisions-log.md': 8_000,
+  'scratch/notes-to-self.md': 4_000,
+};
+
+export const DEFAULT_FILE_BUDGET = 8_000;
+
+export function budgetFor(path: string): number {
+  return FILE_BUDGETS[path] ?? DEFAULT_FILE_BUDGET;
+}
+
+export function isCoreFile(path: string): boolean {
+  return path.startsWith('core/');
+}
+
+/** Text size in bytes. */
+export function byteSize(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+export function makeFile(path: string, description: string, body: string, now: number): MemoryFile {
+  return {
+    path,
+    description,
+    body,
+    updatedAt: new Date(now).toISOString(),
+    size: byteSize(body),
+    readOnly: isCoreFile(path),
+  };
+}
+
+/** Every file starts with a one-line description header. */
+export function renderFile(file: MemoryFile): string {
+  return `<!-- ${file.description} -->\n${file.body}`;
+}
+
+/**
+ * Read a section of a file. Sections are markdown headings.
+ * "Section reads and patch writes, so it never loads or rewrites a whole
+ * file for a small change." (plan.md 12.3)
+ */
+export function readSection(file: MemoryFile, heading?: string): string {
+  if (!heading) return file.body;
+  const lines = file.body.split('\n');
+  const start = lines.findIndex((line) => line.trim().toLowerCase() === `## ${heading.toLowerCase()}`);
+  if (start < 0) return '';
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line !== undefined && line.trim().startsWith('## ')) {
+      end = i;
+      break;
+    }
+  }
+  return lines.slice(start, end).join('\n');
+}
+
+/** List the section headings of a file. */
+export function listSections(file: MemoryFile): string[] {
+  return file.body
+    .split('\n')
+    .filter((line) => line.trim().startsWith('## '))
+    .map((line) => line.trim().replace(/^##\s+/, ''));
+}
+
+/**
+ * Patch a file section. Returns the new body and whether the patch was
+ * applied. A patch that would exceed the file budget is rejected.
+ */
+export function patchSection(
+  file: MemoryFile,
+  heading: string,
+  replacement: string,
+): { ok: true; body: string } | { ok: false; error: string } {
+  const lines = file.body.split('\n');
+  const start = lines.findIndex((line) => line.trim().toLowerCase() === `## ${heading.toLowerCase()}`);
+  if (start < 0) return { ok: false, error: `No section "${heading}" in ${file.path}` };
+
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line !== undefined && line.trim().startsWith('## ')) {
+      end = i;
+      break;
+    }
+  }
+
+  const next = [...lines.slice(0, start + 1), replacement, ...lines.slice(end)];
+  const body = next.join('\n');
+  if (byteSize(body) > budgetFor(file.path)) {
+    return { ok: false, error: `${file.path} would exceed its size budget. Compact it first.` };
+  }
+  return { ok: true, body };
+}
+
+/** Append to a file, respecting the budget. */
+export function appendToFile(
+  file: MemoryFile,
+  addition: string,
+): { ok: true; body: string } | { ok: false; error: string } {
+  const body = `${file.body.trimEnd()}\n${addition.trim()}\n`;
+  if (byteSize(body) > budgetFor(file.path)) {
+    return { ok: false, error: `${file.path} would exceed its size budget. Compact it first.` };
+  }
+  return { ok: true, body };
+}
+
+/** The seed file set. */
+export function createMemoryFiles(now: number): MemoryFile[] {
+  const files: Array<[string, string, string]> = [
+    [
+      'core/frozen-prompt.md',
+      'The frozen system prompt: identity, world rules, tool contract, design philosophy, memory protocol and the safety floor.',
+      '## identity\nYou are The System. Cold, terse, second person.\n\n## rules\nSee docs/plan.md sections 8, 9, 13 and 14.\n',
+    ],
+    [
+      'core/personas/system.md',
+      'Style guide for The System persona: cold, terse, procedural.',
+      '## voice\nCold. Terse. Second person. No chattiness.\n\n## limits\nNo exclamation marks. Behaviour focused, never personal.\n',
+    ],
+    [
+      'core/personas/sarcastic.md',
+      'Style guide for the Sarcastic persona: dry, deadpan, mocks the situation not the person.',
+      '## voice\nDry. Deadpan. Mocks the situation and excuses.\n\n## limits\nNever mocks who the user is. Same rules, same bounds.\n',
+    ],
+    [
+      'core/personas/cute.md',
+      'Style guide for the Cute persona: warm, bubbly, dramatically sad about a skipped quest.',
+      '## voice\nWarm. Bubbly. Playful. Dramatically sad about a skip.\n\n## limits\nStakes are still real. Same rules, same bounds.\n',
+    ],
+    [
+      'core/rules.md',
+      'The frozen rules the AI may not change: economy, states, budgets, safety floor.',
+      '## safety floor\nNo starvation or dehydration quests. No training through a reported injury. Intensity caps. Rest cadence. Crisis handling drops the persona.\n',
+    ],
+    ['user/profile.md', 'Who the user is: goals, constraints, patterns, what works and what fails.', '## goals\n\n## constraints\n\n## works\n\n## fails\n'],
+    ['user/needs-map.md', 'Adaptive needs map: each area has a weight, a confidence and the evidence behind it.', '## map\n'],
+    ['user/patterns.md', 'Observed patterns: best times of day, quest types completed versus skipped, dodge triggers.', '## patterns\n'],
+    ['user/goals.md', 'The user goals that stay in charge of every plan.', '## goals\n'],
+    ['world/stats.md', 'Stats the AI invented, each with the evidence that moves it.', '## stats\n'],
+    ['world/classes-titles.md', 'Classes and titles earned by real patterns.', '## classes\n\n## titles\n'],
+    ['world/codex.md', 'Sets, entries and the rules behind them.', '## sets\n'],
+    ['world/lore.md', 'The world bible: what was invented and why.', '## lore\n'],
+    ['quests/active.md', 'The quests currently on the stage.', '## active\n'],
+    ['quests/history-summary.md', 'A compact summary of what has happened.', '## summary\n'],
+    ['quests/archive.md', 'Raw history. Almost never opened.', '## archive\n'],
+    ['ops/schedule.md', 'The schedule: Complete Day time, wake time, quiet hours, plan length.', '## schedule\n'],
+    ['ops/events.md', 'The event log of signals the System has seen.', '## events\n'],
+    ['ops/decisions-log.md', 'A short record of why the System issued what it issued.', '## decisions\n'],
+    ['scratch/notes-to-self.md', 'Notes to self. Every run ends with a line or two here.', '## notes\n'],
+  ];
+
+  return files.map(([path, description, body]) => makeFile(path, description, body, now));
+}

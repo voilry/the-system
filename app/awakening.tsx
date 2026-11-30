@@ -1,0 +1,319 @@
+/**
+ * THE SYSTEM — the Awakening.
+ *
+ * Source of truth: docs/design.md 15.12 (Awakening) and docs/plan.md 10.1
+ * (onboarding). One focus per screen, large type, large tappable pills, no
+ * step dots. The Core slowly forming is the progress.
+ *
+ * The scenes: the opening, the cryptic assessment prompts, the letter, the
+ * mode choice, the persona choice, the permission unlocks and the Complete
+ * Day time.
+ */
+
+import { router } from 'expo-router';
+import React, { useMemo, useState } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
+
+import { Button } from '../src/components/Button';
+import { Core } from '../src/components/core/Core';
+import { Input } from '../src/components/Forms';
+import { SelectableShape } from '../src/components/Surfaces';
+import { Text } from '../src/components/Text';
+import type { IntensityMode, PersonaId } from '../src/engine/types';
+import {
+  isUsageAccessGranted,
+  openUsageAccessSettings,
+  requestHealthPermissions,
+} from '../src/native';
+import { useStore } from '../src/state/store';
+import { colors, radii, spacing } from '../src/theme/tokens';
+
+type Scene = 'opening' | 'assessment' | 'letter' | 'mode' | 'persona' | 'permissions' | 'close-time';
+
+const SCENES: Scene[] = ['opening', 'assessment', 'letter', 'mode', 'persona', 'permissions', 'close-time'];
+
+const MODES: Array<{ id: IntensityMode; name: string; detail: string }> = [
+  { id: 'standard', name: 'Standard', detail: 'Around three quarters of quests cleared.' },
+  { id: 'hard', name: 'Hard', detail: 'Around three fifths. Stakes bite.' },
+  { id: 'no-mercy', name: 'No mercy', detail: 'Half. Your rank can fall.' },
+];
+
+const PERSONAS: Array<{ id: PersonaId; name: string; detail: string }> = [
+  { id: 'system', name: 'The System', detail: 'Cold and procedural.' },
+  { id: 'sarcastic', name: 'Sarcastic', detail: 'Dry. Mocks the situation, not you.' },
+  { id: 'cute', name: 'Cute', detail: 'Warm. Dramatically sad about a skip.' },
+];
+
+const CLOSE_TIMES = ['20:00', '21:00', '22:00', '23:00'];
+
+export default function AwakeningScreen(): React.ReactElement {
+  const { state, actions } = useStore();
+  const { width } = useWindowDimensions();
+
+  const [sceneIndex, setSceneIndex] = useState(0);
+  const [goals, setGoals] = useState('');
+  const [baseline, setBaseline] = useState('');
+  const [failures, setFailures] = useState('');
+  const [letter, setLetter] = useState('');
+  const [mode, setMode] = useState<IntensityMode>('standard');
+  const [persona, setPersona] = useState<PersonaId>('system');
+  const [closeTime, setCloseTime] = useState('22:00');
+
+  const scene = SCENES[sceneIndex] ?? 'opening';
+  const coreSize = Math.round(width * (0.24 + sceneIndex * 0.02));
+
+  const next = () => {
+    if (sceneIndex < SCENES.length - 1) {
+      setSceneIndex(sceneIndex + 1);
+      return;
+    }
+    finish();
+  };
+
+  const finish = () => {
+    actions.updateProfile({
+      letter,
+      goals: goals
+        .split(',')
+        .map((goal) => goal.trim())
+        .filter(Boolean),
+      baseline,
+      failures,
+      persona,
+      mode,
+      onboarded: true,
+    });
+    actions.updateSettings({ completeDayTime: closeTime });
+    router.replace('/');
+  };
+
+  const header = (
+    <View style={styles.header}>
+      <Core
+        state="idle"
+        rank="E"
+        size={coreSize}
+        accessibilityLabel="The System is waking"
+      />
+      <View style={styles.progressNote}>
+        <Text variant="caption" color={colors['text-3']}>
+          {sceneIndex + 1} of {SCENES.length}
+        </Text>
+      </View>
+    </View>
+  );
+
+  return (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      style={styles.screen}
+    >
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        {header}
+
+        {scene === 'opening' ? (
+          <Animated.View entering={FadeIn.duration(320)} style={styles.pane}>
+            <Text variant="display-l" align="center">
+              Wake up.
+            </Text>
+            <Text variant="body-l" color={colors['text-2']} align="center">
+              I will run your days. First I need to know you.
+            </Text>
+          </Animated.View>
+        ) : null}
+
+        {scene === 'assessment' ? (
+          <Animated.View entering={FadeInDown.duration(280)} style={styles.pane}>
+            <Text variant="display-m">Three questions.</Text>
+            <Input
+              label="What are you trying to change?"
+              value={goals}
+              onChangeText={setGoals}
+              style={styles.field}
+            />
+            <Input
+              label="Where are you now?"
+              value={baseline}
+              onChangeText={setBaseline}
+              style={styles.field}
+            />
+            <Input
+              label="What has failed before?"
+              value={failures}
+              onChangeText={setFailures}
+              style={styles.field}
+            />
+          </Animated.View>
+        ) : null}
+
+        {scene === 'letter' ? (
+          <Animated.View entering={FadeInDown.duration(280)} style={styles.pane}>
+            <Text variant="display-m">Write to me.</Text>
+            <Input
+              label="Who are you?"
+              value={letter}
+              onChangeText={setLetter}
+              variant="letter"
+              multiline
+              style={styles.letter}
+            />
+          </Animated.View>
+        ) : null}
+
+        {scene === 'mode' ? (
+          <Animated.View entering={FadeInDown.duration(280)} style={styles.pane}>
+            <Text variant="display-m">How hard do I push?</Text>
+            {MODES.map((option) => (
+              <SelectableShape
+                key={option.id}
+                title={option.name}
+                detail={option.detail}
+                selected={mode === option.id}
+                onPress={() => setMode(option.id)}
+              />
+            ))}
+          </Animated.View>
+        ) : null}
+
+        {scene === 'persona' ? (
+          <Animated.View entering={FadeInDown.duration(280)} style={styles.pane}>
+            <Text variant="display-m">Whose voice?</Text>
+            {PERSONAS.map((option) => (
+              <SelectableShape
+                key={option.id}
+                title={option.name}
+                detail={option.detail}
+                selected={persona === option.id}
+                onPress={() => setPersona(option.id)}
+              />
+            ))}
+          </Animated.View>
+        ) : null}
+
+        {scene === 'permissions' ? (
+          <Animated.View entering={FadeInDown.duration(280)} style={styles.pane}>
+            <Text variant="display-m">I can see more.</Text>
+            <Unlock
+              title="Sight"
+              detail="Usage Access. I see which apps hold your attention."
+              onPress={async () => {
+                await openUsageAccessSettings();
+                const granted = await isUsageAccessGranted();
+                actions.updateSettings({ sharedUsage: granted });
+              }}
+            />
+            <Unlock
+              title="Body"
+              detail="Health Connect. Steps, sleep and workouts verify quests."
+              onPress={async () => {
+                const granted = await requestHealthPermissions();
+                actions.updateSettings({ sharedHealth: granted });
+              }}
+            />
+            <Text variant="caption" color={colors['text-3']}>
+              Both are optional. Nothing is shared without you.
+            </Text>
+          </Animated.View>
+        ) : null}
+
+        {scene === 'close-time' ? (
+          <Animated.View entering={FadeInDown.duration(280)} style={styles.pane}>
+            <Text variant="display-m">When does the day end?</Text>
+            <View style={styles.times}>
+              {CLOSE_TIMES.map((time) => (
+                <SelectableShape
+                  key={time}
+                  title={time}
+                  detail="The day closes and I plan the next one."
+                  selected={closeTime === time}
+                  onPress={() => setCloseTime(time)}
+                />
+              ))}
+            </View>
+          </Animated.View>
+        ) : null}
+      </ScrollView>
+
+      <View style={styles.actions}>
+        <Button label={sceneIndex === SCENES.length - 1 ? 'Wake up' : 'Continue'} onPress={next} variant="primary" />
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
+function Unlock({
+  title,
+  detail,
+  onPress,
+}: {
+  title: string;
+  detail: string;
+  onPress: () => void;
+}): React.ReactElement {
+  return (
+    <PressableCard onPress={onPress}>
+      <Text variant="title">{title}</Text>
+      <Text variant="body" color={colors['text-2']}>
+        {detail}
+      </Text>
+    </PressableCard>
+  );
+}
+
+function PressableCard({
+  children,
+  onPress,
+}: {
+  children: React.ReactNode;
+  onPress: () => void;
+}): React.ReactElement {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={styles.unlock}>
+      {children}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: colors.space,
+  },
+  scroll: {
+    flexGrow: 1,
+    paddingHorizontal: spacing.x6,
+    paddingTop: spacing.x8,
+    paddingBottom: spacing.x8,
+    gap: spacing.x6,
+  },
+  header: {
+    alignItems: 'center',
+  },
+  progressNote: {
+    marginTop: spacing.x2,
+  },
+  pane: {
+    flex: 1,
+    gap: spacing.x4,
+  },
+  field: {
+    marginBottom: spacing.x2,
+  },
+  letter: {
+    minHeight: 220,
+  },
+  times: {
+    gap: spacing.x3,
+  },
+  unlock: {
+    backgroundColor: colors['surface-1'],
+    borderRadius: radii['r-lg'],
+    padding: spacing.x6,
+    gap: spacing.x2,
+  },
+  actions: {
+    paddingHorizontal: spacing.x6,
+    paddingBottom: spacing.x8,
+  },
+});

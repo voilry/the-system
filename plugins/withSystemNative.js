@@ -1,0 +1,170 @@
+const fs = require('fs');
+const path = require('path');
+
+const {
+  withAndroidManifest,
+  withAppBuildGradle,
+  withDangerousMod,
+  withGradleProperties,
+  withMainApplication,
+} = require('expo/config-plugins');
+
+/**
+ * THE SYSTEM — native wiring.
+ *
+ * The app needs three things that Expo does not provide out of the box:
+ *
+ *   1. the Usage Access permission, so the System can see which apps hold
+ *      the user's attention (docs/plan.md 16.1),
+ *   2. the Health Connect read permissions for steps and sleep,
+ *   3. the Health Connect client library and the AndroidX activity library
+ *      that its permission contract lives in.
+ *
+ * The native bridge itself lives in native/system-native/. It is copied into
+ * the generated Android project by this plugin, because `expo prebuild` wipes
+ * the android directory when the configuration changes.
+ *
+ * This plugin keeps `expo prebuild` idempotent: running it again produces
+ * the same native project.
+ */
+
+const SOURCE_DIR = path.join(__dirname, '..', 'native', 'system-native');
+
+const PERMISSIONS = [
+  'android.permission.PACKAGE_USAGE_STATS',
+  'android.permission.health.READ_STEPS',
+  'android.permission.health.READ_SLEEP',
+];
+
+const GRADLE_DEPENDENCIES = [
+  'androidx.health.connect:connect-client:1.1.0',
+  'androidx.activity:activity:1.9.3',
+];
+
+const withSystemNative = (config) => {
+  config = withAndroidManifest(config, (cfg) => {
+    const manifest = cfg.modResults;
+    const existing = new Set(
+      (manifest['uses-permission'] || []).map((entry) => entry.$ && entry.$['android:name']),
+    );
+    const list = manifest['uses-permission'] || [];
+    for (const name of PERMISSIONS) {
+      if (existing.has(name)) continue;
+      list.push({
+        $: {
+          'android:name': name,
+          'tools:ignore': 'ProtectedPermissions',
+        },
+      });
+    }
+    manifest['uses-permission'] = list;
+    return cfg;
+  });
+
+  config = withAppBuildGradle(config, (cfg) => {
+    if (cfg.modResults.language !== 'groovy') return cfg;
+    let contents = cfg.modResults.contents;
+
+    if (!contents.includes('connect-client')) {
+      const lines = GRADLE_DEPENDENCIES.map(
+        (dependency) => `    implementation("${dependency}")`,
+      ).join('\n');
+      contents = contents.replace(
+        'dependencies {',
+        `dependencies {\n    // Health Connect. docs/plan.md 16.1 — steps and sleep verify quests.\n${lines}`,
+      );
+    }
+
+    // The release build must not fail on lint: the Usage Access permission is
+    // a special permission that the lint checks do not understand.
+    if (!contents.includes('checkReleaseBuilds')) {
+      contents = contents.replace(
+        '    packagingOptions {',
+        '    lint {\n        checkReleaseBuilds false\n    }\n    packagingOptions {',
+      );
+    }
+
+    // Release signing. The keystore is supplied by the CI through Gradle
+    // properties. Without them the release build falls back to the debug key
+    // so that the pipeline always produces an installable APK.
+    if (!contents.includes('THE_SYSTEM_STORE_FILE')) {
+      contents = contents.replace(
+        '    signingConfigs {\n        debug {',
+        `    signingConfigs {
+        release {
+            if (project.hasProperty('THE_SYSTEM_STORE_FILE')) {
+                storeFile file(THE_SYSTEM_STORE_FILE)
+                storePassword THE_SYSTEM_STORE_PASSWORD
+                keyAlias THE_SYSTEM_STORE_ALIAS
+                keyPassword THE_SYSTEM_KEY_PASSWORD
+            }
+        }
+        debug {`,
+      );
+      contents = contents.replace(
+        '            signingConfig signingConfigs.debug\n            def enableShrinkResources',
+        "            signingConfig project.hasProperty('THE_SYSTEM_STORE_FILE') ? signingConfigs.release : signingConfigs.debug\n            def enableShrinkResources",
+      );
+    }
+
+    cfg.modResults.contents = contents;
+    return cfg;
+  });
+
+  // The first release is not minified: a smaller APK is worth less than a
+  // build that does not break on release day.
+  config = withGradleProperties(config, (cfg) => {
+    const properties = cfg.modResults;
+    const set = (key, value) => {
+      const existing = properties.find((entry) => entry.type === 'property' && entry.key === key);
+      if (existing) {
+        existing.value = value;
+        return;
+      }
+      properties.push({ type: 'property', key, value });
+    };
+    set('android.enableMinifyInReleaseBuilds', 'false');
+    set('android.enableShrinkResourcesInReleaseBuilds', 'false');
+    return cfg;
+  });
+
+  config = withMainApplication(config, (cfg) => {
+    if (cfg.modResults.language !== 'kt') return cfg;
+    const marker = 'PackageList(this).packages.apply {';
+    if (cfg.modResults.contents.includes('SystemNativePackage()')) return cfg;
+    cfg.modResults.contents = cfg.modResults.contents.replace(
+      marker,
+      `${marker}\n          // Added by plugins/withSystemNative.js\n          add(SystemNativePackage())`,
+    );
+    return cfg;
+  });
+
+  // The native bridge is copied into the generated project. The sources live
+  // outside android/ because prebuild clears that directory when the
+  // configuration changes.
+  config = withDangerousMod(config, [
+    'android',
+    (cfg) => {
+      const target = path.join(
+        cfg.modRequest.platformProjectRoot,
+        'app',
+        'src',
+        'main',
+        'java',
+        'com',
+        'thesystem',
+        'app',
+      );
+      fs.mkdirSync(target, { recursive: true });
+      for (const file of fs.readdirSync(SOURCE_DIR)) {
+        if (!file.endsWith('.kt')) continue;
+        fs.copyFileSync(path.join(SOURCE_DIR, file), path.join(target, file));
+      }
+      return cfg;
+    },
+  ]);
+
+  return config;
+};
+
+module.exports = withSystemNative;

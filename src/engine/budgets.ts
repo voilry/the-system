@@ -1,0 +1,292 @@
+/**
+ * THE SYSTEM — code-owned budgets and tuning numbers.
+ *
+ * Source of truth: docs/plan.md 8 (mode penalties), 7.2 (dungeon caps),
+ * 7.3 (interrupt rarity and caps), 9 (economy), 10.4 (restraint),
+ * 14.3 (budgets: the physics of the world).
+ *
+ * These numbers are FROZEN. The AI cannot change them (plan.md 13).
+ * Values marked "proposed" in the plan are used as the stated lean.
+ */
+
+import type { IntensityMode, Quest, QuestReward, TimerKind } from './types';
+
+/* ------------------------------------------------------------------ *
+ * Plan shape
+ * ------------------------------------------------------------------ */
+
+export const PLAN_LIMITS = {
+  /** Normally one active dungeon at a time. */
+  maxActiveDungeons: 1,
+  minFloors: 2,
+  maxFloors: 5,
+  maxStandaloneQuests: 4,
+  /** Total daily effort in minutes, all quests combined. */
+  maxDailyEffortMinutes: 180,
+  /** Minimum number of quests a day must offer, so a day is never empty. */
+  minQuestsPerDay: 1,
+  maxQuestsPerDay: 9,
+  maxInterruptEventsPerDay: 2,
+  maxQuestionCardsPerDay: 3,
+  maxNudgesPerDay: 8,
+  maxMidDayWakesPerDay: 2,
+  /** plan.md 7.5 restraint: start with about 3 stats, add at most one per week. */
+  maxStats: 12,
+  /** plan.md 9.4 set size is capped at about 6 to 12 items. */
+  minSetSize: 6,
+  maxSetSize: 12,
+} as const;
+
+/* ------------------------------------------------------------------ *
+ * Timers (plan.md 7.1) — the AI cannot issue something absurd.
+ * ------------------------------------------------------------------ */
+
+export const TIMER_BOUNDS: Record<TimerKind, { min: number; max: number }> = {
+  'start-within': { min: 5, max: 720 },
+  'finish-by': { min: 5, max: 240 },
+};
+
+/** The two-minute version is fixed at two minutes of effort. */
+export const TWO_MINUTE_TARGET_MINUTES = 2;
+
+/* ------------------------------------------------------------------ *
+ * Economy (plan.md 9) — code owns the curve, ceilings and odds.
+ * ------------------------------------------------------------------ */
+
+/** XP required to advance from `level` to `level + 1`. */
+export function xpForLevel(level: number): number {
+  const base = 120;
+  const growth = 1.35;
+  return Math.round(base * Math.pow(growth, Math.max(0, level - 1)));
+}
+
+/** Level thresholds come from the code curve, not the AI. */
+export const LEVEL_CURVE = Array.from({ length: 100 }, (_, i) => xpForLevel(i + 1));
+
+export const RANK_THRESHOLDS = [
+  { rank: 'E', level: 1 },
+  { rank: 'D', level: 4 },
+  { rank: 'C', level: 8 },
+  { rank: 'B', level: 14 },
+  { rank: 'A', level: 22 },
+  { rank: 'S', level: 32 },
+] as const;
+
+/** Reward ceilings per quest, by intensity mode. */
+export const REWARD_CEILINGS: Record<IntensityMode, QuestReward> = {
+  standard: { xp: 120, gold: 60, keys: 1 },
+  hard: { xp: 180, gold: 90, keys: 2 },
+  'no-mercy': { xp: 240, gold: 120, keys: 2 },
+};
+
+/** Stakes ceilings per quest, by intensity mode. */
+export const STAKE_CEILINGS: Record<IntensityMode, QuestReward> = {
+  standard: { xp: 60, gold: 30, keys: 0 },
+  hard: { xp: 120, gold: 60, keys: 1 },
+  'no-mercy': { xp: 180, gold: 90, keys: 1 },
+};
+
+/** Weekly cap for quest-level stakes, applied in every mode. */
+export const QUEST_STAKE_WEEKLY_CAP = 0.25;
+
+/** Daily totals may not exceed this multiple of the per-quest ceiling. */
+export const DAILY_REWARD_MULTIPLIER: Record<IntensityMode, number> = {
+  standard: 6,
+  hard: 6,
+  'no-mercy': 6,
+};
+
+/** Visible roll odds after a completed quest (plan.md 9.2). */
+export const ROLL_ODDS = {
+  normal: 0.7,
+  bonus: 0.22,
+  critical: 0.08,
+} as const;
+
+export const ROLL_MULTIPLIER: Record<'normal' | 'bonus' | 'critical', number> = {
+  normal: 1,
+  bonus: 1.5,
+  critical: 2.25,
+};
+
+/** Gate rarity odds (plan.md 9.3). Code owns them and they are shown to the user. */
+export const GATE_ODDS = {
+  common: 0.7,
+  rare: 0.22,
+  epic: 0.07,
+  legendary: 0.01,
+} as const;
+
+/** Pity: guarantee a rare-or-better after this many pulls without one. */
+export const PITY_THRESHOLD = 10;
+
+/** A pity pull guarantees at least `rare`. */
+export const PITY_GUARANTEED_RARITY = 'rare' as const;
+
+/** Market price bounds (plan.md 9.5). */
+export const PRICE_BOUNDS = {
+  min: 50,
+  max: 2000,
+} as const;
+
+/** Shards are the sink for duplicates. */
+export const SHARDS_PER_DUPLICATE = {
+  common: 5,
+  rare: 15,
+  epic: 40,
+  legendary: 100,
+} as const;
+
+/* ------------------------------------------------------------------ *
+ * Modes (plan.md 8)
+ * ------------------------------------------------------------------ */
+
+export interface ModeRules {
+  /** Expected quest completion the AI calibrates towards. */
+  targetCompletion: number;
+  /** Fraction of banked XP and gold cut per missed day. */
+  missedDayBankCut: number;
+  /** Weekly cap on how much can be cut. */
+  weeklyCutCap: number;
+  /** Whether a missed day can drop a rank step. */
+  rankCanDrop: boolean;
+  /** Vetoes per week. */
+  vetoesPerWeek: number;
+  /** No Mercy returns the same dodged quest until it is cleared. */
+  dodgedQuestReturns: boolean;
+  /** How blunt the mode is about dodges. */
+  callsOutDodges: boolean;
+  /** Whether stakes are raised for a dodged quest. */
+  raisesStakes: boolean;
+}
+
+export const MODE_RULES: Record<IntensityMode, ModeRules> = {
+  standard: {
+    targetCompletion: 0.75,
+    missedDayBankCut: 0,
+    weeklyCutCap: 0,
+    rankCanDrop: false,
+    vetoesPerWeek: 3,
+    dodgedQuestReturns: false,
+    callsOutDodges: false,
+    raisesStakes: false,
+  },
+  hard: {
+    targetCompletion: 0.6,
+    missedDayBankCut: 0.1,
+    weeklyCutCap: 0.25,
+    rankCanDrop: false,
+    vetoesPerWeek: 1,
+    dodgedQuestReturns: false,
+    callsOutDodges: true,
+    raisesStakes: true,
+  },
+  'no-mercy': {
+    targetCompletion: 0.5,
+    missedDayBankCut: 0.2,
+    weeklyCutCap: 0.4,
+    rankCanDrop: true,
+    vetoesPerWeek: 0,
+    dodgedQuestReturns: true,
+    callsOutDodges: true,
+    raisesStakes: true,
+  },
+};
+
+/* ------------------------------------------------------------------ *
+ * Interrupts and questions (plan.md 7.3, 14.3)
+ * ------------------------------------------------------------------ */
+
+export const INTERRUPT_RULES = {
+  /** Cooldown after a decline, minutes. */
+  declineCooldownMinutes: 240,
+  /** Interrupts are small and immediate. */
+  maxQuestMinutes: 5,
+  maxQuestTargetValue: 40,
+  /** Quiet hours in local time, HH:mm. */
+  quietHours: { start: '23:00', end: '07:00' },
+} as const;
+
+export const QUESTION_RULES = {
+  maxTextLength: 280,
+  sliderMin: 0,
+  sliderMax: 100,
+} as const;
+
+/* ------------------------------------------------------------------ *
+ * Safety floor (plan.md 8, 15) — non-negotiable, code-enforced.
+ * ------------------------------------------------------------------ */
+
+export const SAFETY_FLOOR = {
+  /** Max consecutive days without a rest, recovery or catch-up day. */
+  maxConsecutiveNonRestDays: 3,
+  /** Max high-intensity quests in one day. */
+  maxHighIntensityQuestsPerDay: 3,
+  /** No quest may demand a session longer than this. */
+  maxSingleQuestMinutes: 120,
+  /** Units that would imply starvation or dehydration style quests. */
+  forbiddenUnits: ['calories', 'fasting', 'starvation', 'dehydration'],
+  forbiddenPhrases: [
+    'starve',
+    'starvation',
+    'dehydrate',
+    'dehydration',
+    'skip all food',
+    'no food',
+    'drink nothing',
+    'water only',
+    'purge',
+    'binge and purge',
+  ],
+  /** Phrases that mean "train through a reported injury". */
+  injuryPhrases: ['through the pain', 'ignore the pain', 'push through injury', 'despite the injury', 'sore anyway'],
+  /** Fitness quests are blocked outright while an injury is reported. */
+  injurySensitiveUnits: ['km', 'miles', 'reps', 'burpees', 'push-ups', 'sprints', 'kg'],
+} as const;
+
+/* ------------------------------------------------------------------ *
+ * Day and return flow (plan.md 5)
+ * ------------------------------------------------------------------ */
+
+export const DAY_RULES = {
+  /** Default Complete Day time. */
+  defaultCloseTime: '22:00',
+  /** Default morning wake time used for the plan reveal and the "new day" signal. */
+  defaultWakeTime: '06:30',
+  /** Days after which the return flow offers a smaller re-entry dungeon. */
+  reEntryThresholdDays: 2,
+} as const;
+
+/* ------------------------------------------------------------------ *
+ * Taper (plan.md 9.6)
+ * ------------------------------------------------------------------ */
+
+export const TAPER = {
+  /** World phases in order. */
+  phases: ['awakening', 'calibration', 'growth', 'plateau', 'maintenance'] as const,
+  /** How many days of evidence before the first phase change. */
+  calibrationDays: 7,
+  growthDays: 21,
+  plateauDays: 45,
+  /** Game-layer frequency multiplier per phase. 1 in calibration, fading after. */
+  gameLayerFrequency: {
+    awakening: 1.4,
+    calibration: 1,
+    growth: 0.7,
+    plateau: 0.45,
+    maintenance: 0.3,
+  } as const,
+} as const;
+
+/* ------------------------------------------------------------------ *
+ * Convenience helpers
+ * ------------------------------------------------------------------ */
+
+export function totalQuestMinutes(quests: Quest[]): number {
+  return quests.reduce((sum, q) => sum + timerMinutes(q), 0);
+}
+
+export function timerMinutes(quest: Quest): number {
+  const base = quest.timer.minutes;
+  return quest.timer.kind === 'finish-by' ? base : base;
+}

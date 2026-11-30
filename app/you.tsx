@@ -1,0 +1,161 @@
+/**
+ * THE SYSTEM — You.
+ *
+ * Source of truth: docs/design.md 15.11 (You). The Core at the top with the
+ * rank letter and level numeral beside it. Stats are a short vertical list.
+ * Titles and history appear only when there is something to show.
+ */
+
+import { router } from 'expo-router';
+import React, { useMemo } from 'react';
+import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
+
+import { Core } from '../src/components/core/Core';
+import { Glyph } from '../src/components/Glyph';
+import { Dock, Screen } from '../src/components/Shell';
+import { Text } from '../src/components/Text';
+import { levelProgress } from '../src/engine/economy';
+import { useStore } from '../src/state/store';
+import { colors, radii, spacing } from '../src/theme/tokens';
+
+export default function YouScreen(): React.ReactElement {
+  const { state } = useStore();
+  const { width } = useWindowDimensions();
+  const progress = useMemo(() => levelProgress(state.economy.xp), [state.economy.xp]);
+
+  return (
+    <Screen>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+        <Animated.View entering={FadeIn.duration(240)} style={styles.header}>
+          <Core
+            state="idle"
+            rank={state.economy.rank}
+            size={Math.round(width * 0.32)}
+            accessibilityLabel={`Rank ${state.economy.rank}, level ${state.economy.level}`}
+          />
+          <View style={styles.headerText}>
+            <Text variant="display-l" color={colors.ember}>
+              {state.economy.rank}
+            </Text>
+            <Text variant="title">Level {state.economy.level}</Text>
+            <Text variant="caption" color={colors['text-2']}>
+              {progress.into} of {progress.needed} xp
+            </Text>
+          </View>
+        </Animated.View>
+
+        {state.stats.length > 0 ? (
+          <View style={styles.stats}>
+            {state.stats.map((stat) => (
+              <Pressable
+                key={stat.id}
+                accessibilityRole="button"
+                onPress={() => router.push({ pathname: '/stat', params: { statId: stat.id } })}
+                style={styles.statRow}
+              >
+                <View style={styles.statText}>
+                  <Text variant="title">{stat.name}</Text>
+                  <Text variant="caption" color={colors['text-2']}>
+                    {stat.evidence}
+                  </Text>
+                </View>
+                <Text variant="display-l">{stat.value}</Text>
+                {stat.delta !== 0 ? (
+                  <Text variant="label" color={stat.delta > 0 ? colors.ember : colors.clay}>
+                    {stat.delta > 0 ? `+${stat.delta}` : stat.delta}
+                  </Text>
+                ) : null}
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+
+        {state.titles.length > 0 ? (
+          <View style={styles.titles}>
+            {state.titles.map((title) => (
+              <View key={title.id} style={styles.titleRow}>
+                <Text variant="title">{title.name}</Text>
+                <Text variant="caption" color={colors['text-2']}>
+                  {title.description}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/settings')}
+          style={styles.settingsRow}
+        >
+          <Glyph name="settings" size={24} color={colors['text-2']} />
+          <Text variant="body" color={colors['text-2']}>
+            Settings
+          </Text>
+        </Pressable>
+      </ScrollView>
+
+      <Dock active="you" onSelect={(destination) => router.push(routeFor(destination))} />
+    </Screen>
+  );
+}
+
+export function routeFor(destination: 'space' | 'today' | 'vault' | 'you'): string {
+  switch (destination) {
+    case 'today':
+      return '/today';
+    case 'vault':
+      return '/vault';
+    case 'you':
+      return '/you';
+    case 'space':
+    default:
+      return '/';
+  }
+}
+
+const styles = StyleSheet.create({
+  scroll: {
+    gap: spacing.x8,
+    paddingBottom: spacing.x12,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x6,
+  },
+  headerText: {
+    gap: spacing.x1,
+  },
+  stats: {
+    gap: spacing.x3,
+  },
+  statRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x4,
+    backgroundColor: colors['surface-1'],
+    borderRadius: radii['r-lg'],
+    padding: spacing.x4,
+  },
+  statText: {
+    flex: 1,
+    gap: spacing.x1,
+  },
+  titles: {
+    gap: spacing.x3,
+  },
+  titleRow: {
+    backgroundColor: colors['surface-1'],
+    borderRadius: radii['r-lg'],
+    padding: spacing.x4,
+    gap: spacing.x1,
+  },
+  settingsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x3,
+    minHeight: 48,
+  },
+});

@@ -1,0 +1,165 @@
+/**
+ * THE SYSTEM — the AI client.
+ *
+ * Source of truth: docs/plan.md 16.2 (the AI stack: an OpenAI-compatible
+ * API, prompt caching on the frozen prompt and the map, structured output or
+ * JSON-schema mode, a validate-and-retry loop).
+ *
+ * The provider is a swappable setting. The app only needs one strong model
+ * call per day.
+ */
+
+import { PlanSchema } from '../engine/planSchema';
+
+export interface ProviderSettings {
+  /** Base URL of an OpenAI-compatible endpoint. */
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  /** Maximum tokens for the completion. */
+  maxTokens: number;
+  temperature: number;
+}
+
+export interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface CompletionRequest {
+  system: string;
+  messages: ChatMessage[];
+  /** When set, the model must answer with JSON matching this schema. */
+  jsonSchema?: { name: string; schema: Record<string, unknown>; strict?: boolean };
+  maxTokens?: number;
+  temperature?: number;
+}
+
+export interface CompletionUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  cachedPromptTokens: number;
+}
+
+export interface CompletionResult {
+  text: string;
+  usage: CompletionUsage;
+  /** Raw provider payload, kept for debugging. */
+  raw?: unknown;
+}
+
+export class AIError extends Error {
+  readonly status?: number;
+  readonly body?: string;
+  constructor(message: string, status?: number, body?: string) {
+    super(message);
+    this.name = 'AIError';
+    this.status = status;
+    this.body = body;
+  }
+}
+
+const PLAN_JSON_SCHEMA = (): { name: string; schema: Record<string, unknown>; strict: boolean } => {
+  const schema = PlanSchema.toJSONSchema({
+    target: 'draft-2020-12',
+    io: 'input',
+  }) as unknown as Record<string, unknown>;
+  return { name: 'plan', schema, strict: false };
+};
+
+/**
+ * One completion against an OpenAI-compatible endpoint.
+ * The frozen system prompt is sent unchanged on every call so the provider
+ * can cache it.
+ */
+export async function complete(
+  settings: ProviderSettings,
+  request: CompletionRequest,
+  signal?: AbortSignal,
+): Promise<CompletionResult> {
+  const endpoint = `${settings.baseUrl.replace(/\/$/, '')}/chat/completions`;
+
+  const body: Record<string, unknown> = {
+    model: settings.model,
+    messages: [
+      { role: 'system', content: request.system },
+      ...request.messages.map((message) => ({ role: message.role, content: message.content })),
+    ],
+    max_tokens: request.maxTokens ?? settings.maxTokens,
+    temperature: request.temperature ?? settings.temperature,
+  };
+
+  if (request.jsonSchema) {
+    body.response_format = {
+      type: 'json_schema',
+      json_schema: {
+        name: request.jsonSchema.name,
+        schema: request.jsonSchema.schema,
+        strict: request.jsonSchema.strict ?? false,
+      },
+    };
+  }
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${settings.apiKey}`,
+    },
+    body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
+  });
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new AIError(`Planner request failed with ${response.status}`, response.status, text);
+  }
+
+  const payload = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    usage?: {
+      prompt_tokens?: number;
+      completion_tokens?: number;
+      total_tokens?: number;
+      prompt_tokens_details?: { cached_tokens?: number };
+    };
+  };
+
+  const text = payload.choices?.[0]?.message?.content ?? '';
+  const usage: CompletionUsage = {
+    promptTokens: payload.usage?.prompt_tokens ?? 0,
+    completionTokens: payload.usage?.completion_tokens ?? 0,
+    totalTokens: payload.usage?.total_tokens ?? 0,
+    cachedPromptTokens: payload.usage?.prompt_tokens_details?.cached_tokens ?? 0,
+  };
+
+  return { text, usage, raw: payload };
+}
+
+/** Ask for a plan in structured output mode. */
+export async function completePlan(
+  settings: ProviderSettings,
+  request: Omit<CompletionRequest, 'jsonSchema'>,
+  signal?: AbortSignal,
+): Promise<CompletionResult> {
+  return complete(settings, { ...request, jsonSchema: PLAN_JSON_SCHEMA() }, signal);
+}
+
+/** Pull the JSON object out of a model answer. */
+export function extractJson(text: string): unknown {
+  const trimmed = text.trim();
+  if (!trimmed) throw new AIError('Empty model response');
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const candidate = fenced?.[1]?.trim() ?? trimmed;
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    const start = candidate.indexOf('{');
+    const end = candidate.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      return JSON.parse(candidate.slice(start, end + 1));
+    }
+    throw new AIError('Model response was not valid JSON');
+  }
+}

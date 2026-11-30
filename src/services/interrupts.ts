@@ -1,0 +1,101 @@
+/**
+ * THE SYSTEM — interrupt delivery.
+ *
+ * Source of truth: docs/plan.md 7.3 (the interrupt is delivered as a full
+ * screen takeover, an overlay or a notification) and docs/design.md 15.4.
+ *
+ * The strongest path wins: a native overlay over whatever the user is
+ * doing, then the in-app takeover route, then a notification. The user can
+ * always decline, and declining always costs something.
+ */
+
+import { router } from 'expo-router';
+import { NativeEventEmitter, NativeModules } from 'react-native';
+
+import type { InterruptRuntime, Plan, Quest } from '../engine/types';
+import { hideInterruptOverlay, isOverlayGranted, showInterruptOverlay } from '../native';
+import { notifyInterrupt } from './notifications';
+
+const EVENT_NAME = 'SystemNativeInterruptDecision';
+
+export interface InterruptDelivery {
+  id: string;
+  quest?: Quest;
+  reward: string;
+  stakes: string;
+  systemLine: string;
+  questLine: string;
+}
+
+interface NativeDecision {
+  id: string;
+  decision: 'accept' | 'decline';
+}
+
+/** Build the lines the takeover shows from the plan. */
+export function buildDelivery(runtime: InterruptRuntime, plan?: Plan): InterruptDelivery {
+  const event = plan?.sealed.find((entry) => entry.id === runtime.id);
+  const quest = event?.quest;
+  const lines = quest ? plan?.replyLines[quest.id] : undefined;
+
+  return {
+    id: runtime.id,
+    ...(quest ? { quest } : {}),
+    reward: quest ? `${quest.reward.xp} xp` : '',
+    stakes: quest?.stakes ? `${quest.stakes.xp} xp` : '',
+    systemLine: 'The System saw that.',
+    questLine: quest?.objective ?? lines?.onTime ?? 'A moment.',
+  };
+}
+
+/**
+ * Deliver an interrupt. Returns the path that was used, so the caller can
+ * decide whether to navigate.
+ */
+export async function deliverInterrupt(delivery: InterruptDelivery): Promise<'overlay' | 'route' | 'notification'> {
+  if (await isOverlayGranted()) {
+    const shown = await showInterruptOverlay({
+      id: delivery.id,
+      systemLine: delivery.systemLine,
+      questLine: delivery.questLine,
+      reward: delivery.reward,
+      stakes: delivery.stakes,
+    });
+    if (shown) return 'overlay';
+  }
+
+  await notifyInterrupt({
+    systemLine: delivery.systemLine,
+    questLine: delivery.questLine,
+    reward: delivery.reward,
+    stakes: delivery.stakes,
+    interruptId: delivery.id,
+  });
+
+  router.push(`/interrupt?interruptId=${delivery.id}`);
+  return 'route';
+}
+
+export async function dismissOverlay(): Promise<void> {
+  await hideInterruptOverlay();
+}
+
+/**
+ * Listen for the decision the user makes on the native overlay. The overlay
+ * is above the app, so the decision comes back as a device event.
+ */
+export function subscribeToOverlayDecisions(
+  onDecision: (decision: NativeDecision) => void,
+): () => void {
+  const module = NativeModules.SystemNative;
+  if (!module) return () => undefined;
+
+  const emitter = new NativeEventEmitter(module);
+  const subscription = emitter.addListener(EVENT_NAME, (...args: readonly unknown[]) => {
+    const payload = args[0] as NativeDecision | undefined;
+    if (!payload || typeof payload.id !== 'string') return;
+    onDecision(payload);
+  });
+
+  return () => subscription.remove();
+}

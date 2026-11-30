@@ -1,0 +1,120 @@
+/**
+ * THE SYSTEM — persistence.
+ *
+ * Source of truth: docs/plan.md 16.1 (offline-first: the stored plan runs on
+ * the device, completions log locally and sync later), 16.4 (privacy: the
+ * user can see and toggle which signals are shared).
+ *
+ * The world state and the memory files are stored on device. The provider
+ * API key lives in the secure store. Usage data never leaves the device in
+ * raw form.
+ */
+
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
+
+import { createMemoryFiles, type MemoryFile } from '../memory/files';
+import type { ProviderSettings } from '../ai/client';
+import { createWorld, type WorldState } from '../engine/world';
+
+const WORLD_KEY = 'the-system/world/v1';
+const MEMORY_KEY = 'the-system/memory/v1';
+const PROVIDER_KEY = 'the-system/provider/v1';
+const API_KEY_NAME = 'the_system_api_key';
+
+export interface PersistedBundle {
+  world: WorldState;
+  memory: MemoryFile[];
+}
+
+export async function loadWorld(): Promise<PersistedBundle | null> {
+  try {
+    const [worldRaw, memoryRaw] = await Promise.all([
+      AsyncStorage.getItem(WORLD_KEY),
+      AsyncStorage.getItem(MEMORY_KEY),
+    ]);
+    if (!worldRaw) return null;
+    const world = JSON.parse(worldRaw) as WorldState;
+    const memory = memoryRaw ? (JSON.parse(memoryRaw) as MemoryFile[]) : createMemoryFiles(Date.now());
+    return { world: migrate(world), memory };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveWorld(world: WorldState, memory: MemoryFile[]): Promise<void> {
+  try {
+    await AsyncStorage.multiSet([
+      [WORLD_KEY, JSON.stringify(world)],
+      [MEMORY_KEY, JSON.stringify(memory)],
+    ]);
+  } catch {
+    // Persistence is best effort. The app keeps working in memory.
+  }
+}
+
+export async function clearWorld(): Promise<void> {
+  await AsyncStorage.multiRemove([WORLD_KEY, MEMORY_KEY]);
+}
+
+/** Forward compatibility: fill in anything a newer version added. */
+export function migrate(world: WorldState): WorldState {
+  const base = createWorld();
+  const merged: WorldState = {
+    ...base,
+    ...world,
+    profile: { ...base.profile, ...world.profile },
+    settings: { ...base.settings, ...world.settings },
+    economy: { ...base.economy, ...world.economy },
+    stats: world.stats ?? [],
+    titles: world.titles ?? [],
+    codex: world.codex ?? [],
+    codexSets: world.codexSets ?? [],
+    gatePool: world.gatePool ?? [],
+    marketStock: world.marketStock ?? [],
+    plans: world.plans ?? {},
+    days: world.days ?? {},
+    questRuntimes: world.questRuntimes ?? {},
+    dungeonRuntimes: world.dungeonRuntimes ?? {},
+    interrupts: world.interrupts ?? [],
+    questionAnswers: world.questionAnswers ?? [],
+    signals: world.signals ?? [],
+    history: world.history ?? [],
+    planning: world.planning ?? false,
+    usingFallback: world.usingFallback ?? false,
+  };
+  return merged;
+}
+
+/* ------------------------------------------------------------------ *
+ * Provider settings
+ * ------------------------------------------------------------------ */
+
+export const DEFAULT_PROVIDER: ProviderSettings = {
+  baseUrl: 'https://api.openai.com/v1',
+  apiKey: '',
+  model: 'gpt-4.1',
+  maxTokens: 4096,
+  temperature: 0.8,
+};
+
+export async function loadProviderSettings(): Promise<ProviderSettings> {
+  try {
+    const raw = await AsyncStorage.getItem(PROVIDER_KEY);
+    const stored = raw ? (JSON.parse(raw) as Partial<ProviderSettings>) : {};
+    const apiKey = await SecureStore.getItemAsync(API_KEY_NAME);
+    return { ...DEFAULT_PROVIDER, ...stored, apiKey: apiKey ?? stored.apiKey ?? '' };
+  } catch {
+    return { ...DEFAULT_PROVIDER };
+  }
+}
+
+export async function saveProviderSettings(settings: ProviderSettings): Promise<void> {
+  try {
+    const { apiKey, ...rest } = settings;
+    await AsyncStorage.setItem(PROVIDER_KEY, JSON.stringify(rest));
+    if (apiKey) await SecureStore.setItemAsync(API_KEY_NAME, apiKey);
+  } catch {
+    // Best effort.
+  }
+}

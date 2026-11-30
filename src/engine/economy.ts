@@ -1,0 +1,344 @@
+/**
+ * THE SYSTEM — economy.
+ *
+ * Source of truth: docs/plan.md 9 (rewards and economy), 8 (real losses),
+ * 7.5 (stats, ranks, classes and titles), 13 (the economy is frozen).
+ *
+ * Pure functions. The caller supplies the random source so behaviour is
+ * deterministic under test.
+ */
+
+import {
+  LEVEL_CURVE,
+  MODE_RULES,
+  QUEST_STAKE_WEEKLY_CAP,
+  RANK_THRESHOLDS,
+  ROLL_MULTIPLIER,
+  ROLL_ODDS,
+} from './budgets';
+import type { EconomyState, IntensityMode, QuestReward, Rank, RollTier } from './types';
+
+/* ------------------------------------------------------------------ *
+ * Random source
+ * ------------------------------------------------------------------ */
+
+export type Rng = () => number;
+
+export function mulberry32(seed: number): Rng {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * Level and rank
+ * ------------------------------------------------------------------ */
+
+/** Total XP needed to reach a level. */
+export function xpAtLevel(level: number): number {
+  let total = 0;
+  for (let i = 0; i < level - 1; i += 1) total += LEVEL_CURVE[i] ?? 0;
+  return total;
+}
+
+/** The level implied by a pool of XP. */
+export function levelForXp(xp: number): number {
+  let level = 1;
+  let remaining = xp;
+  for (let i = 0; i < LEVEL_CURVE.length; i += 1) {
+    const cost = LEVEL_CURVE[i] ?? Number.POSITIVE_INFINITY;
+    if (remaining >= cost) {
+      remaining -= cost;
+      level = i + 2;
+    } else {
+      break;
+    }
+  }
+  return level;
+}
+
+/** Rank is code-owned and follows the level. */
+export function rankForLevel(level: number): Rank {
+  let rank: Rank = 'E';
+  for (const threshold of RANK_THRESHOLDS) {
+    if (level >= threshold.level) rank = threshold.rank;
+  }
+  return rank;
+}
+
+export function rankIndex(rank: Rank): number {
+  return RANK_THRESHOLDS.findIndex((entry) => entry.rank === rank);
+}
+
+export function rankAtIndex(index: number): Rank {
+  const clamped = Math.max(0, Math.min(RANK_THRESHOLDS.length - 1, index));
+  return RANK_THRESHOLDS[clamped]?.rank ?? 'E';
+}
+
+/** XP progress inside the current level, 0..1. */
+export function levelProgress(xp: number): { level: number; into: number; needed: number } {
+  const level = levelForXp(xp);
+  const into = xp - xpAtLevel(level);
+  const needed = LEVEL_CURVE[level - 1] ?? LEVEL_CURVE[LEVEL_CURVE.length - 1] ?? 1;
+  return { level, into, needed: needed === 0 ? 1 : needed };
+}
+
+/**
+ * The penalty ceiling (plan.md 8): a user is never cut below the XP floor
+ * of their current level, so climbing out always stays possible.
+ */
+export function xpFloorForLevel(level: number): number {
+  return xpAtLevel(level);
+}
+
+/** The part of the XP pool that may be cut. */
+export function bankedXpFor(xp: number): number {
+  return Math.max(0, xp - xpFloorForLevel(levelForXp(xp)));
+}
+
+/* ------------------------------------------------------------------ *
+ * Rolls
+ * ------------------------------------------------------------------ */
+
+/** A completed quest triggers a visible roll: normal, bonus or critical. */
+export function rollTier(rng: Rng = Math.random): RollTier {
+  const roll = rng();
+  if (roll < ROLL_ODDS.critical) return 'critical';
+  if (roll < ROLL_ODDS.critical + ROLL_ODDS.bonus) return 'bonus';
+  return 'normal';
+}
+
+export function rollMultiplier(tier: RollTier): number {
+  return ROLL_MULTIPLIER[tier];
+}
+
+/* ------------------------------------------------------------------ *
+ * Rewards
+ * ------------------------------------------------------------------ */
+
+export interface RewardResult {
+  economy: EconomyState;
+  xpGained: number;
+  goldGained: number;
+  keysGained: number;
+  levelsGained: number;
+  ranksGained: Rank[];
+}
+
+export function createEconomy(): EconomyState {
+  return {
+    xp: 0,
+    gold: 0,
+    keys: 0,
+    shards: 0,
+    level: 1,
+    rank: 'E',
+    streak: 0,
+    bankedXp: 0,
+    bankedGold: 0,
+    weekKey: '',
+    weekXpLost: 0,
+    weekGoldLost: 0,
+    pityCount: 0,
+    streakShields: 0,
+  };
+}
+
+/** Apply a quest reward, including the visible roll multiplier. */
+export function applyQuestReward(
+  economy: EconomyState,
+  reward: QuestReward,
+  tier: RollTier = 'normal',
+): RewardResult {
+  const multiplier = rollMultiplier(tier);
+  const xpGained = Math.round(reward.xp * multiplier);
+  const goldGained = Math.round(reward.gold * multiplier);
+  const keysGained = reward.keys;
+
+  const xp = economy.xp + xpGained;
+  const level = levelForXp(xp);
+  const rank = rankForLevel(level);
+  const levelsGained = Math.max(0, level - economy.level);
+  const ranksGained: Rank[] = [];
+
+  let currentRank = economy.rank;
+  while (rankIndex(rank) > rankIndex(currentRank)) {
+    currentRank = rankAtIndex(rankIndex(currentRank) + 1);
+    ranksGained.push(currentRank);
+  }
+
+  return {
+    economy: {
+      ...economy,
+      xp,
+      gold: economy.gold + goldGained,
+      keys: economy.keys + keysGained,
+      level,
+      rank,
+      bankedXp: bankedXpFor(xp),
+      bankedGold: economy.gold + goldGained,
+    },
+    xpGained,
+    goldGained,
+    keysGained,
+    levelsGained,
+    ranksGained,
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * Penalties (plan.md 8 — real losses, capped)
+ * ------------------------------------------------------------------ */
+
+export interface PenaltyResult {
+  economy: EconomyState;
+  xpLost: number;
+  goldLost: number;
+  rankDrop: boolean;
+  /** True when a streak shield absorbed the loss. */
+  absorbed: boolean;
+}
+
+export interface PenaltyInput {
+  /** Absolute XP to lose. */
+  xp: number;
+  /** Absolute gold to lose. */
+  gold: number;
+  /** Whether this penalty may drop a rank step. */
+  rankStep?: boolean;
+  /** Week key used for the weekly cap. */
+  weekKey: string;
+  /** Fraction of banked totals that may be lost in the whole week. */
+  weeklyCutCap: number;
+  /** Whether a streak shield can absorb it. */
+  useShield?: boolean;
+}
+
+/**
+ * Losses are percentage-based with a cap per day and a cap per week
+ * (plan.md 8). The weekly cap is tracked against the value at the start of
+ * the week, expressed as a fraction of the banked totals.
+ */
+export function applyPenalty(economy: EconomyState, input: PenaltyInput): PenaltyResult {
+  let next = { ...economy, weekKey: input.weekKey };
+
+  if (next.weekKey !== input.weekKey) {
+    next = { ...next, weekKey: input.weekKey, weekXpLost: 0, weekGoldLost: 0 };
+  }
+
+  // Weekly caps are a fraction of the banked totals as they stood at the
+  // start of the week, so the cap does not shrink as the loss is applied.
+  const xpRoom = Math.max(
+    0,
+    Math.floor((next.bankedXp + next.weekXpLost) * input.weeklyCutCap) - next.weekXpLost,
+  );
+  const goldRoom = Math.max(
+    0,
+    Math.floor((next.bankedGold + next.weekGoldLost) * input.weeklyCutCap) - next.weekGoldLost,
+  );
+
+  let xpLost = Math.min(input.xp, xpRoom);
+  let goldLost = Math.min(input.gold, goldRoom);
+
+  if (input.useShield && next.streakShields > 0 && (xpLost > 0 || goldLost > 0)) {
+    next = { ...next, streakShields: next.streakShields - 1 };
+    return { economy: next, xpLost: 0, goldLost: 0, rankDrop: false, absorbed: true };
+  }
+
+  // Never cut below the level floor.
+  const floor = xpFloorForLevel(next.level);
+  xpLost = Math.min(xpLost, Math.max(0, next.xp - floor));
+
+  const xp = next.xp - xpLost;
+  const gold = next.gold - goldLost;
+  const level = levelForXp(xp);
+  let rank = rankForLevel(level);
+  let rankDrop = false;
+
+  if (input.rankStep && rankIndex(rank) > 0) {
+    rank = rankAtIndex(rankIndex(rank) - 1);
+    rankDrop = true;
+  }
+
+  return {
+    economy: {
+      ...next,
+      xp,
+      gold,
+      level,
+      rank,
+      bankedXp: bankedXpFor(xp),
+      bankedGold: gold,
+      weekXpLost: next.weekXpLost + xpLost,
+      weekGoldLost: next.weekGoldLost + goldLost,
+    },
+    xpLost,
+    goldLost,
+    rankDrop,
+    absorbed: false,
+  };
+}
+
+/**
+ * plan.md 8 — a missed day forfeits that day's earnings and resets the
+ * streak. Hard and No Mercy also cut banked totals, capped per week.
+ */
+export function missedDayPenalty(
+  economy: EconomyState,
+  mode: IntensityMode,
+  weekKey: string,
+): PenaltyResult {
+  const rules = MODE_RULES[mode];
+  const cutFraction = rules.missedDayBankCut;
+  const targetXp = Math.floor(economy.bankedXp * cutFraction);
+  const targetGold = Math.floor(economy.bankedGold * cutFraction);
+  return applyPenalty(economy, {
+    xp: targetXp,
+    gold: targetGold,
+    rankStep: rules.rankCanDrop,
+    weekKey,
+    weeklyCutCap: rules.weeklyCutCap,
+    useShield: economy.streakShields > 0,
+  });
+}
+
+/** Quest-level stakes applied when a quest is declined or expires. */
+export function questStakesPenalty(
+  economy: EconomyState,
+  stakes: { xp: number; gold: number; keys: number; rankStep?: boolean },
+  mode: IntensityMode,
+  weekKey: string,
+): PenaltyResult {
+  const rules = MODE_RULES[mode];
+  const multiplier = rules.raisesStakes ? 1 : 0.5;
+  const result = applyPenalty(economy, {
+    xp: Math.round(stakes.xp * multiplier),
+    gold: Math.round(stakes.gold * multiplier),
+    rankStep: rules.rankCanDrop && stakes.rankStep === true,
+    weekKey,
+    weeklyCutCap: QUEST_STAKE_WEEKLY_CAP,
+  });
+  const keys = Math.min(economy.keys, stakes.keys);
+  return {
+    ...result,
+    economy: { ...result.economy, keys: economy.keys - keys },
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * Streak (plan.md 5.5 — showing up beats missing)
+ * ------------------------------------------------------------------ */
+
+/** A day closed with zero quests done still counts as showing up. */
+export function closeDayStreak(economy: EconomyState): EconomyState {
+  return { ...economy, streak: economy.streak + 1 };
+}
+
+/** Only days that were never opened and closed count as missed. */
+export function missDayStreak(economy: EconomyState): EconomyState {
+  return { ...economy, streak: 0 };
+}

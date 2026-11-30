@@ -1,0 +1,227 @@
+/**
+ * THE SYSTEM — the Market.
+ *
+ * Source of truth: docs/design.md 15.10 (Market). Two pills switch between
+ * Gates and Shop. Items are tonal shapes in a two-column grid. Unaffordable
+ * items drop to fifty percent opacity with no locked messaging.
+ */
+
+import { router } from 'expo-router';
+import React, { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
+
+import { Button } from '../src/components/Button';
+import { Glyph } from '../src/components/Glyph';
+import { Sheet } from '../src/components/Forms';
+import { Text } from '../src/components/Text';
+import type { MarketStockItem } from '../src/engine/types';
+import { useStore } from '../src/state/store';
+import { colors, radii, spacing } from '../src/theme/tokens';
+
+export default function MarketScreen(): React.ReactElement {
+  const { state, actions } = useStore();
+  const [tab, setTab] = useState<'gates' | 'shop'>('shop');
+  const [buying, setBuying] = useState<MarketStockItem | undefined>(undefined);
+
+  const stock = useMemo(() => state.marketStock, [state.marketStock]);
+
+  const canAfford = (item: MarketStockItem): boolean => {
+    if (item.currency === 'gold') return state.economy.gold >= item.price;
+    if (item.currency === 'keys') return state.economy.keys >= item.price;
+    return state.economy.shards >= item.price;
+  };
+
+  return (
+    <View style={styles.screen}>
+      <View style={styles.header}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={() => router.back()}
+          hitSlop={12}
+          style={styles.back}
+        >
+          <Glyph name="back" size={24} color={colors['text-1']} />
+        </Pressable>
+        <Text variant="title">Market</Text>
+      </View>
+
+      <View style={styles.tabs}>
+        <Tab label="Gates" selected={tab === 'gates'} onPress={() => setTab('gates')} />
+        <Tab label="Shop" selected={tab === 'shop'} onPress={() => setTab('shop')} />
+      </View>
+
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+        {tab === 'gates' ? (
+          <Pressable accessibilityRole="button" onPress={() => router.push('/gate')} style={styles.gateRow}>
+            <Glyph name="key" size={24} color={colors.ember} />
+            <View style={styles.rowText}>
+              <Text variant="title">Gate</Text>
+              <Text variant="caption" color={colors['text-2']}>
+                {state.economy.keys} keys
+              </Text>
+            </View>
+          </Pressable>
+        ) : (
+          <View style={styles.grid}>
+            {stock.map((item, index) => (
+              <Animated.View key={item.id} entering={FadeIn.duration(200).delay(index * 40)} style={styles.item}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.name}, ${item.price} ${item.currency}`}
+                  disabled={!canAfford(item)}
+                  onPress={() => setBuying(item)}
+                  style={[styles.itemShape, !canAfford(item) && styles.dimmed]}
+                >
+                  <Glyph name="shard" size={26} color={colors['text-1']} />
+                  <Text variant="label" numberOfLines={2}>
+                    {item.name}
+                  </Text>
+                  <View style={styles.price}>
+                    <Glyph
+                      name={item.currency === 'gold' ? 'gold' : item.currency === 'keys' ? 'key' : 'shard'}
+                      size={16}
+                      color={colors.ember}
+                    />
+                    <Text variant="label" color={colors.ember}>
+                      {item.price}
+                    </Text>
+                  </View>
+                </Pressable>
+              </Animated.View>
+            ))}
+          </View>
+        )}
+      </ScrollView>
+
+      <Sheet visible={Boolean(buying)} onClose={() => setBuying(undefined)} title={buying?.name}>
+        <Text variant="body-l">{buying?.description}</Text>
+        <View style={styles.sheetPrice}>
+          <Glyph
+            name={buying?.currency === 'gold' ? 'gold' : buying?.currency === 'keys' ? 'key' : 'shard'}
+            size={20}
+            color={colors.ember}
+          />
+          <Text variant="display-l" color={colors.ember}>
+            {buying?.price}
+          </Text>
+        </View>
+        <Button
+          label="Buy"
+          onPress={() => {
+            if (buying) actions.buyMarketItem(buying.id);
+            setBuying(undefined);
+          }}
+          variant="primary"
+        />
+        <View style={styles.sheetSpacer} />
+      </Sheet>
+    </View>
+  );
+}
+
+function Tab({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}): React.ReactElement {
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[styles.tab, selected && styles.tabSelected]}
+    >
+      <Text variant="label" color={selected ? colors.ink : colors['text-2']}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: colors.space,
+    paddingTop: spacing.x12,
+    paddingHorizontal: spacing.x6,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x3,
+    marginBottom: spacing.x6,
+  },
+  back: {
+    width: 48,
+    height: 48,
+    justifyContent: 'center',
+  },
+  tabs: {
+    flexDirection: 'row',
+    gap: spacing.x2,
+    marginBottom: spacing.x6,
+  },
+  tab: {
+    paddingHorizontal: spacing.x4,
+    height: 40,
+    borderRadius: radii['r-full'],
+    backgroundColor: colors['surface-2'],
+    justifyContent: 'center',
+  },
+  tabSelected: {
+    backgroundColor: colors.bone,
+  },
+  scroll: {
+    paddingBottom: spacing.x12,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.x4,
+  },
+  item: {
+    width: '47%',
+  },
+  itemShape: {
+    backgroundColor: colors['surface-1'],
+    borderRadius: radii['r-lg'],
+    padding: spacing.x4,
+    gap: spacing.x3,
+    minHeight: 150,
+  },
+  dimmed: {
+    opacity: 0.5,
+  },
+  price: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x1,
+  },
+  gateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x4,
+    backgroundColor: colors['surface-1'],
+    borderRadius: radii['r-lg'],
+    padding: spacing.x6,
+  },
+  rowText: {
+    flex: 1,
+    gap: spacing.x1,
+  },
+  sheetPrice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x3,
+    marginVertical: spacing.x6,
+  },
+  sheetSpacer: {
+    height: spacing.x6,
+  },
+});

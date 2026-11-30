@@ -1,0 +1,187 @@
+/**
+ * THE SYSTEM — notifications.
+ *
+ * Source of truth: docs/plan.md 5.4 (uncompleted-day notification: if a day
+ * is left open, the app tells the user and the user has to come back and
+ * close it), 7.3 (interrupt delivery) and 4 (the plan reveal at morning).
+ *
+ * Notifications never carry required information on their own. They are a
+ * nudge back into the app.
+ */
+
+import * as Notifications from 'expo-notifications';
+import { Platform } from 'react-native';
+
+import { clockToMinutes } from '../engine/timers';
+
+export const CHANNEL_SYSTEM = 'system';
+export const CHANNEL_INTERRUPT = 'interrupts';
+export const CHANNEL_REMINDER = 'reminders';
+
+let configured = false;
+
+export async function configureNotifications(): Promise<void> {
+  if (configured) return;
+  configured = true;
+
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync(CHANNEL_SYSTEM, {
+      name: 'The System',
+      importance: Notifications.AndroidImportance.DEFAULT,
+      vibrationPattern: [0, 120, 80, 120],
+      lightColor: '#F5A524',
+    });
+    await Notifications.setNotificationChannelAsync(CHANNEL_INTERRUPT, {
+      name: 'Interrupts',
+      importance: Notifications.AndroidImportance.HIGH,
+      vibrationPattern: [0, 200, 100, 200],
+      lightColor: '#F5A524',
+    });
+    await Notifications.setNotificationChannelAsync(CHANNEL_REMINDER, {
+      name: 'Reminders',
+      importance: Notifications.AndroidImportance.DEFAULT,
+    });
+  }
+
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: false,
+      shouldSetBadge: false,
+    }),
+  });
+}
+
+export async function requestNotificationPermission(): Promise<boolean> {
+  await configureNotifications();
+  const current = await Notifications.getPermissionsAsync();
+  if (current.granted) return true;
+  const requested = await Notifications.requestPermissionsAsync();
+  return requested.granted;
+}
+
+function nextClockTime(clock: string, offsetMinutes = 0): Date {
+  const now = new Date();
+  const target = new Date(now);
+  const minutes = (clockToMinutes(clock) + offsetMinutes) % 1440;
+  target.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
+  if (target.getTime() <= now.getTime()) target.setDate(target.getDate() + 1);
+  return target;
+}
+
+/** Cancel every scheduled notification that carries the given data key. */
+async function cancelScheduledWithKey(key: string): Promise<void> {
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+  for (const request of scheduled) {
+    const content = request.content.data as Record<string, unknown> | undefined;
+    if (content && content.scheduleKey === key) {
+      await Notifications.cancelScheduledNotificationAsync(request.identifier);
+    }
+  }
+}
+
+/**
+ * The morning notice: the new plan is live. Scheduled once per day at the
+ * wake time.
+ */
+export async function schedulePlanNotice(wakeTime: string): Promise<void> {
+  await configureNotifications();
+  await cancelScheduledWithKey('plan');
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: 'The plan is live',
+      body: 'Today has floors.',
+      data: { destination: '/today', scheduleKey: 'plan' },
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DAILY,
+      hour: Number(wakeTime.split(':')[0]),
+      minute: Number(wakeTime.split(':')[1]),
+      channelId: CHANNEL_SYSTEM,
+    },
+  });
+}
+
+/**
+ * The uncompleted-day notice. The day waits for the user; the System only
+ * runs when a day gets closed.
+ */
+export async function scheduleUncompletedDayNotice(closeTime: string): Promise<void> {
+  await configureNotifications();
+  await cancelScheduledWithKey('reminder');
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: 'A day is open',
+      body: 'Close it when you are ready.',
+      data: { destination: '/complete-day', scheduleKey: 'reminder' },
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DAILY,
+      hour: Number(closeTime.split(':')[0]),
+      minute: Number(closeTime.split(':')[1]),
+      channelId: CHANNEL_REMINDER,
+    },
+  });
+}
+
+/** An interrupt that arrives as a high-priority notification. */
+export async function notifyInterrupt(payload: {
+  systemLine: string;
+  questLine: string;
+  reward: string;
+  stakes: string;
+  interruptId: string;
+}): Promise<void> {
+  await configureNotifications();
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: payload.systemLine,
+      body: payload.questLine,
+      data: { destination: '/interrupt', interruptId: payload.interruptId },
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+      seconds: 1,
+      channelId: CHANNEL_INTERRUPT,
+    },
+  });
+}
+
+/** A small confirmation, for example that the plan was generated. */
+export async function notifyPlanReady(body: string): Promise<void> {
+  await configureNotifications();
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: 'Tomorrow is written',
+      body,
+      data: { destination: '/' },
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+      seconds: 1,
+      channelId: CHANNEL_SYSTEM,
+    },
+  });
+}
+
+export async function cancelAll(): Promise<void> {
+  await Notifications.cancelAllScheduledNotificationsAsync();
+}
+
+/**
+ * A tapped notification takes the user back into the app at the right
+ * place. The destination is set when the notification is scheduled.
+ */
+export function subscribeToNotificationResponses(
+  onOpen: (destination: string) => void,
+): () => void {
+  const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+    const data = response.notification.request.content.data as
+      | { destination?: string }
+      | undefined;
+    if (!data?.destination) return;
+    onOpen(data.destination);
+  });
+  return () => subscription.remove();
+}

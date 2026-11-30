@@ -1,0 +1,485 @@
+/**
+ * THE SYSTEM — engine types.
+ *
+ * Source of truth: docs/plan.md sections 6 (the plan), 7 (the game layer),
+ * 13 (frozen versus free) and 14.2 (states owned by code).
+ *
+ * Everything here is plain, serialisable TypeScript so the engine stays pure
+ * and testable. Runtime state lives in src/state.
+ */
+
+import type { Rarity } from '../theme/tokens';
+
+export type { Rarity };
+
+/* ------------------------------------------------------------------ *
+ * States (plan.md 14.2) — owned by code, read by the AI.
+ * ------------------------------------------------------------------ */
+
+export type DayState = 'planned' | 'active' | 'closed' | 'missed';
+export type QuestState =
+  | 'offered'
+  | 'accepted'
+  | 'in-progress'
+  | 'completed'
+  | 'partial'
+  | 'declined'
+  | 'expired'
+  | 'rerolled';
+export type DungeonState =
+  | 'locked'
+  | 'discovered'
+  | 'open'
+  | 'entered'
+  | 'floor-cleared'
+  | 'boss'
+  | 'cleared'
+  | 'collapsed'
+  | 'abandoned';
+export type PlanState = 'drafting' | 'validated' | 'active' | 'amended' | 'closed' | 'reviewed';
+export type DayType = 'normal' | 'boss-day' | 'recovery' | 'rest' | 'catch-up';
+export type UserState = 'active' | 'idle' | 'scrolling' | 'in-quest' | 'resting' | 'sleeping' | 'away';
+export type UserOverride = 'sick' | 'travel' | 'exams' | 'leave-me-alone';
+export type WorldPhase = 'awakening' | 'calibration' | 'growth' | 'plateau' | 'maintenance';
+export type SystemMode = 'planning' | 'executing' | 'intervening' | 'reviewing' | 'dormant';
+
+/* ------------------------------------------------------------------ *
+ * User-controlled choices
+ * ------------------------------------------------------------------ */
+
+export type IntensityMode = 'standard' | 'hard' | 'no-mercy';
+export type PersonaId = 'system' | 'sarcastic' | 'cute';
+export type Rank = 'E' | 'D' | 'C' | 'B' | 'A' | 'S';
+
+export const RANKS: readonly Rank[] = ['E', 'D', 'C', 'B', 'A', 'S'] as const;
+
+/** plan.md 8 — once Hard or No Mercy is picked it cannot be dropped for 7 days. */
+export const MODE_LOCK_DAYS = 7;
+
+export interface PersonaGuide {
+  id: PersonaId;
+  name: string;
+  voice: string;
+  rules: string[];
+  examples: string[];
+}
+
+/* ------------------------------------------------------------------ *
+ * Quest anatomy (plan.md 7.1)
+ * ------------------------------------------------------------------ */
+
+export type VerificationMethod = 'self-report' | 'usage-data' | 'health-connect';
+export type TimerKind = 'start-within' | 'finish-by';
+
+export interface QuestTarget {
+  /** Concrete magnitude, e.g. 20. */
+  value: number;
+  /** Unit of measure, e.g. "squats", "minutes", "km". */
+  unit: string;
+}
+
+export interface QuestTimer {
+  kind: TimerKind;
+  /** Duration in minutes. Bounds are enforced by the validator. */
+  minutes: number;
+  /** For "finish-by": the local clock time, "HH:mm", the quest must be finished by. */
+  deadline?: string;
+}
+
+export interface QuestReward {
+  xp: number;
+  gold: number;
+  keys: number;
+}
+
+/** Stakes are what is lost if the quest is dodged or expires. */
+export interface QuestStakes {
+  xp: number;
+  gold: number;
+  keys: number;
+  /** No Mercy may drop a rank step. */
+  rankStep?: boolean;
+}
+
+export interface Quest {
+  id: string;
+  title: string;
+  objective: string;
+  target: QuestTarget;
+  timer: QuestTimer;
+  reward: QuestReward;
+  stakes?: QuestStakes;
+  cue: string;
+  twoMinute: {
+    title: string;
+    objective: string;
+    target: QuestTarget;
+  };
+  identityVote: string;
+  needTag: string;
+  verification: VerificationMethod;
+  /** AI's own estimate of completion, 0..1. Scored after close. */
+  predictedCompletion: number;
+  /** Set when the quest is a floor of a dungeon. */
+  floorId?: string;
+  /** Set when the quest is a sealed hidden quest or interrupt. */
+  sealed?: boolean;
+  /** Marks the boss floor of a dungeon. It must be the last floor. */
+  isBoss?: boolean;
+}
+
+export interface Dungeon {
+  id: string;
+  name: string;
+  rank: Rank;
+  theme: string;
+  entryCondition?: string;
+  reward: QuestReward;
+  /** 2 to 5 floors. The last is the boss floor. */
+  floors: Quest[];
+  /** HH:mm strings. */
+  window: { start: string; end: string };
+}
+
+/* ------------------------------------------------------------------ *
+ * Sealed content (plan.md 6.1, 6.5, 7.3)
+ * ------------------------------------------------------------------ */
+
+export type SealedKind = 'hidden-quest' | 'interrupt' | 'question';
+
+export interface SealedEvent {
+  id: string;
+  kind: SealedKind;
+  /** HH:mm window in which code rolls the exact moment. */
+  window: { start: string; end: string };
+  /** Condition that unlocks the event. Omitted means "just the window". */
+  condition?: ContingencyCondition;
+  quest?: Quest;
+  question?: QuestionCard;
+  /** Minutes of cooldown after a decline. */
+  cooldownMinutes?: number;
+}
+
+export type ContingencyCondition =
+  | { type: 'all-quests-done-by'; time: string }
+  | { type: 'quest-completed'; questId: string }
+  | { type: 'scroll-minutes-after'; minutes: number; after: string }
+  | { type: 'completion-count'; count: number; before: string }
+  | { type: 'time-after'; time: string }
+  | { type: 'time-before'; time: string }
+  | { type: 'streak-at-least'; days: number }
+  | { type: 'always' };
+
+export type ContingencyEffect =
+  | { type: 'reveal'; refId: string }
+  | { type: 'fire-interrupt'; refId: string }
+  | { type: 'fire-question'; refId: string }
+  | { type: 'reroll'; refId: string }
+  | { type: 'unlock'; refId: string };
+
+export interface ContingencyRule {
+  id: string;
+  condition: ContingencyCondition;
+  effect: ContingencyEffect;
+  /** A rule fires at most once per day. */
+  fired?: boolean;
+}
+
+/* ------------------------------------------------------------------ *
+ * Question cards (plan.md 7.4)
+ * ------------------------------------------------------------------ */
+
+export type QuestionType = 'single-choice' | 'multi-select' | 'slider' | 'ranking' | 'short-text';
+
+export interface QuestionOption {
+  id: string;
+  label: string;
+}
+
+export interface QuestionCard {
+  id: string;
+  type: QuestionType;
+  prompt: string;
+  options?: QuestionOption[];
+  /** Slider bounds. */
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  /** Hidden learning reason, e.g. "learning: evening energy". */
+  reason: string;
+}
+
+/* ------------------------------------------------------------------ *
+ * Reply lines (plan.md 7.6)
+ * ------------------------------------------------------------------ */
+
+export interface ReplyLineSet {
+  onTime: string;
+  late: string;
+  partial: string;
+  streak: string;
+  personalBest: string;
+  dodged: string;
+}
+
+export type ReplyLines = Record<string, ReplyLineSet>;
+
+/* ------------------------------------------------------------------ *
+ * Plan (plan.md 6.1)
+ * ------------------------------------------------------------------ */
+
+export interface MarketStockItem {
+  id: string;
+  name: string;
+  type: MarketItemType;
+  /** Price in gold unless `currency` says otherwise. */
+  price: number;
+  currency: 'gold' | 'keys' | 'shards';
+  description: string;
+  /** Fixed effect payload, bounded by code. */
+  effect?: MarketEffect;
+}
+
+export type MarketItemType =
+  | 'streak-shield'
+  | 'quest-reroll'
+  | 'rest-day-pass'
+  | 'xp-boost'
+  | 'cooldown-lift'
+  | 'access-unlock'
+  | 'shard-exchange';
+
+export type MarketEffect =
+  | { type: 'shield-missed-day' }
+  | { type: 'reroll-quest'; questId: string }
+  | { type: 'rest-day'; date: string }
+  | { type: 'xp-boost'; multiplier: number; minutes: number }
+  | { type: 'lift-cooldown'; minutes: number }
+  | { type: 'unlock-chain'; chainId: string };
+
+export interface WakeTrigger {
+  id: string;
+  reason: 'illness' | 'travel' | 'schedule-change' | 'user-replan-request' | 'plan-authored';
+  condition?: ContingencyCondition;
+}
+
+export interface Plan {
+  id: string;
+  /** YYYY-MM-DD */
+  date: string;
+  dayType: DayType;
+  focus: string;
+  focusNeed: string;
+  dungeons: Dungeon[];
+  /** Quests that do not belong to a dungeon. */
+  quests: Quest[];
+  sealed: SealedEvent[];
+  contingencies: ContingencyRule[];
+  questionCards: QuestionCard[];
+  replyLines: ReplyLines;
+  gateTheme: string;
+  marketStock: MarketStockItem[];
+  wakeTriggers: WakeTrigger[];
+  predictions: { dayCompletion: number };
+  /** Plan lifecycle state, owned by code. */
+  state: PlanState;
+}
+
+/* ------------------------------------------------------------------ *
+ * Plan validation result
+ * ------------------------------------------------------------------ */
+
+export interface ValidationIssue {
+  path: string;
+  message: string;
+  severity: 'error' | 'warning';
+}
+
+export interface ValidationResult {
+  ok: boolean;
+  plan?: Plan;
+  issues: ValidationIssue[];
+}
+
+/* ------------------------------------------------------------------ *
+ * Runtime state
+ * ------------------------------------------------------------------ */
+
+export interface QuestRuntime {
+  questId: string;
+  state: QuestState;
+  acceptedAt?: number;
+  startedAt?: number;
+  completedAt?: number;
+  /** Epoch ms when the timer expires. */
+  expiresAt?: number;
+  /** Minutes of timer already consumed, for quiet-hours pausing. */
+  pausedMinutes: number;
+  roll?: RollTier;
+  /** Two-minute version was used. */
+  usedTwoMinute?: boolean;
+  /** Set when the quest came from sealed content. */
+  sealed?: boolean;
+}
+
+export interface DungeonRuntime {
+  dungeonId: string;
+  state: DungeonState;
+  currentFloorIndex: number;
+  collapsedAt?: number;
+}
+
+export type RollTier = 'normal' | 'bonus' | 'critical';
+
+export interface DayRuntime {
+  date: string;
+  state: DayState;
+  openedAt?: number;
+  closedAt?: number;
+  /** Set when the day was opened but produced no activity at all. */
+  openedNoActivity?: boolean;
+}
+
+export interface EconomyState {
+  xp: number;
+  gold: number;
+  keys: number;
+  shards: number;
+  level: number;
+  rank: Rank;
+  streak: number;
+  /** Banked XP that Hard and No Mercy can cut. */
+  bankedXp: number;
+  bankedGold: number;
+  /** Weekly penalty tracking, ISO week key. */
+  weekKey: string;
+  weekXpLost: number;
+  weekGoldLost: number;
+  /** Pity counter for Gate pulls. */
+  pityCount: number;
+  /** Streak shields owned. */
+  streakShields: number;
+}
+
+export interface StatEntry {
+  id: string;
+  name: string;
+  value: number;
+  /** What real evidence moves this stat. */
+  evidence: string;
+  delta: number;
+  history: number[];
+}
+
+export interface TitleEntry {
+  id: string;
+  name: string;
+  earnedAt: string;
+  description: string;
+}
+
+export interface CodexEntry {
+  id: string;
+  setId: string;
+  name: string;
+  description: string;
+  rarity: Rarity;
+  glyph: string;
+  earnedAt?: string;
+  hidden?: boolean;
+}
+
+export interface CodexSet {
+  id: string;
+  name: string;
+  theme: string;
+  /** How many entries this set holds. Code caps the size. */
+  size: number;
+  completionReward: string;
+}
+
+export interface InterruptRuntime {
+  id: string;
+  questId: string;
+  state: 'armed' | 'shown' | 'accepted' | 'declined' | 'expired';
+  firedAt?: number;
+  cooldownUntil?: number;
+}
+
+export interface DebriefInput {
+  mood?: string;
+  note?: string;
+  /** Things the user did off-plan. */
+  offPlan?: string[];
+}
+
+/* ------------------------------------------------------------------ *
+ * Signals and digests (plan.md 14.1, 16.4)
+ * ------------------------------------------------------------------ */
+
+export type SignalType =
+  | 'quest_accepted'
+  | 'quest_completed'
+  | 'quest_declined'
+  | 'quest_expired'
+  | 'idle_detected'
+  | 'scroll_threshold_hit'
+  | 'schedule_trigger_fired'
+  | 'day_closed'
+  | 'weekly_review_due'
+  | 'app_opened'
+  | 'health_data_synced'
+  | 'user_message'
+  | 'question_answered';
+
+export interface Signal {
+  type: SignalType;
+  at: number;
+  reason: string;
+  payload?: Record<string, unknown>;
+}
+
+export interface UsageDigest {
+  /** Only present when the user granted Usage Access and shared the signal. */
+  granted: boolean;
+  windowStart: string;
+  windowEnd: string;
+  /** App category -> minutes. Never a raw app list. */
+  categories: Record<string, number>;
+  socialMinutes: number;
+  totalMinutes: number;
+  longestIdleMinutes: number;
+}
+
+export interface HealthDigest {
+  granted: boolean;
+  steps?: number;
+  sleepMinutes?: number;
+  workouts?: number;
+}
+
+export interface DayDigest {
+  date: string;
+  dayType: DayType;
+  focus: string;
+  daysMissed: number;
+  quests: Array<{
+    questId: string;
+    title: string;
+    state: QuestState;
+    predicted: number;
+    actual: number;
+    startedAt?: number;
+    completedAt?: number;
+    usedTwoMinute?: boolean;
+    roll?: RollTier;
+  }>;
+  dungeons: Array<{ dungeonId: string; name: string; state: DungeonState; floorsCleared: number; floorsTotal: number }>;
+  debrief?: DebriefInput;
+  usage?: UsageDigest;
+  health?: HealthDigest;
+  rewards: { xp: number; gold: number; keys: number };
+  penalties: { xp: number; gold: number; rankDrop: boolean };
+  label?: string;
+}

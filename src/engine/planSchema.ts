@@ -1,0 +1,194 @@
+/**
+ * THE SYSTEM — the plan schema.
+ *
+ * This is the contract between the AI (brain) and the app (stage).
+ * Source of truth: docs/plan.md 6.1 (what a plan contains) and 13 (frozen
+ * versus free). Anything not expressible here is not part of the UI grammar.
+ *
+ * The schema checks SHAPE. The validator (validator.ts) checks BOUNDS,
+ * BUDGETS and the SAFETY FLOOR.
+ */
+
+import { z } from 'zod';
+
+export const DayTypeSchema = z.enum(['normal', 'boss-day', 'recovery', 'rest', 'catch-up']);
+export const RankSchema = z.enum(['E', 'D', 'C', 'B', 'A', 'S']);
+export const PersonaSchema = z.enum(['system', 'sarcastic', 'cute']);
+export const IntensityModeSchema = z.enum(['standard', 'hard', 'no-mercy']);
+export const VerificationSchema = z.enum(['self-report', 'usage-data', 'health-connect']);
+export const TimerKindSchema = z.enum(['start-within', 'finish-by']);
+export const QuestionTypeSchema = z.enum(['single-choice', 'multi-select', 'slider', 'ranking', 'short-text']);
+
+export const QuestTargetSchema = z.object({
+  value: z.number().finite().nonnegative(),
+  unit: z.string().min(1).max(40),
+});
+
+export const QuestTimerSchema = z.object({
+  kind: TimerKindSchema,
+  minutes: z.number().finite().positive(),
+  deadline: z.string().optional(),
+});
+
+export const QuestRewardSchema = z.object({
+  xp: z.number().finite().nonnegative(),
+  gold: z.number().finite().nonnegative(),
+  keys: z.number().finite().nonnegative(),
+});
+
+export const QuestStakesSchema = z.object({
+  xp: z.number().finite().nonnegative(),
+  gold: z.number().finite().nonnegative(),
+  keys: z.number().finite().nonnegative(),
+  rankStep: z.boolean().optional(),
+});
+
+export const QuestSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1).max(80),
+  objective: z.string().min(1).max(240),
+  target: QuestTargetSchema,
+  timer: QuestTimerSchema,
+  reward: QuestRewardSchema,
+  stakes: QuestStakesSchema.optional(),
+  cue: z.string().min(1).max(160),
+  twoMinute: z.object({
+    title: z.string().min(1).max(80),
+    objective: z.string().min(1).max(240),
+    target: QuestTargetSchema,
+  }),
+  identityVote: z.string().min(1).max(160),
+  needTag: z.string().min(1).max(60),
+  verification: VerificationSchema,
+  predictedCompletion: z.number().min(0).max(1),
+  floorId: z.string().optional(),
+  sealed: z.boolean().optional(),
+  /** Marks the boss floor of a dungeon. It must be the last floor. */
+  isBoss: z.boolean().optional(),
+});
+
+export const DungeonSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1).max(80),
+  rank: RankSchema,
+  theme: z.string().min(1).max(120),
+  entryCondition: z.string().max(160).optional(),
+  reward: QuestRewardSchema,
+  floors: z.array(QuestSchema).min(2).max(5),
+  window: z.object({ start: z.string().min(1), end: z.string().min(1) }),
+});
+
+export const ContingencyConditionSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('all-quests-done-by'), time: z.string() }),
+  z.object({ type: z.literal('quest-completed'), questId: z.string() }),
+  z.object({ type: z.literal('scroll-minutes-after'), minutes: z.number(), after: z.string() }),
+  z.object({ type: z.literal('completion-count'), count: z.number(), before: z.string() }),
+  z.object({ type: z.literal('time-after'), time: z.string() }),
+  z.object({ type: z.literal('time-before'), time: z.string() }),
+  z.object({ type: z.literal('streak-at-least'), days: z.number() }),
+  z.object({ type: z.literal('always') }),
+]);
+
+export const ContingencyEffectSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('reveal'), refId: z.string() }),
+  z.object({ type: z.literal('fire-interrupt'), refId: z.string() }),
+  z.object({ type: z.literal('fire-question'), refId: z.string() }),
+  z.object({ type: z.literal('reroll'), refId: z.string() }),
+  z.object({ type: z.literal('unlock'), refId: z.string() }),
+]);
+
+export const ContingencyRuleSchema = z.object({
+  id: z.string().min(1),
+  condition: ContingencyConditionSchema,
+  effect: ContingencyEffectSchema,
+  fired: z.boolean().optional(),
+});
+
+export const QuestionOptionSchema = z.object({ id: z.string().min(1), label: z.string().min(1).max(120) });
+
+export const QuestionCardSchema = z.object({
+  id: z.string().min(1),
+  type: QuestionTypeSchema,
+  prompt: z.string().min(1).max(240),
+  options: z.array(QuestionOptionSchema).optional(),
+  min: z.number().optional(),
+  max: z.number().optional(),
+  step: z.number().optional(),
+  unit: z.string().max(40).optional(),
+  reason: z.string().min(1).max(240),
+});
+
+export const SealedEventSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(['hidden-quest', 'interrupt', 'question']),
+  window: z.object({ start: z.string().min(1), end: z.string().min(1) }),
+  condition: ContingencyConditionSchema.optional(),
+  quest: QuestSchema.optional(),
+  question: QuestionCardSchema.optional(),
+  cooldownMinutes: z.number().nonnegative().optional(),
+});
+
+export const ReplyLineSetSchema = z.object({
+  onTime: z.string().min(1).max(200),
+  late: z.string().min(1).max(200),
+  partial: z.string().min(1).max(200),
+  streak: z.string().min(1).max(200),
+  personalBest: z.string().min(1).max(200),
+  dodged: z.string().min(1).max(200),
+});
+
+export const ReplyLinesSchema = z.record(z.string(), ReplyLineSetSchema);
+
+export const MarketEffectSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('shield-missed-day') }),
+  z.object({ type: z.literal('reroll-quest'), questId: z.string() }),
+  z.object({ type: z.literal('rest-day'), date: z.string() }),
+  z.object({ type: z.literal('xp-boost'), multiplier: z.number(), minutes: z.number() }),
+  z.object({ type: z.literal('lift-cooldown'), minutes: z.number() }),
+  z.object({ type: z.literal('unlock-chain'), chainId: z.string() }),
+]);
+
+export const MarketStockItemSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1).max(80),
+  type: z.enum([
+    'streak-shield',
+    'quest-reroll',
+    'rest-day-pass',
+    'xp-boost',
+    'cooldown-lift',
+    'access-unlock',
+    'shard-exchange',
+  ]),
+  price: z.number().finite().nonnegative(),
+  currency: z.enum(['gold', 'keys', 'shards']),
+  description: z.string().min(1).max(240),
+  effect: MarketEffectSchema.optional(),
+});
+
+export const WakeTriggerSchema = z.object({
+  id: z.string().min(1),
+  reason: z.enum(['illness', 'travel', 'schedule-change', 'user-replan-request', 'plan-authored']),
+  condition: ContingencyConditionSchema.optional(),
+});
+
+export const PlanSchema = z.object({
+  id: z.string().min(1),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  dayType: DayTypeSchema,
+  focus: z.string().min(1).max(160),
+  focusNeed: z.string().min(1).max(60),
+  dungeons: z.array(DungeonSchema).max(4),
+  quests: z.array(QuestSchema).max(12),
+  sealed: z.array(SealedEventSchema).max(12),
+  contingencies: z.array(ContingencyRuleSchema).max(24),
+  questionCards: z.array(QuestionCardSchema).max(6),
+  replyLines: ReplyLinesSchema,
+  gateTheme: z.string().min(1).max(160),
+  marketStock: z.array(MarketStockItemSchema).max(24),
+  wakeTriggers: z.array(WakeTriggerSchema).max(8),
+  predictions: z.object({ dayCompletion: z.number().min(0).max(1) }),
+});
+
+export type PlanInput = z.input<typeof PlanSchema>;
+export type PlanOutput = z.output<typeof PlanSchema>;

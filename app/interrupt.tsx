@@ -1,0 +1,168 @@
+/**
+ * THE SYSTEM — the interrupt takeover.
+ *
+ * Source of truth: docs/design.md 15.4 (Interrupt). The most dramatic screen
+ * in the app, used rarely. The screen dims, a ripple expands from the
+ * centre, the Core blooms. The stillness is the threat: no red alarm
+ * styling, no flashing, no countdown shouting.
+ */
+
+import { router, useLocalSearchParams } from 'expo-router';
+import * as Haptics from 'expo-haptics';
+import React, { useEffect, useMemo } from 'react';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import Animated, {
+  Easing,
+  FadeIn,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+
+import { Button } from '../src/components/Button';
+import { Core } from '../src/components/core/Core';
+import { Chip } from '../src/components/Surfaces';
+import { Text } from '../src/components/Text';
+import { useStore } from '../src/state/store';
+import { colors, radii, spacing } from '../src/theme/tokens';
+
+export default function InterruptScreen(): React.ReactElement {
+  const { interruptId } = useLocalSearchParams<{ interruptId: string }>();
+  const { state, actions } = useStore();
+  const { width } = useWindowDimensions();
+
+  const interrupt = useMemo(
+    () => state.interrupts.find((entry) => entry.id === interruptId),
+    [state.interrupts, interruptId],
+  );
+  const plan = useMemo(() => {
+    const dates = Object.keys(state.plans).sort();
+    const latest = dates[dates.length - 1];
+    return latest ? state.plans[latest] : undefined;
+  }, [state.plans]);
+  const event = useMemo(
+    () => plan?.sealed.find((entry) => entry.id === interruptId),
+    [plan, interruptId],
+  );
+  const quest = event?.quest;
+
+  const ripple = useSharedValue(0);
+
+  useEffect(() => {
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    ripple.value = withTiming(1, { duration: 900, easing: Easing.out(Easing.quad) });
+  }, [ripple]);
+
+  const rippleStyle = useAnimatedStyle(() => ({
+    opacity: (1 - ripple.value) * 0.35,
+    transform: [{ scale: 0.3 + ripple.value * 1.6 }],
+  }));
+
+  const bloomStyle = useAnimatedStyle(() => ({
+    opacity: ripple.value * 0.14,
+  }));
+
+  return (
+    <View style={styles.screen}>
+      <Animated.View style={[styles.bloom, bloomStyle]} pointerEvents="none" />
+      <Animated.View style={[styles.ripple, rippleStyle]} pointerEvents="none" />
+
+      <View style={styles.body}>
+        <Animated.View entering={FadeIn.duration(420)} style={styles.coreSlot}>
+          <Core
+            state="interrupt"
+            rank={state.economy.rank}
+            size={Math.round(width * 0.42)}
+            accessibilityLabel="Interrupt"
+          />
+        </Animated.View>
+
+        <Text variant="display-l" align="center">
+          {interrupt?.questId ? 'The System saw that.' : 'Interrupt.'}
+        </Text>
+
+        {quest ? (
+          <Text variant="body-l" color={colors['text-2']} align="center">
+            {quest.objective}
+          </Text>
+        ) : null}
+
+        <View style={styles.actions}>
+          <View style={styles.actionBlock}>
+            <Button
+              label="Accept"
+              onPress={() => {
+                if (interrupt) actions.acceptInterrupt(interrupt.id);
+                router.back();
+              }}
+              variant="system"
+            />
+            {quest ? (
+              <Chip label={`${quest.reward.xp} xp`} tone="reward" glyph="xp" />
+            ) : null}
+          </View>
+
+          <View style={styles.actionBlock}>
+            <Button
+              label="Decline"
+              onPress={() => {
+                if (interrupt) actions.declineInterrupt(interrupt.id);
+                router.back();
+              }}
+              variant="secondary"
+            />
+            {quest?.stakes ? (
+              <Chip label={`${quest.stakes.xp} xp`} tone="stakes" />
+            ) : null}
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: colors.space,
+    paddingHorizontal: spacing.x6,
+    paddingTop: spacing.x16,
+    paddingBottom: spacing.x12,
+  },
+  bloom: {
+    position: 'absolute',
+    top: '18%',
+    alignSelf: 'center',
+    width: 360,
+    height: 360,
+    borderRadius: 180,
+    backgroundColor: colors.bone,
+  },
+  ripple: {
+    position: 'absolute',
+    top: '26%',
+    alignSelf: 'center',
+    width: 260,
+    height: 260,
+    borderRadius: 130,
+    backgroundColor: colors.ember,
+  },
+  body: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.x6,
+  },
+  coreSlot: {
+    marginBottom: spacing.x4,
+  },
+  actions: {
+    width: '100%',
+    gap: spacing.x6,
+    marginTop: spacing.x8,
+  },
+  actionBlock: {
+    gap: spacing.x2,
+    alignItems: 'center',
+  },
+});

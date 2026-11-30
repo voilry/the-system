@@ -1,0 +1,182 @@
+/**
+ * THE SYSTEM — moments.
+ *
+ * Source of truth: docs/design.md 8.5 (moment choreography). Every major
+ * moment follows three beats: anticipation, burst, settle. Always
+ * skippable with one tap, never longer than 2.5 seconds before the user can
+ * act, and it scales with importance.
+ */
+
+import * as Haptics from 'expo-haptics';
+import React, { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+
+import { spring } from '../theme/springs';
+import { colors, radii, spacing } from '../theme/tokens';
+import { Glyph } from './Glyph';
+
+export type MomentImportance = 'small' | 'medium' | 'large';
+
+export interface MomentProps {
+  visible: boolean;
+  importance?: MomentImportance;
+  /** Rendered during the settle beat. */
+  children?: React.ReactNode;
+  /** Colour of the burst bloom. */
+  bloom?: string;
+  onDone?: () => void;
+  /** Called when the user taps to skip. */
+  onSkip?: () => void;
+}
+
+const TIMING: Record<MomentImportance, { anticipation: number; burst: number; settle: number }> = {
+  small: { anticipation: 400, burst: 220, settle: 420 },
+  medium: { anticipation: 700, burst: 320, settle: 600 },
+  large: { anticipation: 1100, burst: 450, settle: 900 },
+};
+
+export function Moment({
+  visible,
+  importance = 'medium',
+  children,
+  bloom = colors.ember,
+  onDone,
+  onSkip,
+}: MomentProps): React.ReactElement | null {
+  const [phase, setPhase] = useState<'anticipation' | 'burst' | 'settle' | 'done'>('anticipation');
+  const dim = useSharedValue(0);
+  const contract = useSharedValue(1);
+  const bloomScale = useSharedValue(0);
+  const settle = useSharedValue(0);
+  const timing = TIMING[importance];
+
+  useEffect(() => {
+    if (!visible) {
+      setPhase('done');
+      dim.value = withTiming(0, { duration: 150 });
+      contract.value = withTiming(1, { duration: 150 });
+      bloomScale.value = withTiming(0, { duration: 150 });
+      settle.value = withTiming(0, { duration: 150 });
+      return undefined;
+    }
+
+    setPhase('anticipation');
+    dim.value = withTiming(0.42, { duration: timing.anticipation, easing: Easing.inOut(Easing.quad) });
+    contract.value = withSpring(0.9, spring('spatial-default'));
+
+    const burstTimer = setTimeout(() => {
+      setPhase('burst');
+      void Haptics.notificationAsync(
+        importance === 'large'
+          ? Haptics.NotificationFeedbackType.Success
+          : Haptics.NotificationFeedbackType.Warning,
+      );
+      bloomScale.value = withSpring(1, spring('spatial-fast'));
+      contract.value = withSpring(1, spring('spatial-fast'));
+    }, timing.anticipation);
+
+    const settleTimer = setTimeout(() => {
+      setPhase('settle');
+      settle.value = withSpring(1, spring('effects-default'));
+      dim.value = withTiming(0, { duration: timing.settle });
+    }, timing.anticipation + timing.burst);
+
+    const doneTimer = setTimeout(() => {
+      setPhase('done');
+      onDone?.();
+    }, timing.anticipation + timing.burst + timing.settle);
+
+    return () => {
+      clearTimeout(burstTimer);
+      clearTimeout(settleTimer);
+      clearTimeout(doneTimer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, importance]);
+
+  const dimStyle = useAnimatedStyle(() => ({ opacity: dim.value }));
+  const contractStyle = useAnimatedStyle(() => ({ transform: [{ scale: contract.value }] }));
+  const bloomStyle = useAnimatedStyle(() => ({
+    opacity: bloomScale.value * 0.5,
+    transform: [{ scale: 0.6 + bloomScale.value * 0.9 }],
+  }));
+  const settleStyle = useAnimatedStyle(() => ({
+    opacity: settle.value,
+    transform: [{ translateY: (1 - settle.value) * 16 }],
+  }));
+
+  if (!visible || phase === 'done') return null;
+
+  return (
+    <View style={styles.overlay} pointerEvents="box-none">
+      <Animated.View style={[styles.dim, dimStyle]} pointerEvents="none" />
+      <Animated.View
+        style={[styles.bloom, { backgroundColor: bloom }, bloomStyle]}
+        pointerEvents="none"
+      />
+      <Animated.View style={[styles.center, contractStyle]} pointerEvents="none">
+        <Animated.View style={settleStyle}>{children}</Animated.View>
+      </Animated.View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Skip"
+        style={styles.skip}
+        onPress={() => {
+          onSkip?.();
+          onDone?.();
+        }}
+      >
+        <Glyph name="close" size={20} color={colors['text-2']} />
+      </Pressable>
+    </View>
+  );
+}
+
+const fill = {
+  position: 'absolute' as const,
+  top: 0,
+  left: 0,
+  right: 0,
+  bottom: 0,
+};
+
+const styles = StyleSheet.create({
+  overlay: {
+    ...fill,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  dim: {
+    ...fill,
+    backgroundColor: colors.space,
+  },
+  bloom: {
+    position: 'absolute',
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+  },
+  center: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  skip: {
+    position: 'absolute',
+    top: spacing.x12,
+    right: spacing.x6,
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii['r-full'],
+    backgroundColor: colors['surface-2'],
+  },
+});
