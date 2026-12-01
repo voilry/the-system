@@ -93,8 +93,6 @@ export function uniquePlanIds(plan: Plan, used: ReadonlySet<string>): Plan {
   }
 
   const map = (id: string): string => rename.get(id) ?? id;
-  const mapOptional = (id: string | undefined): string | undefined =>
-    id === undefined ? undefined : rename.get(id) ?? id;
 
   const remapQuest = (quest: Quest): Quest => ({
     ...quest,

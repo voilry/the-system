@@ -43,6 +43,11 @@ export default function PlanRevealScreen(): React.ReactElement {
   const floors = dungeon?.floors.length ?? 0;
   const quests = plan?.quests.length ?? 0;
   const countLabel = floors > 0 ? `${floors} floors` : quests > 0 ? `${quests} quests` : 'A quiet day';
+  // The title is the dungeon name when there is one. Without a dungeon the
+  // focus takes its place, and the line under it is left empty rather than
+  // repeated.
+  const title = dungeon?.name ?? plan?.focus ?? 'Tomorrow';
+  const description = dungeon ? plan?.focus : undefined;
 
   // The beat plays itself. The button is there for anyone who wants it now.
   useEffect(() => {
@@ -76,11 +81,13 @@ export default function PlanRevealScreen(): React.ReactElement {
 
         <Animated.View entering={FadeInDown.duration(320)} style={styles.copy}>
           <Text variant="display-l" align="center">
-            {dungeon?.name ?? plan?.focus ?? 'Tomorrow'}
+            {title}
           </Text>
-          <Text variant="body-l" color={colors['text-2']} align="center">
-            {plan?.focus ?? ''}
-          </Text>
+          {description ? (
+            <Text variant="body-l" color={colors['text-2']} align="center">
+              {description}
+            </Text>
+          ) : null}
           <Text variant="caption" color={colors['text-3']} align="center">
             {countLabel}
           </Text>

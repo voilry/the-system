@@ -15,7 +15,7 @@ import { Button } from '../src/components/Button';
 import { Core } from '../src/components/core/Core';
 import { Glyph } from '../src/components/Glyph';
 import { Moment } from '../src/components/Moment';
-import { Chip, Numeral } from '../src/components/Surfaces';
+import { CurrencyChip, Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { currentPlan } from '../src/domain/selectors';
 import { replyLine, replyMomentFor } from '../src/domain/replies';
@@ -41,12 +41,35 @@ export default function QuestScreen(): React.ReactElement {
     () => plan?.dungeons.find((entry) => entry.id === quest?.floorId),
     [plan, quest?.floorId],
   );
+  // design.md 15.3 — the header names the dungeon and the floor.
+  const floor = useMemo(
+    () => plan?.dungeons.flatMap((entry) => entry.floors).find((entry) => entry.id === quest?.id),
+    [plan, quest?.id],
+  );
   const runtime = quest ? state.questRuntimes[quest.id] : undefined;
 
   useEffect(() => {
     const handle = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(handle);
   }, []);
+
+  // plan.md 7.6 — the reply lines are pre-written by the plan and code picks
+  // the matching one. The line is shown when the quest ends.
+  //
+  // The hook sits above the early return on purpose: a quest that appears or
+  // disappears between two renders must not change the number of hooks.
+  const line = useMemo(() => {
+    if (!quest) return undefined;
+    const moment = replyMomentFor(state, runtime, now);
+    if (!moment) return undefined;
+    return replyLine({
+      moment,
+      ...(runtime ? { runtime } : {}),
+      ...(plan ? { plan } : {}),
+      quest,
+      state,
+    });
+  }, [state, quest, runtime, plan, now]);
 
   if (!quest) {
     return (
@@ -62,20 +85,8 @@ export default function QuestScreen(): React.ReactElement {
   const running = runtime?.state === 'in-progress';
   const done = runtime?.state === 'completed' || runtime?.state === 'partial';
   const closed = runtime?.state === 'declined' || runtime?.state === 'expired';
+  const partial = runtime?.state === 'partial';
   const locked = isFloorLocked(state, quest);
-  // plan.md 7.6 — the reply lines are pre-written by the plan and code picks
-  // the matching one. The line is shown when the quest ends.
-  const line = useMemo(() => {
-    const moment = replyMomentFor(state, quest, runtime, now);
-    if (!moment) return undefined;
-    return replyLine({
-      moment,
-      ...(runtime ? { runtime } : {}),
-      ...(plan ? { plan } : {}),
-      quest,
-      state,
-    });
-  }, [state, quest, runtime, plan, now]);
   // The two-minute version is a smaller quest with its own title, target and
   // clock. Once it is taken, the screen shows the smaller thing.
   const small = runtime?.usedTwoMinute === true;
@@ -117,6 +128,15 @@ export default function QuestScreen(): React.ReactElement {
     haptics.impact('medium');
   };
 
+  // plan.md 5.2 and 7.1 — a quest ends in one of four states, and "partial"
+  // is one of them. Half done pays half the base reward and counts as a
+  // cleared floor. The day is honest about what happened.
+  const handlePartial = () => {
+    actions.partialQuest(quest.id);
+    haptics.notification('success');
+    setCelebrate(true);
+  };
+
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
@@ -131,6 +151,7 @@ export default function QuestScreen(): React.ReactElement {
         </Pressable>
         <Text variant="caption" color={colors['text-2']}>
           {dungeon?.name ?? 'Quest'}
+          {floor ? ` · ${floor.title}` : ''}
         </Text>
       </View>
 
@@ -145,7 +166,15 @@ export default function QuestScreen(): React.ReactElement {
             rank={state.economy.rank}
             size={Math.round(width * 0.38)}
             progress={Math.max(0, Math.min(1, progress))}
-            accessibilityLabel={`Quest in progress, ${remaining} minutes left`}
+            accessibilityLabel={
+              running
+                ? `Quest in progress, ${remaining} minutes left`
+                : done
+                  ? `Quest finished, ${title}`
+                  : closed
+                    ? `Quest closed, ${title}`
+                    : `${title}, ${questTimerLabel(quest)}`
+            }
           />
           <Numeral
             value={target.value}
@@ -164,18 +193,9 @@ export default function QuestScreen(): React.ReactElement {
 
         <View style={styles.chips}>
           {quest.reward.xp + quest.reward.gold + quest.reward.keys > 0 ? (
-            <Chip
-              label={`${quest.reward.xp} xp · ${quest.reward.gold} gold · ${quest.reward.keys} keys`}
-              tone="reward"
-              glyph="xp"
-            />
+            <CurrencyChip amounts={quest.reward} tone="reward" />
           ) : null}
-          {quest.stakes ? (
-            <Chip
-              label={`${quest.stakes.xp} xp · ${quest.stakes.gold} gold`}
-              tone="stakes"
-            />
-          ) : null}
+          {quest.stakes ? <CurrencyChip amounts={quest.stakes} tone="stakes" /> : null}
         </View>
       </Animated.View>
 
@@ -191,6 +211,9 @@ export default function QuestScreen(): React.ReactElement {
           disabled={locked && !running && !done}
           variant="primary"
         />
+        {running ? (
+          <Button label="Half done" onPress={handlePartial} variant="quiet" />
+        ) : null}
         {!running && !done && !closed ? (
           <Button
             label="Two-minute version"
@@ -212,9 +235,22 @@ export default function QuestScreen(): React.ReactElement {
       >
         <View style={styles.celebration}>
           <Text variant="display-m" align="center" color={colors.bone}>
-            Quest complete
+            {partial ? 'Half done' : 'Quest complete'}
           </Text>
-          <Numeral value={quest.reward.xp} unit="xp" tone="reward" size="display-l" align="center" glyph="xp" />
+          {partial ? (
+            // The half reward is half of xp and gold, and the full key: the
+            // celebration shows what was actually paid.
+            <CurrencyChip
+              amounts={{
+                xp: Math.round(quest.reward.xp * 0.5),
+                gold: Math.round(quest.reward.gold * 0.5),
+                keys: quest.reward.keys,
+              }}
+              tone="reward"
+            />
+          ) : (
+            <CurrencyChip amounts={quest.reward} tone="reward" />
+          )}
           {line ? (
             <Text variant="body" align="center" color={colors['text-2']}>
               {line}

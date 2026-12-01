@@ -14,12 +14,12 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
+import { Button } from '../src/components/Button';
 import { Input, Sheet } from '../src/components/Forms';
 import { Ranking } from '../src/components/Ranking';
 import { SliderAnswer } from '../src/components/SliderAnswer';
 import { Text } from '../src/components/Text';
 import { QUESTION_RULES } from '../src/engine/budgets';
-import type { QuestionCard } from '../src/engine/types';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 
@@ -54,11 +54,14 @@ export default function QuestionScreen(): React.ReactElement {
   const sliderValue = slider ?? bounds.min;
 
   if (!card) {
+    // The card is gone: it was answered somewhere else, or the day moved on.
+    // The screen still has to let the user out.
     return (
       <View style={styles.fallback}>
         <Text variant="display-l" align="center">
           Nothing to ask.
         </Text>
+        <Button label="Close" onPress={() => router.back()} variant="secondary" />
       </View>
     );
   }
@@ -89,26 +92,34 @@ export default function QuestionScreen(): React.ReactElement {
 
           <View style={styles.controls}>
             {(card.type === 'single-choice' || card.type === 'multi-select') &&
-              card.options?.map((option) => (
-                <Pressable
-                  key={option.id}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: card.type === 'multi-select' ? multi.includes(option.id) : false }}
-                  onPress={() => {
-                    if (card.type === 'multi-select') {
-                      const next = multi.includes(option.id)
-                        ? multi.filter((id) => id !== option.id)
-                        : [...multi, option.id];
-                      setMulti(next);
-                      return;
-                    }
-                    answer(option.id);
-                  }}
-                  style={styles.option}
-                >
-                  <Text variant="body-l">{option.label}</Text>
-                </Pressable>
-              ))}
+              card.options?.map((option) => {
+                // A multi-select has to show what has been picked. The
+                // shape changes tone, so the choice is visible before the
+                // answer is filed.
+                const selected = card.type === 'multi-select' && multi.includes(option.id);
+                return (
+                  <Pressable
+                    key={option.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => {
+                      if (card.type === 'multi-select') {
+                        const next = multi.includes(option.id)
+                          ? multi.filter((id) => id !== option.id)
+                          : [...multi, option.id];
+                        setMulti(next);
+                        return;
+                      }
+                      answer(option.id);
+                    }}
+                    style={[styles.option, selected && styles.optionSelected]}
+                  >
+                    <Text variant="body-l" color={selected ? colors.ink : colors['text-1']}>
+                      {option.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
 
             {card.type === 'multi-select' ? (
               <Pressable
@@ -206,6 +217,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x6,
     minHeight: 56,
     justifyContent: 'center',
+  },
+  optionSelected: {
+    backgroundColor: colors.bone,
   },
   sliderBlock: {
     gap: spacing.x4,

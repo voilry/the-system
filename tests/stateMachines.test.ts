@@ -5,7 +5,6 @@ import {
   canTransitionDungeon,
   canTransitionQuest,
   transitionDay,
-  transitionDungeon,
   transitionQuest,
 } from '../src/engine/stateMachines';
 

@@ -114,6 +114,18 @@ export async function scheduleUncompletedDayNotice(closeTime: string): Promise<v
   });
 }
 
+/**
+ * Take the uncompleted-day notice back.
+ *
+ * The notice is scheduled for every day, so it has to be withdrawn when the
+ * day it was talking about is closed. A notice that fires after the day is
+ * sealed tells the user to close a day they already closed.
+ */
+export async function cancelUncompletedDayNotice(): Promise<void> {
+  await configureNotifications();
+  await cancelScheduledWithKey('reminder');
+}
+
 /** An interrupt that arrives as a high-priority notification. */
 export async function notifyInterrupt(payload: {
   systemLine: string;

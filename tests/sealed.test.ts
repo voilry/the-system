@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PLAN_LIMITS } from '../src/engine/budgets';
 import { mulberry32 } from '../src/engine/economy';
+import { deriveSystemLine, systemLineFor } from '../src/domain/lines';
 import {
   acceptInterrupt,
   acceptQuest,
@@ -148,6 +149,60 @@ describe('a sealed quest', () => {
     const result = closeDay(state, '2026-01-01', undefined, AT(20, 0));
     expect(result.tally.done).toBe(0);
     expect(result.state.economy.xp).toBeLessThan(xpBefore);
+  });
+});
+
+describe('the System line of an interrupt', () => {
+  it('says the fact the condition carries', () => {
+    const event = {
+      id: 'i1',
+      kind: 'interrupt' as const,
+      window: { start: '13:00', end: '14:00' },
+      condition: { type: 'scroll-minutes-after' as const, minutes: 47, after: '09:00' },
+    };
+    expect(deriveSystemLine(event)).toBe('You have been scrolling for 47 minutes.');
+  });
+
+  it('names the count when the day is being counted', () => {
+    const event = {
+      id: 'i1',
+      kind: 'interrupt' as const,
+      window: { start: '13:00', end: '14:00' },
+      condition: { type: 'completion-count' as const, count: 3, before: '18:00' },
+    };
+    expect(deriveSystemLine(event)).toBe('3 floors are down.');
+  });
+
+  it('uses the line the plan wrote', () => {
+    const event = {
+      id: 'i1',
+      kind: 'interrupt' as const,
+      window: { start: '13:00', end: '14:00' },
+      condition: { type: 'always' as const },
+      systemLine: 'The meeting starts in four minutes.',
+    };
+    expect(systemLineFor(event)).toBe('The meeting starts in four minutes.');
+  });
+
+  it('falls back to the condition when the plan wrote nothing', () => {
+    const event = {
+      id: 'i1',
+      kind: 'interrupt' as const,
+      window: { start: '13:00', end: '14:00' },
+      condition: { type: 'streak-at-least' as const, days: 8 },
+    };
+    expect(systemLineFor(event)).toBe('8 days in a row.');
+  });
+
+  it('never says the same nothing twice', () => {
+    const event = {
+      id: 'i1',
+      kind: 'interrupt' as const,
+      window: { start: '13:00', end: '14:00' },
+    };
+    const line = systemLineFor(event);
+    expect(line.length).toBeGreaterThan(0);
+    expect(line).not.toBe('The System saw that.');
   });
 });
 

@@ -13,6 +13,7 @@ import { router } from 'expo-router';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 
 import type { InterruptRuntime, Plan, Quest } from '../engine/types';
+import { systemLineFor } from '../domain/lines';
 import { hideInterruptOverlay, isOverlayGranted, showInterruptOverlay } from '../native';
 import { notifyInterrupt } from './notifications';
 
@@ -43,7 +44,9 @@ export function buildDelivery(runtime: InterruptRuntime, plan?: Plan): Interrupt
     ...(quest ? { quest } : {}),
     reward: quest ? `${quest.reward.xp} xp` : '',
     stakes: quest?.stakes ? `${quest.stakes.xp} xp` : '',
-    systemLine: 'The System saw that.',
+    // design.md 15.4 — the line carries a fact. The plan writes it; code
+    // derives it from the condition when the plan did not.
+    systemLine: systemLineFor(event),
     questLine: quest?.objective ?? lines?.onTime ?? 'A moment.',
   };
 }

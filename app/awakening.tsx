@@ -12,7 +12,7 @@
  */
 
 import { router } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 
@@ -23,10 +23,10 @@ import { SelectableShape } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import type { IntensityMode, PersonaId } from '../src/engine/types';
 import {
-  isUsageAccessGranted,
   openUsageAccessSettings,
   requestHealthPermissions,
 } from '../src/native';
+import { useSignalSync } from '../src/hooks/useSignalSync';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 
@@ -58,6 +58,10 @@ export default function AwakeningScreen(): React.ReactElement {
   const { state, actions } = useStore();
   const { width } = useWindowDimensions();
 
+  // The permissions are granted outside the app. The unlocks follow them
+  // when the app comes back.
+  useSignalSync();
+
   const [sceneIndex, setSceneIndex] = useState(0);
   const [goals, setGoals] = useState('');
   const [baseline, setBaseline] = useState('');
@@ -84,10 +88,8 @@ export default function AwakeningScreen(): React.ReactElement {
   const finish = () => {
     actions.updateProfile({
       letter,
-      goals: goals
-        .split(',')
-        .map((goal) => goal.trim())
-        .filter(Boolean),
+      // The first goal is one line. Settings edits the list from then on.
+      goals: goals.trim() ? [goals.trim()] : [],
       baseline,
       schedule,
       failures,
@@ -216,18 +218,22 @@ export default function AwakeningScreen(): React.ReactElement {
             <Unlock
               title="Sight"
               detail="Usage Access. I see which apps hold your attention."
+              granted={state.settings.sharedUsage}
               onPress={async () => {
                 await openUsageAccessSettings();
-                const granted = await isUsageAccessGranted();
-                actions.updateSettings({ sharedUsage: granted });
+                actions.updateSettings({ usageOptOut: false });
+                // The grant is read when the app comes back, not here: the
+                // system settings have only just opened.
+                void actions.syncSignals();
               }}
             />
             <Unlock
               title="Body"
-              detail="Health Connect. Steps, sleep and workouts verify quests."
+              detail="Health Connect. Steps and sleep. Some quests verify themselves."
+              granted={state.settings.sharedHealth}
               onPress={async () => {
                 const granted = await requestHealthPermissions();
-                actions.updateSettings({ sharedHealth: granted });
+                actions.updateSettings({ sharedHealth: granted, healthOptOut: false });
               }}
             />
             <Text variant="caption" color={colors['text-3']}>
@@ -298,15 +304,25 @@ export default function AwakeningScreen(): React.ReactElement {
 function Unlock({
   title,
   detail,
+  granted,
   onPress,
 }: {
   title: string;
   detail: string;
+  /** Set when the permission has been granted. The card says so. */
+  granted?: boolean;
   onPress: () => void;
 }): React.ReactElement {
   return (
     <PressableCard onPress={onPress}>
-      <Text variant="title">{title}</Text>
+      <View style={styles.unlockTitle}>
+        <Text variant="title">{title}</Text>
+        {granted ? (
+          <Text variant="label" color={colors.sage}>
+            Granted
+          </Text>
+        ) : null}
+      </View>
       <Text variant="body" color={colors['text-2']}>
         {detail}
       </Text>
@@ -361,6 +377,12 @@ const styles = StyleSheet.create({
     borderRadius: radii['r-lg'],
     padding: spacing.x6,
     gap: spacing.x2,
+  },
+  unlockTitle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.x3,
   },
   actions: {
     paddingHorizontal: spacing.x6,

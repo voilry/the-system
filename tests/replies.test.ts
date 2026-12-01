@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import { personalBestMs, replyLine, replyMomentFor } from '../src/domain/replies';
 import type { QuestRuntime } from '../src/engine/types';
-import { activatePlan, acceptQuest, completeQuest, createWorld, declineQuest, startQuest } from '../src/engine/world';
+import { activatePlan, acceptQuest, completeQuest, createWorld, declineQuest, partialQuest, startQuest } from '../src/engine/world';
 import { mulberry32 } from '../src/engine/economy';
 import { validPlan } from './fixtures';
 
@@ -156,37 +156,37 @@ describe('the reply lines', () => {
 describe('the moment a quest ended in', () => {
   it('is the dodged moment for a declined quest', () => {
     const state = start();
-    const plan = state.plans['2026-01-01'];
-    const quest = plan!.dungeons[0]!.floors[0]!;
     let next = declineQuest(state, 'f1', NOW);
-    expect(replyMomentFor(next, quest, next.questRuntimes.f1, NOW)).toBe('dodged');
+    expect(replyMomentFor(next, next.questRuntimes.f1, NOW)).toBe('dodged');
   });
 
   it('is the on-time moment for a quest cleared inside its clock', () => {
     let state = start();
-    const plan = state.plans['2026-01-01'];
-    const quest = plan!.dungeons[0]!.floors[0]!;
     state = acceptQuest(state, 'f1', NOW);
     state = startQuest(state, 'f1', NOW);
     state = completeQuest(state, 'f1', NOW + 1000, mulberry32(3));
-    expect(replyMomentFor(state, quest, state.questRuntimes.f1, NOW + 1000)).toBe('onTime');
+    expect(replyMomentFor(state, state.questRuntimes.f1, NOW + 1000)).toBe('onTime');
   });
 
   it('is the late moment for a quest cleared after its clock', () => {
     let state = start();
-    const plan = state.plans['2026-01-01'];
-    const quest = plan!.dungeons[0]!.floors[0]!;
     state = acceptQuest(state, 'f1', NOW);
     state = startQuest(state, 'f1', NOW);
     state = completeQuest(state, 'f1', NOW + 1000, mulberry32(3));
     const after = state.questRuntimes.f1!.expiresAt! + 1000;
-    expect(replyMomentFor(state, quest, state.questRuntimes.f1, after)).toBe('late');
+    expect(replyMomentFor(state, state.questRuntimes.f1, after)).toBe('late');
+  });
+
+  it('is the partial moment for a quest that was only half done', () => {
+    let state = start();
+    state = acceptQuest(state, 'f1', NOW);
+    state = startQuest(state, 'f1', NOW);
+    state = partialQuest(state, 'f1', NOW + 1000);
+    expect(replyMomentFor(state, state.questRuntimes.f1, NOW + 1000)).toBe('partial');
   });
 
   it('is nothing for a quest that has not ended', () => {
     const state = start();
-    const plan = state.plans['2026-01-01'];
-    const quest = plan!.dungeons[0]!.floors[0]!;
-    expect(replyMomentFor(state, quest, state.questRuntimes.f1, NOW)).toBeUndefined();
+    expect(replyMomentFor(state, state.questRuntimes.f1, NOW)).toBeUndefined();
   });
 });

@@ -103,7 +103,6 @@ export function replyLine(context: ReplyContext): string | undefined {
  */
 export function replyMomentFor(
   state: WorldState,
-  quest: Quest,
   runtime: QuestRuntime | undefined,
   now: number,
 ): ReplyMoment | undefined {

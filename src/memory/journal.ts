@@ -15,7 +15,8 @@
 
 import type { LiveBudget } from '../engine/budgets';
 import type { DayDigest, Plan, Signal } from '../engine/types';
-import type { MemoryFile } from './files';
+import { compactPatterns, trimSection } from './compact';
+import { budgetFor, type MemoryFile } from './files';
 import { MemoryTools, TOOL_LIMITS } from './tools';
 
 /**
@@ -166,6 +167,51 @@ export function journalWorld(
 }
 
 /**
+ * The log limits.
+ *
+ * Every file the app writes on its own is a log that only grows. A log
+ * that fills its budget refuses every new line, and the day that was
+ * closed is lost with it. Each log is trimmed to the number of lines the
+ * planner actually reads; the raw history lives in the archive.
+ */
+const LOG_LIMITS: Array<{ path: string; section: string; keep: number }> = [
+  // The summary is what the planner reads. The archive holds the rest.
+  { path: 'quests/history-summary.md', section: 'summary', keep: 30 },
+  { path: 'quests/archive.md', section: 'archive', keep: 300 },
+  { path: 'ops/events.md', section: 'events', keep: 200 },
+  { path: 'ops/decisions-log.md', section: 'decisions', keep: 120 },
+  { path: 'scratch/notes-to-self.md', section: 'notes', keep: 60 },
+];
+
+/**
+ * Write one line into a log, making room first.
+ *
+ * The write is checked. A line that could not be written is the record of
+ * a day that actually happened, so it is never dropped without a second
+ * try: the log is trimmed and the line is written again.
+ */
+function writeLog(tools: MemoryTools, path: string, body: string): boolean {
+  const first = tools.writeNote(path, body);
+  if (first.ok) return true;
+
+  const limit = LOG_LIMITS.find((entry) => entry.path === path);
+  if (!limit) return false;
+
+  tools.state.files = trimSection(
+    tools.state.files,
+    path,
+    limit.section,
+    limit.keep,
+    budgetFor(path),
+  );
+  if (tools.writeNote(path, body).ok) return true;
+
+  // Still full. The oldest lines go, so the newest record survives.
+  tools.state.files = trimSection(tools.state.files, path, limit.section, 5, budgetFor(path));
+  return tools.writeNote(path, body).ok;
+}
+
+/**
  * Fold a closed day into the memory files.
  *
  * The tool layer enforces the budgets, so a long history compacts into the
@@ -184,26 +230,32 @@ export function journalDay(
     interruptCooldowns: {},
   });
 
-  tools.writeNote('quests/history-summary.md', summaryLine(digest));
-  tools.writeNote('quests/archive.md', archiveLines(digest));
+  writeLog(tools, 'quests/history-summary.md', summaryLine(digest));
+  writeLog(tools, 'quests/archive.md', archiveLines(digest));
 
   const patterns = patternLines(digest);
-  if (patterns) tools.writeNote('user/patterns.md', patterns);
+  if (patterns) {
+    // The pattern file grows one line per day. It is compacted right away
+    // so it never fills with the same observation in slightly different
+    // words (plan.md 12.3 and 17).
+    tools.state.files = compactPatterns(tools.state.files);
+    tools.writeNote('user/patterns.md', patterns);
+  }
 
   const note = digest.debrief?.note
     ? `- ${digest.date}: the user wrote "${digest.debrief.note}"`
     : `- ${digest.date}: closed with ${digest.quests.filter((quest) => quest.state === 'completed').length} done`;
-  tools.writeNote('scratch/notes-to-self.md', note);
+  writeLog(tools, 'scratch/notes-to-self.md', note);
 
   // plan.md 6.3 step 8 and 12.3 — the decision log. The plan's own reason
   // for what it planned, in one line.
   const decision = decisionLine(digest, options.decision);
-  if (decision) tools.writeNote('ops/decisions-log.md', decision);
+  if (decision) writeLog(tools, 'ops/decisions-log.md', decision);
 
   // plan.md 14.1 — the event log. What the System saw, and why each run
   // happened.
   const events = eventLines(options.signals ?? [], digest.date);
-  if (events) tools.writeNote('ops/events.md', events);
+  if (events) writeLog(tools, 'ops/events.md', events);
 
   return tools.state.files;
 }

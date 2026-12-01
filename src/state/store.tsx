@@ -25,8 +25,9 @@ import React, {
 } from 'react';
 
 import type { ProviderSettings } from '../ai/client';
+import { providerReady } from '../ai/client';
 import { planNextDay, runWeeklyReview, type PlannerResult } from '../ai/planner';
-import type { DebriefInput, Plan, Quest, WeeklyReviewOutput } from '../engine/types';
+import type { DebriefInput, Plan, WeeklyReviewOutput } from '../engine/types';
 import type { Rng } from '../engine/economy';
 import { DAY_BUDGET_LIMITS, PLAN_LIMITS, type LiveBudget } from '../engine/budgets';
 import { runAwakening } from '../ai/awakening';
@@ -45,7 +46,6 @@ import {
   dayBudgetLeft,
   declineInterrupt,
   declineQuest,
-  evaluateSealedEvents,
   expireQuests,
   markMissedDays,
   partialQuest,
@@ -66,8 +66,9 @@ import {
 } from '../engine/world';
 import { buildStarterPlan } from '../engine/starterPlan';
 import { stagePlans } from '../engine/planBook';
-import { addDaysKey, dateKey, dateWindow, daysBetween } from '../engine/timers';
+import { dateKey, dateWindow, daysBetween } from '../engine/timers';
 import { staleOpenDate, morningMinutes } from '../domain/selectors';
+import { hasHealthPermissions, isUsageAccessGranted } from '../native';
 import { journalDay, journalReview, journalWorld } from '../memory/journal';
 import { setHapticsEnabled } from '../services/haptics';
 import { notifyPlanReady } from '../services/notifications';
@@ -125,6 +126,15 @@ export interface StoreValue {
     runAwakening: () => Promise<void>;
     /** Expire quests whose timer ran out. */
     expireOverdue: () => void;
+    /**
+     * Read the system permissions and turn on the signals the user agreed
+     * to share.
+     *
+     * The permissions are granted outside the app, in the system settings.
+     * The app only learns about them when it comes back to the foreground.
+     * A signal the user turned off here stays off.
+     */
+    syncSignals: () => Promise<void>;
   };
 }
 
@@ -174,6 +184,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
   const journaledRef = useRef(0);
   // The weekly review runs once at a time.
   const reviewingRef = useRef(false);
+  // The permission read runs once at a time. The Space and the Settings
+  // screen both listen for the foreground, and they ask the same question.
+  const syncRef = useRef<Promise<void> | null>(null);
 
   // The mirrors are advanced inside `update`, `setMemory` and `setProvider`
   // and during hydration, so no effect needs to copy the rendered values
@@ -328,7 +341,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
   // the patterns and the needs map.
   useEffect(() => {
     if (!ready) return;
-    if (!providerRef.current.apiKey) return;
+    if (!providerReady(providerRef.current)) return;
     if (reviewingRef.current) return;
     if (state.history.length < 7) return;
 
@@ -377,7 +390,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
     const requestReplan = async (date: string, reason: string): Promise<void> => {
       const current = stateRef.current;
       // Without a model there is no rewrite. The day stays as it is.
-      if (!providerRef.current.apiKey) return;
+      if (!providerReady(providerRef.current)) return;
       // The budget is the point: mid-day wakes are the exception.
       if (current.midDayWakes >= PLAN_LIMITS.maxMidDayWakesPerDay) return;
       // The wake is for the day that is running.
@@ -619,7 +632,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       runAwakening: async () => {
         const current = stateRef.current;
         // Without a model there is no distillation.
-        if (!providerRef.current.apiKey) return;
+        if (!providerReady(providerRef.current)) return;
         // The Awakening has to have happened first.
         if (!current.profile.onboarded) return;
         // One distillation per letter. A rewritten letter clears the mark
@@ -683,7 +696,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           update((previous) => activatePlan(previous, existing, now()));
           return;
         }
-        if (providerRef.current.apiKey) {
+        if (providerReady(providerRef.current)) {
           await requestPlan(today);
           return;
         }
@@ -697,6 +710,45 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         update((previous) => activatePlan(previous, starter, now()));
       },
       expireOverdue: () => update((previous) => expireQuests(previous, now())),
+      /**
+       * Read the system permissions.
+       *
+       * The permissions live in the system settings, outside the app. The
+       * app only learns about them when it comes back to the foreground,
+       * which is why the check runs there and not right after the settings
+       * screen opens.
+       */
+      syncSignals: () => {
+        // One read at a time. The Space and the Settings screen both listen
+        // for the foreground, and they ask the same question.
+        if (syncRef.current) return syncRef.current;
+        const promise = (async () => {
+          const [usage, health] = await Promise.all([
+            isUsageAccessGranted(),
+            hasHealthPermissions(),
+          ]);
+          update((previous) => {
+            const settings = { ...previous.settings };
+            let changed = false;
+            // The consent is separate from the permission. A signal the user
+            // turned off on purpose is never turned back on by the app.
+            if (usage && !settings.usageOptOut && !settings.sharedUsage) {
+              settings.sharedUsage = true;
+              changed = true;
+            }
+            if (health && !settings.healthOptOut && !settings.sharedHealth) {
+              settings.sharedHealth = true;
+              changed = true;
+            }
+            return changed ? { ...previous, settings } : previous;
+          });
+        })();
+        syncRef.current = promise;
+        void promise.finally(() => {
+          if (syncRef.current === promise) syncRef.current = null;
+        });
+        return promise;
+      },
     };
   }, [update, beginPlanning, endPlanning]);
 
@@ -706,11 +758,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
   // again.
   useEffect(() => {
     if (!ready) return;
-    if (!provider.apiKey) return;
+    if (!providerReady(provider)) return;
     if (!state.profile.onboarded) return;
     if (state.profile.distilledAt) return;
     void actions.runAwakening();
-  }, [ready, provider.apiKey, state.profile.onboarded, state.profile.distilledAt, actions]);
+  }, [ready, provider, state.profile.onboarded, state.profile.distilledAt, actions]);
 
   const value = useMemo<StoreValue>(
     () => ({ state, memory, ready, provider, planning, lastPlanResult, update, setMemory, setProvider, actions }),

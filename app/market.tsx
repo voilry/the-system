@@ -12,12 +12,46 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Button } from '../src/components/Button';
-import { Glyph } from '../src/components/Glyph';
+import { Glyph, type GlyphName } from '../src/components/Glyph';
 import { Sheet } from '../src/components/Forms';
 import { Text } from '../src/components/Text';
 import type { MarketStockItem } from '../src/engine/types';
+import { formatDayKey } from '../src/engine/timers';
 import { useStore } from '../src/state/store';
 import { colors, radii, sizes, spacing } from '../src/theme/tokens';
+
+/**
+ * The shape that stands for each item.
+ *
+ * design.md 15.10 — "Each shows its glyph". A row of identical shards says
+ * nothing about what is on the shelf.
+ */
+function itemGlyph(item: MarketStockItem): GlyphName {
+  switch (item.type) {
+    case 'streak-shield':
+      return 'flame';
+    case 'quest-reroll':
+      return 'grip';
+    case 'rest-day-pass':
+      return 'close';
+    case 'xp-boost':
+      return 'xp';
+    case 'cooldown-lift':
+      return 'check';
+    case 'shard-exchange':
+      return 'shard';
+    case 'access-unlock':
+    default:
+      return 'lock';
+  }
+}
+
+/** The currency, in words. The glyph alone is not a word. */
+function currencyWord(currency: MarketStockItem['currency']): string {
+  if (currency === 'gold') return 'gold';
+  if (currency === 'keys') return 'keys';
+  return 'shards';
+}
 
 export default function MarketScreen(): React.ReactElement {
   const { state, actions } = useStore();
@@ -93,12 +127,11 @@ export default function MarketScreen(): React.ReactElement {
               <Animated.View key={item.id} entering={FadeIn.duration(200).delay(index * 40)} style={styles.item}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${item.name}, ${item.price} ${item.currency}`}
-                  disabled={!canAfford(item)}
+                  accessibilityLabel={`${item.name}, ${item.price} ${currencyWord(item.currency)}`}
                   onPress={() => setBuying(item)}
                   style={[styles.itemShape, !canAfford(item) && styles.dimmed]}
                 >
-                  <Glyph name="shard" size={26} color={colors['text-1']} />
+                  <Glyph name={itemGlyph(item)} size={26} color={colors['text-1']} />
                   <Text variant="label" numberOfLines={2}>
                     {item.name}
                   </Text>
@@ -132,6 +165,11 @@ export default function MarketScreen(): React.ReactElement {
             {buying?.price}
           </Text>
         </View>
+        {buying && !canAfford(buying) ? (
+          <Text variant="caption" color={colors['text-2']}>
+            Not enough {currencyWord(buying.currency)}.
+          </Text>
+        ) : null}
         <Button
           label="Buy"
           onPress={buy}
@@ -146,16 +184,20 @@ export default function MarketScreen(): React.ReactElement {
 
 /**
  * What the item does, in one line. The user buys an effect, not a name, so
- * the sheet says exactly what changes.
+ * the sheet says exactly what changes — including what it costs the user.
  */
 function effectLine(item: MarketStockItem): string {
   switch (item.type) {
     case 'streak-shield':
-      return 'Absorbs one missed day.';
+      return 'Absorbs one missed day. The streak survives.';
     case 'quest-reroll':
-      return 'Swaps one open quest for its two-minute version.';
-    case 'rest-day-pass':
-      return 'Withdraws the unfinished quests. No stakes.';
+      return 'Swaps one open quest for its two-minute version, at a quarter of the reward.';
+    case 'rest-day-pass': {
+      const date = item.effect?.type === 'rest-day' ? item.effect.date : undefined;
+      return date
+        ? `Withdraws the quests of ${formatDayKey(date)}. No stakes.`
+        : 'Withdraws the unfinished quests. No stakes.';
+    }
     case 'xp-boost':
       return `Multiplies xp by ${item.effect?.type === 'xp-boost' ? item.effect.multiplier : 1} for ${
         item.effect?.type === 'xp-boost' ? item.effect.minutes : 0

@@ -16,6 +16,7 @@
 import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
 
+import { providerReady } from '../ai/client';
 import { planNextDay } from '../ai/planner';
 import { buildStarterPlan } from '../engine/starterPlan';
 import { stagePlans } from '../engine/planBook';
@@ -82,7 +83,7 @@ try {
         // plan.md 6.2 — one or two days per plan, according to the setting.
         const dates = dateWindow(nextDate, world.settings.planLengthDays);
 
-        if (provider.apiKey) {
+        if (providerReady(provider)) {
           const planned = await planNextDay({
             state: world,
             settings: provider,

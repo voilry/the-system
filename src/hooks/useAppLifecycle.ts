@@ -7,7 +7,7 @@
  */
 
 import { router } from 'expo-router';
-import React, { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { planForSealedEvent } from '../domain/selectors';
@@ -22,6 +22,7 @@ import {
 } from '../services/interrupts';
 import {
   cancelAll,
+  cancelUncompletedDayNotice,
   configureNotifications,
   lastNotificationTarget,
   requestNotificationPermission,
@@ -45,6 +46,16 @@ export function useAppLifecycle(): void {
   const missedRef = useRef(false);
   const deliveredRef = useRef<Set<string>>(new Set());
 
+  // Is there a day the user opened and has not closed? The uncompleted-day
+  // notice only makes sense while there is one.
+  const hasOpenDay = useMemo(
+    () =>
+      Object.values(state.days).some(
+        (day) => day.openedAt !== undefined && day.state !== 'closed',
+      ),
+    [state.days],
+  );
+
   // Notifications and auto-run follow the settings.
   useEffect(() => {
     if (!ready) return;
@@ -59,7 +70,13 @@ export function useAppLifecycle(): void {
         const granted = await requestNotificationPermission();
         if (granted && !cancelled) {
           await schedulePlanNotice(state.settings.wakeTime);
-          await scheduleUncompletedDayNotice(state.settings.completeDayTime);
+          if (hasOpenDay) {
+            await scheduleUncompletedDayNotice(state.settings.completeDayTime);
+          } else {
+            // The day is sealed. A notice that fires now would ask the user
+            // to close a day they already closed.
+            await cancelUncompletedDayNotice();
+          }
         }
       } else if (silent) {
         await cancelAll();
@@ -71,7 +88,7 @@ export function useAppLifecycle(): void {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, state.settings.notifications, state.settings.autoRun, state.settings.wakeTime, state.settings.completeDayTime, state.settings.override]);
+  }, [ready, state.settings.notifications, state.settings.autoRun, state.settings.wakeTime, state.settings.completeDayTime, state.settings.override, hasOpenDay]);
 
   // Expire timers and evaluate sealed content whenever the app comes back.
   useEffect(() => {
@@ -79,6 +96,9 @@ export function useAppLifecycle(): void {
 
     const onChange = (status: AppStateStatus) => {
       if (status !== 'active') return;
+      // The permissions are granted outside the app. The app learns about
+      // them when it comes back.
+      void actions.syncSignals();
       actions.expireOverdue();
       update((previous) =>
         evaluateSealedEvents(previous, {

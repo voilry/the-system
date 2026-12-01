@@ -14,7 +14,7 @@ import { Sheet } from '../src/components/Forms';
 import { Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { useStore } from '../src/state/store';
-import { colors, radii, spacing } from '../src/theme/tokens';
+import { colors, spacing } from '../src/theme/tokens';
 
 export default function StatScreen(): React.ReactElement {
   const { statId } = useLocalSearchParams<{ statId: string }>();
@@ -50,9 +50,14 @@ export default function StatScreen(): React.ReactElement {
                 {stat.delta > 0 ? `+${stat.delta}` : stat.delta}
               </Text>
             ) : null}
-            <Text variant="body-l" color={colors['text-2']}>
-              Moved by: {stat.evidence || 'quest history'}
-            </Text>
+            {stat.evidence ? (
+              // design.md 15.11 — the sheet shows the evidence line. A stat
+              // with no evidence has none, so the line is not shown at all
+              // rather than filled with a made-up source.
+              <Text variant="body-l" color={colors['text-2']}>
+                Moved by: {stat.evidence}
+              </Text>
+            ) : null}
             {trend ? (
               <Svg width="100%" height={40} viewBox="0 0 100 40">
                 <Path d={trend} stroke={colors.ember} strokeWidth={3} fill="none" strokeLinecap="round" />
@@ -79,9 +84,6 @@ const styles = StyleSheet.create({
   },
   body: {
     gap: spacing.x4,
-    backgroundColor: colors['surface-1'],
-    borderRadius: radii['r-lg'],
-    padding: spacing.x6,
   },
   spacer: {
     height: spacing.x6,

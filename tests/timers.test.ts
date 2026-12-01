@@ -11,6 +11,7 @@ import {
   daysBetween,
   effectiveElapsedMinutes,
   formatDayKey,
+  formatTimeOfDay,
   isQuietTime,
   minutesToClock,
   questProgress,
@@ -64,6 +65,12 @@ describe('clock helpers', () => {
 
   it('shifts across a leap day', () => {
     expect(addDaysKey('2028-02-28', 1)).toBe('2028-02-29');
+  });
+
+  it('says the wall clock of the day', () => {
+    expect(formatTimeOfDay(new Date(2026, 0, 5, 9, 5).getTime())).toBe('09:05');
+    expect(formatTimeOfDay(new Date(2026, 0, 5, 21, 0).getTime())).toBe('21:00');
+    expect(formatTimeOfDay(new Date(2026, 0, 5, 0, 0).getTime())).toBe('00:00');
   });
 
   it('names the timer the way the quest means it', () => {

@@ -15,7 +15,6 @@ import {
   MODE_RULES,
   NO_BUDGET_USE,
   PLAN_LIMITS,
-  SAFETY_FLOOR,
   TAPER,
   TWO_MINUTE_TARGET_MINUTES,
   spendBudget,
@@ -39,7 +38,7 @@ import { mergeGatePool, setsFromPool, STARTER_GATE_POOL } from './gatePool';
 import { overrideRules } from './overrides';
 import { bookIds, uniquePlanIds } from './planIds';
 import { purchase } from './market';
-import { canTransitionDay, canTransitionDungeon, canTransitionQuest, transitionDay, transitionDungeon, transitionQuest } from './stateMachines';
+import { canTransitionDungeon, transitionDay, transitionDungeon, transitionQuest } from './stateMachines';
 import {
   addDays,
   clockToMinutes,
@@ -69,7 +68,6 @@ import type {
   Quest,
   QuestReward,
   QuestRuntime,
-  QuestState,
   Rank,
   SealedEvent,
   Signal,
@@ -79,7 +77,6 @@ import type {
   UserOverride,
   WeeklyReviewOutput,
   WorldPhase,
-  DayType,
 } from './types';
 
 /* ------------------------------------------------------------------ *
@@ -136,6 +133,17 @@ export interface Settings {
   autoRunTime: string;
   sharedUsage: boolean;
   sharedHealth: boolean;
+  /**
+   * Set when the user turned a signal off on purpose.
+   *
+   * The system permission and the app's consent are two different things.
+   * Granting Usage Access in the system settings and agreeing to share it
+   * in the app are two acts. Once the user has said no here, the app never
+   * turns the signal back on by itself, even when the system permission is
+   * still granted.
+   */
+  usageOptOut?: boolean;
+  healthOptOut?: boolean;
   haptics: boolean;
   /**
    * design.md 9: sound is optional and off by default in v1. The preference
@@ -206,6 +214,8 @@ export interface MissedTally {
   xpLost: number;
   goldLost: number;
   rankDrop: boolean;
+  /** How many of the missed days a streak shield absorbed. */
+  shielded: number;
 }
 
 /**
@@ -906,7 +916,7 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
   const override = overrideRules(state.settings.override);
 
   /** An interrupt may fire only if the override allows it. */
-  const interruptsAllowed = (kind: string): boolean => {
+  const interruptsAllowed = (): boolean => {
     if (override.suppressInterrupts) return false;
     if (override.interruptNotBefore !== undefined && currentMinutes < override.interruptNotBefore) {
       return false;
@@ -974,7 +984,7 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
       // quest is content the plan already promised. The override knows the
       // difference.
       const blocked =
-        event.kind === 'interrupt' ? !interruptsAllowed(event.kind) : !hiddenQuestsAllowed();
+        event.kind === 'interrupt' ? !interruptsAllowed() : !hiddenQuestsAllowed();
       if (event.quest && !blocked) {
         // The day spends its budget when the content is really delivered.
         // An interrupt spends the interrupt budget, a hidden quest the nudge
@@ -1037,7 +1047,7 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
     if (event.kind === 'interrupt' && event.quest) {
       // The check is nested, not an early exit: an event may carry a
       // question as well, and the question has its own rule.
-      if (interruptsAllowed(event.kind)) {
+      if (interruptsAllowed()) {
         const index = interrupts.findIndex((interrupt) => interrupt.id === event.id);
         if (index >= 0 && interrupts[index]?.state === 'armed' && spend('interrupts')) {
           interrupts[index] = { ...interrupts[index], state: 'shown', firedAt: now };
@@ -1309,6 +1319,8 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
     questionCards: cards,
     // The old rules are spent. The new plan brings its own.
     contingencies: next.contingencies,
+    // The day says when it changed.
+    amendedAt: now,
   };
 
   const gatePool = mergeGatePool(
@@ -1341,8 +1353,8 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
   return emit(updated, 'day_amended', 'the day was rewritten', { date: current.date });
 }
 
-/** Accept an interrupt. The bonus draw may roll. */
-export function acceptInterrupt(state: WorldState, interruptId: string, now: number, rng: Rng = Math.random): WorldState {
+/** Accept an interrupt. The bonus quest joins the day and can be cleared. */
+export function acceptInterrupt(state: WorldState, interruptId: string, now: number): WorldState {
   const interrupt = state.interrupts.find((entry) => entry.id === interruptId);
   if (!interrupt || interrupt.state !== 'shown') return state;
   const plan = activePlan(state);
@@ -1607,6 +1619,8 @@ export interface MissedDayResult {
   xpLost: number;
   goldLost: number;
   rankDrop: boolean;
+  /** How many of the missed days a streak shield absorbed. */
+  shielded: number;
 }
 
 export function markMissedDays(state: WorldState, today: string, now: number): MissedDayResult {
@@ -1616,25 +1630,39 @@ export function markMissedDays(state: WorldState, today: string, now: number): M
     .sort();
 
   const lastOpened = openedDates.length > 0 ? openedDates[openedDates.length - 1] : undefined;
-  if (!lastOpened) return { state, missed: [], xpLost: 0, goldLost: 0, rankDrop: false };
+  if (!lastOpened) {
+    return { state, missed: [], xpLost: 0, goldLost: 0, rankDrop: false, shielded: 0 };
+  }
 
   const candidates = dateRange(addDays(lastOpened, 1), addDays(today, -1)).filter(
     (date) => !state.days[date] || state.days[date]?.state === 'planned',
   );
 
-  if (candidates.length === 0) return { state, missed: [], xpLost: 0, goldLost: 0, rankDrop: false };
+  if (candidates.length === 0) {
+    return { state, missed: [], xpLost: 0, goldLost: 0, rankDrop: false, shielded: 0 };
+  }
 
   const days = { ...state.days };
   let economy = state.economy;
   let xpLost = 0;
   let goldLost = 0;
   let rankDrop = false;
+  let shielded = 0;
 
   for (const date of candidates) {
     const existing = state.days[date];
     const transition = existing ? transitionDay(existing.state, 'missed') : { ok: true as const, state: 'missed' as const };
     if (!transition.ok) continue;
     days[date] = { date, state: transition.state };
+
+    // plan.md 9.3 and 9.5 — a streak shield absorbs one missed day. The day
+    // is still gone, but the cost and the streak survive. A shield the user
+    // paid for has to do something.
+    if (economy.streakShields > 0) {
+      economy = { ...economy, streakShields: economy.streakShields - 1 };
+      shielded += 1;
+      continue;
+    }
 
     const penalty = missedDayPenalty(economy, state.profile.mode, weekKey(new Date(now)));
     economy = penalty.economy;
@@ -1643,19 +1671,21 @@ export function markMissedDays(state: WorldState, today: string, now: number): M
     rankDrop = rankDrop || penalty.rankDrop;
   }
 
-  economy = missDayStreak(economy);
+  // The streak only breaks when a missed day was not shielded.
+  if (shielded < candidates.length) economy = missDayStreak(economy);
 
   return {
     state: {
       ...state,
       economy,
       days,
-      missedTally: { dates: candidates, xpLost, goldLost, rankDrop },
+      missedTally: { dates: candidates, xpLost, goldLost, rankDrop, shielded },
     },
     missed: candidates,
     xpLost,
     goldLost,
     rankDrop,
+    shielded,
   };
 }
 
@@ -1972,11 +2002,17 @@ function applyMarketPurchase(state: WorldState, item: MarketStockItem, now: numb
 
     case 'cooldown-lift': {
       if (item.effect?.type !== 'lift-cooldown') break;
+      const lift = item.effect.minutes * 60_000;
       next = {
         ...next,
         interrupts: next.interrupts.map((interrupt) =>
           interrupt.cooldownUntil && interrupt.cooldownUntil > now
-            ? { ...interrupt, cooldownUntil: now }
+            ? {
+                ...interrupt,
+                // The cooldown is lifted by the minutes the item says, not
+                // cleared outright. The name of the effect is the promise.
+                cooldownUntil: Math.max(now, interrupt.cooldownUntil - lift),
+              }
             : interrupt,
         ),
       };

@@ -110,7 +110,6 @@ export function computeExpiry(
   if (quest.timer.kind === 'finish-by') {
     if (quest.timer.deadline) {
       const targetMinutes = clockToMinutes(quest.timer.deadline);
-      const date = new Date(now);
       const candidate = new Date(now);
       candidate.setHours(Math.floor(targetMinutes / 60), targetMinutes % 60, 0, 0);
       if (candidate.getTime() <= now) candidate.setDate(candidate.getDate() + 1);
@@ -182,6 +181,17 @@ export function formatClock(totalSeconds: number): string {
   const minutes = Math.floor(safe / 60);
   const seconds = safe % 60;
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+/**
+ * The wall clock of the day: "21:00".
+ *
+ * The local calendar is the only clock the user reads. Every date in the app
+ * is a local one, so this is a local time too.
+ */
+export function formatTimeOfDay(at: number): string {
+  const date = new Date(at);
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
 /** Whole days between two date keys. */

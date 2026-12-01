@@ -126,6 +126,15 @@ export const SealedEventSchema = z.object({
   quest: QuestSchema.optional(),
   question: QuestionCardSchema.optional(),
   cooldownMinutes: z.number().nonnegative().optional(),
+  /**
+   * The System's line when the event fires.
+   *
+   * design.md 15.4: the interrupt opens with one or two short sentences,
+   * and they have to carry a fact ("You've been scrolling for 47
+   * minutes"). The plan writes the line; when it does not, code derives
+   * one from the condition.
+   */
+  systemLine: z.string().min(1).max(160).optional(),
 });
 
 export const ReplyLineSetSchema = z.object({

@@ -13,7 +13,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Core } from '../src/components/core/Core';
 import { Glyph } from '../src/components/Glyph';
-import { Dock, Screen } from '../src/components/Shell';
+import { Dock, Screen, routeFor } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
 import { levelProgress } from '../src/engine/economy';
 import { formatDayKey } from '../src/engine/timers';
@@ -38,7 +38,7 @@ export default function YouScreen(): React.ReactElement {
           <Core
             state="idle"
             rank={state.economy.rank}
-            size={Math.round(width * 0.32)}
+            size={Math.round(width * 0.38)}
             accessibilityLabel={`Rank ${state.economy.rank}, level ${state.economy.level}`}
           />
           <View style={styles.headerText}>
@@ -143,20 +143,6 @@ export default function YouScreen(): React.ReactElement {
       <Dock active="you" onSelect={(destination) => router.push(routeFor(destination))} />
     </Screen>
   );
-}
-
-export function routeFor(destination: 'space' | 'today' | 'vault' | 'you'): string {
-  switch (destination) {
-    case 'today':
-      return '/today';
-    case 'vault':
-      return '/vault';
-    case 'you':
-      return '/you';
-    case 'space':
-    default:
-      return '/';
-  }
 }
 
 const styles = StyleSheet.create({

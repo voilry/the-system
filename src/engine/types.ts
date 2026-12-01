@@ -158,6 +158,13 @@ export interface SealedEvent {
   question?: QuestionCard;
   /** Minutes of cooldown after a decline. */
   cooldownMinutes?: number;
+  /**
+   * The System's line when the event fires.
+   *
+   * The plan writes it. When it does not, code derives one from the
+   * condition, so the line always carries a fact and never a placeholder.
+   */
+  systemLine?: string;
 }
 
 export type ContingencyCondition =
@@ -309,6 +316,11 @@ export interface Plan {
    * the day can say what it is instead of pretending.
    */
   fallback?: boolean;
+  /**
+   * plan.md 6.4 — a mid-day wake rewrites the rest of the day. The plan
+   * carries the moment it was rewritten, so the day can say that it changed.
+   */
+  amendedAt?: number;
   /** Plan lifecycle state, owned by code. */
   state: PlanState;
 }

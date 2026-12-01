@@ -64,6 +64,26 @@ export function Screen({ children, style, glow = false, withDock = true }: Scree
 
 export type DockDestination = 'space' | 'today' | 'vault' | 'you';
 
+/**
+ * The route behind each dock destination.
+ *
+ * The dock is the same on every screen, so the mapping lives with the dock
+ * and not four times over in four screens.
+ */
+export function routeFor(destination: DockDestination): string {
+  switch (destination) {
+    case 'today':
+      return '/today';
+    case 'vault':
+      return '/vault';
+    case 'you':
+      return '/you';
+    case 'space':
+    default:
+      return '/';
+  }
+}
+
 export interface DockProps {
   active: DockDestination;
   onSelect: (destination: DockDestination) => void;
@@ -115,6 +135,9 @@ export function Dock({ active, onSelect }: DockProps): React.ReactElement {
               accessibilityLabel={item.label}
               onPress={() => {
                 wake();
+                // The screen is already here. Pushing it again would stack a
+                // second copy of the same screen behind the back gesture.
+                if (item.id === active) return;
                 onSelect(item.id);
               }}
               style={styles.dockItem}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { planCandidates, preDigest, tagFreeText } from '../src/ai/planner';
-import { EmbeddingIndex, HashedEmbeddingModel, cosineSimilarity } from '../src/memory/embeddings';
+import { EmbeddingIndex, HashedEmbeddingModel, cosineSimilarity, isTooSimilar } from '../src/memory/embeddings';
 import {
   appendToFile,
   budgetFor,
@@ -13,6 +13,7 @@ import {
   readSection,
 } from '../src/memory/files';
 import { generateMap } from '../src/memory/map';
+import { compactPatterns, mergeNearDuplicates, parsePatternLine, trimSection } from '../src/memory/compact';
 import { journalDay, journalReview, journalWorld } from '../src/memory/journal';
 import { MemoryTools } from '../src/memory/tools';
 import { validPlan } from './fixtures';
@@ -46,6 +47,27 @@ describe('memory files', () => {
     const result = patchSection(file, 'goals', '## goals\nBetter\n');
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.body).toContain('Better');
+  });
+
+  it('does not write the heading of a patched section twice', () => {
+    const file = makeFile('user/profile.md', 'profile', '## goals\nOne\n\n## fails\nTwo\n', Date.now());
+    const result = patchSection(file, 'goals', '## goals\nBetter\n');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // The section is read back whole: the content that was written is the
+    // content that is read.
+    expect(readSection({ ...file, body: result.body }, 'goals')).toContain('Better');
+    // The heading is not duplicated.
+    expect(listSections({ ...file, body: result.body })).toEqual(['goals', 'fails']);
+  });
+
+  it('patches a section that is given without its heading', () => {
+    const file = makeFile('user/profile.md', 'profile', '## goals\nOne\n\n## fails\nTwo\n', Date.now());
+    const result = patchSection(file, 'goals', 'Better\n');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(readSection({ ...file, body: result.body }, 'goals')).toContain('Better');
+    expect(listSections({ ...file, body: result.body })).toEqual(['goals', 'fails']);
   });
 
   it('refuses to exceed the file budget', () => {
@@ -119,6 +141,67 @@ describe('the tool layer', () => {
     expect(result.ok).toBe(false);
     expect(result.error).toContain('forbidden');
   });
+
+  it('searches the files by meaning, not by path', () => {
+    const tools = makeTools();
+    const result = tools.searchMemory('knee injury after running');
+    expect(result.ok).toBe(true);
+    // The hit names the file and the section it came from.
+    expect(result.output).toMatch(/^[a-z]+\/[a-z-]+\.md > .+$/m);
+  });
+
+  it('says when nothing in memory matches', () => {
+    const tools = makeTools();
+    const result = tools.searchMemory('zzzznothingmatchesthis');
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain('Nothing in memory matches');
+  });
+
+  it('counts a search hit as a read', () => {
+    const tools = makeTools();
+    tools.searchMemory('knee injury after running');
+    // The stats file was not in the hit, so it still needs its own read.
+    const blocked = tools.proposeStat('world/stats.md', 'stats', '## stats\nA new stat.');
+    expect(blocked.reason).toBe('not-read');
+  });
+
+  it('rebuilds the index when a file changes', () => {
+    const tools = makeTools();
+    tools.searchMemory('knee injury');
+    tools.patchMemory('user/patterns.md', 'patterns', '## patterns\nThe knee was bad after running.');
+    const result = tools.searchMemory('the knee was bad');
+    expect(result.output).toContain('knee was bad');
+  });
+
+  it('rebuilds the index when a patch keeps the size of the file', () => {
+    const tools = makeTools();
+    // The patch swaps three letters for three letters, so the size of the
+    // file does not change. The index still has to be rebuilt.
+    tools.patchMemory('user/patterns.md', 'patterns', '## patterns\nThe knee was odd after running.');
+    tools.searchMemory('knee');
+    tools.patchMemory('user/patterns.md', 'patterns', '## patterns\nThe knee was bad after running.');
+    const result = tools.searchMemory('knee was odd');
+    expect(result.output).not.toContain('knee was odd');
+  });
+
+  it('finds a line inside a long section', () => {
+    const tools = makeTools();
+    tools.patchMemory(
+      'user/patterns.md',
+      'patterns',
+      [
+        '## patterns',
+        'Ran three kilometres before work.',
+        'Read twelve pages of a book about taxation.',
+        'The knee hurt after running.',
+        'Cooked dinner and cleaned the kitchen.',
+        'Called my mother and talked for an hour.',
+      ].join('\n'),
+    );
+    const result = tools.searchMemory('knee');
+    // The line is found, not the whole section diluted by everything else.
+    expect(result.output).toContain('knee hurt after running');
+  });
 });
 
 describe('embeddings', () => {
@@ -152,6 +235,38 @@ describe('embeddings', () => {
     index.add('a', model.embedSync('hello'));
     const restored = EmbeddingIndex.deserialize({ modelId: 'other-model-v9', dimension: 256, entries: index.serialize().entries });
     expect(restored.size).toBe(0);
+  });
+
+  it('compares a candidate against the candidates, not against the whole index', async () => {
+    const model = new HashedEmbeddingModel();
+    const index = new EmbeddingIndex(model);
+    // Three unrelated notes crowd the top of the index.
+    await index.embedAndAdd('other-1', 'the weather was cold and grey');
+    await index.embedAndAdd('other-2', 'a chapter about taxation');
+    await index.embedAndAdd('other-3', 'the train was late again');
+    // This one is an exact match, so it takes the top spot on its own.
+    await index.embedAndAdd('other-4', 'used the two-minute version 1 time(s)');
+    // The candidate is close, but it is not the top of the index.
+    await index.embedAndAdd('candidate', 'used the two-minute version 2 time(s)');
+
+    const tooSimilar = await isTooSimilar(
+      index,
+      'used the two-minute version 1 time(s)',
+      ['candidate'],
+    );
+    expect(tooSimilar).toBe(true);
+
+    const notSimilar = await isTooSimilar(index, 'used the two-minute version 1 time(s)', [
+      'other-2',
+    ]);
+    expect(notSimilar).toBe(false);
+  });
+
+  it('never calls an empty candidate set too similar', async () => {
+    const model = new HashedEmbeddingModel();
+    const index = new EmbeddingIndex(model);
+    await index.embedAndAdd('note', 'the knee hurt after running');
+    expect(await isTooSimilar(index, 'knee pain', [])).toBe(false);
   });
 });
 
@@ -288,6 +403,86 @@ describe('the journal', () => {
     const events = files.find((file) => file.path === 'ops/events.md');
     expect(events?.body).toContain('quest_accepted');
     expect(events?.body).toContain('day_closed');
+  });
+
+  it('keeps writing when a log has filled its budget', () => {
+    // A summary file that is already at its limit.
+    const full = createMemoryFiles(Date.now()).map((file) =>
+      file.path === 'quests/history-summary.md'
+        ? makeFile(
+            file.path,
+            file.description,
+            `## summary\n${Array.from({ length: 200 }, (_, i) => `- 2026-01-01 · old line ${i}`).join('\n')}\n`,
+            Date.now(),
+          )
+        : file,
+    );
+    const files = journalDay(full, digest);
+    const summary = files.find((file) => file.path === 'quests/history-summary.md');
+    // The day was still written down: the log made room for it.
+    expect(summary?.body).toContain('2026-01-01 · normal · run');
+    expect(summary?.size).toBeLessThanOrEqual(8_000);
+  });
+});
+
+describe('the compaction of memory', () => {
+  it('merges the same observation written twice', () => {
+    const merged = mergeNearDuplicates([
+      { dates: ['2026-01-01'], text: 'dropped Morning walk' },
+      { dates: ['2026-01-02'], text: 'dropped Morning walk' },
+    ]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.dates).toEqual(['2026-01-01', '2026-01-02']);
+  });
+
+  it('keeps two observations that are not the same', () => {
+    const merged = mergeNearDuplicates([
+      { dates: ['2026-01-01'], text: 'dropped Morning walk' },
+      { dates: ['2026-01-02'], text: 'used the two-minute version 1 time(s)' },
+    ]);
+    expect(merged).toHaveLength(2);
+  });
+
+  it('reads a dated line apart from the observation', () => {
+    const entry = parsePatternLine('- 2026-01-05: dropped Morning walk');
+    expect(entry?.dates).toEqual(['2026-01-05']);
+    expect(entry?.text).toBe('dropped Morning walk');
+  });
+
+  it('reads a line with no date', () => {
+    const entry = parsePatternLine('- mornings are the reliable ones');
+    expect(entry?.dates).toEqual([]);
+    expect(entry?.text).toBe('mornings are the reliable ones');
+  });
+
+  it('compacts the pattern file in place', () => {
+    const files = createMemoryFiles(Date.now()).map((file) =>
+      file.path === 'user/patterns.md'
+        ? makeFile(
+            file.path,
+            file.description,
+            '## patterns\n- 2026-01-01: dropped Morning walk\n- 2026-01-02: dropped Morning walk\n',
+            Date.now(),
+          )
+        : file,
+    );
+    const compacted = compactPatterns(files);
+    const patterns = compacted.find((file) => file.path === 'user/patterns.md');
+    expect(patterns?.body).toContain('2026-01-01, 2026-01-02');
+    expect(patterns?.body.match(/dropped Morning walk/g)).toHaveLength(1);
+  });
+
+  it('trims a log to the lines the planner reads', () => {
+    const body = ['## summary', '', ...Array.from({ length: 40 }, (_, i) => `- line ${i}`)].join('\n');
+    const files = createMemoryFiles(Date.now()).map((file) =>
+      file.path === 'quests/history-summary.md'
+        ? makeFile(file.path, file.description, body, Date.now())
+        : file,
+    );
+    const trimmed = trimSection(files, 'quests/history-summary.md', 'summary', 30);
+    const summary = trimmed.find((file) => file.path === 'quests/history-summary.md');
+    expect(summary?.body).toContain('- line 39');
+    expect(summary?.body).not.toContain('- line 9\n');
   });
 });
 

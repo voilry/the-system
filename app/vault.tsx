@@ -12,7 +12,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Button } from '../src/components/Button';
 import { Glyph } from '../src/components/Glyph';
-import { Dock, Screen } from '../src/components/Shell';
+import { Dock, Screen, routeFor } from '../src/components/Shell';
 import { Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { useStore } from '../src/state/store';
@@ -35,9 +35,13 @@ export default function VaultScreen(): React.ReactElement {
             size="display-xl"
             glyph="key"
           />
-          <Text variant="caption" color={colors['text-2']}>
-            {canOpen ? 'One key opens the Gate.' : 'Keys arrive with the days.'}
-          </Text>
+          {/* The line only appears when it carries information: how to get
+              a key. The numeral above already says how many there are. */}
+          {canOpen ? null : (
+            <Text variant="caption" color={colors['text-2']}>
+              Keys come from cleared quests.
+            </Text>
+          )}
           <Button
             label="Open"
             onPress={() => router.push('/gate')}
@@ -80,20 +84,6 @@ export default function VaultScreen(): React.ReactElement {
       <Dock active="vault" onSelect={(destination) => router.push(routeFor(destination))} />
     </Screen>
   );
-}
-
-export function routeFor(destination: 'space' | 'today' | 'vault' | 'you'): string {
-  switch (destination) {
-    case 'today':
-      return '/today';
-    case 'vault':
-      return '/vault';
-    case 'you':
-      return '/you';
-    case 'space':
-    default:
-      return '/';
-  }
 }
 
 const styles = StyleSheet.create({

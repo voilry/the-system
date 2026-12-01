@@ -37,8 +37,6 @@ export interface GlyphProps {
 }
 
 export function Glyph({ name, size = 24, color = colors['text-1'] }: GlyphProps): React.ReactElement {
-  const strokeWidth = 2.5;
-
   switch (name) {
     case 'space':
       return (

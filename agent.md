@@ -156,7 +156,7 @@ Every file, with a one-line purpose.
 | Path | Purpose |
 |---|---|
 | `src/ai/personas.ts` | The three persona style guides. |
-| `src/ai/client.ts` | OpenAI-compatible client, JSON-schema mode, JSON extraction. |
+| `src/ai/client.ts` | OpenAI-compatible client, JSON-schema mode, JSON extraction, and the rule for when there is a model to talk to. |
 | `src/ai/planner.ts` | The nightly planning flow: pre-digest, prompt, validate, retry, fallback. The two-day plan set. The mid-day rewrite. The weekly review. |
 | `src/ai/awakening.ts` | The awakening distillation: one call that reads the letter and writes down the profile, the needs map and the first stats. |
 | `src/ai/prompts/frozen.ts` | The frozen system prompt and the safety floor block. |
@@ -168,9 +168,10 @@ Every file, with a one-line purpose.
 |---|---|
 | `src/memory/files.ts` | File model, size budgets, section reads, patch writes, the seed folder. |
 | `src/memory/map.ts` | The regenerated MAP and the tiny state snapshot. |
-| `src/memory/tools.ts` | The tool layer with permission tiers, budgets and read-before-write. The gated tier spends the live day's ledger. |
-| `src/memory/journal.ts` | Folds a closed day, the live world and a weekly review into the memory files. |
-| `src/memory/embeddings.ts` | The embedder, the cosine index and the rebuildable sidecar. |
+| `src/memory/tools.ts` | The tool layer with permission tiers, budgets and read-before-write. The gated tier spends the live day's ledger. The free tier can search the memory by meaning. |
+| `src/memory/journal.ts` | Folds a closed day, the live world and a weekly review into the memory files. The logs roll over instead of filling up. |
+| `src/memory/embeddings.ts` | The embedder, the cosine index and the rebuildable sidecar. The search can look inside a known set of ids. |
+| `src/memory/compact.ts` | Memory compaction: merges near-duplicate observations and trims the logs that would otherwise fill. |
 
 ### `src/state/` — app state and persistence
 
@@ -195,11 +196,11 @@ Every file, with a one-line purpose.
 |---|---|
 | `src/components/Text.tsx` | Typography component and the System line. |
 | `src/components/Button.tsx` | Primary, system, secondary and quiet buttons with press springs and haptics. |
-| `src/components/Surfaces.tsx` | Chip, shape card, numeral, progress, switch, notice, selectable shape. |
+| `src/components/Surfaces.tsx` | Chip, currency chip, shape card, numeral, progress, switch, notice, selectable shape. |
 | `src/components/Forms.tsx` | Input and bottom sheet. The sheet carries its own gesture root. |
 | `src/components/Ranking.tsx` | The ranking answer: 56-pixel pills, drag to reorder, the handle only while dragging. |
 | `src/components/SliderAnswer.tsx` | The slider answer: a thick pill track, a bone thumb, drag to set the value. |
-| `src/components/Shell.tsx` | The screen shell and the floating dock. |
+| `src/components/Shell.tsx` | The screen shell and the floating dock. The dock owns the route map. |
 | `src/components/Glyph.tsx` | Solid filled SVG glyphs. |
 | `src/components/Moment.tsx` | The three-beat moment choreography. |
 | `src/components/core/Core.tsx` | The Core: Skia morph, breathing, liquid fill, interaction. |
@@ -211,8 +212,10 @@ Every file, with a one-line purpose.
 |---|---|
 | `src/domain/selectors.ts` | Pure view models: the Space line, the primary action, the close state, the plan on show. |
 | `src/domain/replies.ts` | The reply-line picker: which pre-written line the System says after a quest ends. |
-| `src/hooks/useCountUp.ts` | The count-up used by the ceremony numerals. |
+| `src/domain/lines.ts` | The System's own lines: the interrupt line, written by the plan or derived from the condition. |
+| `src/hooks/useCountUp.ts` | The count-up used by the ceremony numerals. Takes a delay so the rewards line up one after another. |
 | `src/hooks/useAppLifecycle.ts` | Notifications, auto-run, expiry, missed days, interrupt delivery, the wake triggers. |
+| `src/hooks/useSignalSync.ts` | Reads the system permissions when the app comes back to the foreground. |
 | `src/native/index.ts` | The typed bridge to the Kotlin `SystemNative` module. |
 
 ### `native/` — the Android bridge (Kotlin)
@@ -250,6 +253,7 @@ Every file, with a one-line purpose.
 | `tests/replies.test.ts` | The reply-line picker: every variant, and the quest that has not ended. |
 | `tests/budgets.test.ts` | The ledger of the live day: the caps, the hidden quest, the rewrite and the gated tool tier. |
 | `tests/planBook.test.ts` | The plan book: a day that waits for its date and a day that stays in the book. |
+| `tests/provider.test.ts` | The provider: when there is a model to talk to, and which endpoints need no key. |
 
 ### CI
 
@@ -303,18 +307,18 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 10.6 The weekly review | done | `runWeeklyReview` in `src/ai/planner.ts`, wired into the store: it runs once a week, `applyWeeklyReview` owns the limits and `journalReview` writes the result down. The review is given the week's digests and the memory files, because "reviews which quest types and timings worked" needs the evidence. |
 | 10.7 World phases | done | `worldPhaseFor` and the taper multipliers. |
 | 11. The self-improvement foundation | done | Goals plus feedback, self-monitoring, cues, two-minute versions, identity votes, calibrated difficulty. |
-| 12. The brain: memory and files | done | Folders, file budgets, MAP, section reads, patch writes, handoff notes, read-before-write, read-only `core/`. |
+| 12. The brain: memory and files | done | Folders, file budgets, MAP, section reads, patch writes, handoff notes, read-before-write, read-only `core/`. A patch replaces the whole section, so what is written can be read back, and the logs roll over instead of filling up and dropping a closed day. `src/memory/compact.ts` merges near-duplicate observations and trims the logs. |
 | 13. Frozen versus free | done | The frozen list is enforced in code: bounds, odds, states, budgets, safety floor, tool tiers. A mid-day rewrite cannot push the day over the interrupt or question budget. |
 | 14.1 Signals | done | Every signal type is emitted by the engine, and the day's signals are written into `ops/events.md` when the day closes. |
 | 14.2 States | done | All state enums match the document. The user overrides exist and the System respects them: the stakes are void, the interrupts and questions are held back, the notices stop and the planner writes a lighter day. |
 | 14.3 Budgets | done | Nudges, interrupts, questions, mid-day wakes, quiet hours, rest cadence. The day keeps a ledger of what it has spent (`WorldState.budget`), and the caps live in one place, `DAY_BUDGET_LIMITS`. A budget that is spent stays spent, whatever the plan asked for. |
-| 14.4 Tool permission tiers | done | Free, validated, gated and forbidden, enforced in `src/memory/tools.ts`. The gated tier spends the live day's ledger, so the tool layer and the stage cannot disagree about what the day has left. |
+| 14.4 Tool permission tiers | done | Free, validated, gated and forbidden, enforced in `src/memory/tools.ts`. The gated tier spends the live day's ledger, so the tool layer and the stage cannot disagree about what the day has left. The free tier can search the memory by meaning and answers with snippets; a hit counts as a read. |
 | 15. The prompts | done | Frozen prompt plus the three task prompts. |
 | 16.1 Android only | done | Usage Access, overlay, exact alarms, Health Connect, battery exemption, offline-first. |
-| 16.2 The AI stack | done | OpenAI-compatible endpoint, JSON-schema mode, caching of the frozen prompt, one call per day. |
+| 16.2 The AI stack | done | OpenAI-compatible endpoint, JSON-schema mode, caching of the frozen prompt, one call per day. A model on the user's own machine needs no key, so "is there a model" and "is there an API key" are two questions. |
 | 16.3 Small on-device models as stagehands | deviated | The pre-digest uses a deterministic local hashing embedder, not a learned small model. It is offline and free, but it is not a MiniLM. Logged in section 5. |
 | 16.4 Privacy | done | Digests only, on-device usage summaries, explicit signal toggles. |
-| 17. Embeddings | deviated | The full embedding pipeline exists (index, cosine search, rebuildable sidecar) but ships a hashed bag-of-words model instead of a downloaded ONNX MiniLM. Logged in section 5. |
+| 17. Embeddings | deviated | The full embedding pipeline exists (index, cosine search, rebuildable sidecar) but ships a hashed bag-of-words model instead of a downloaded ONNX MiniLM. The search works off it: the index is per line, the fingerprint is a hash of the body, and a hit has to share a word with the question. Logged in section 5. |
 | 18. Failure handling | done | Retry, fallback, tool rejection, missed days, unreachable model, killed auto-run, map drift. |
 | 19. Risks | done | Addressed by the corresponding implementation. |
 | 20. Screens and UI grammar | done | Every listed window exists and renders from the fixed component set. |
@@ -342,25 +346,25 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 13. Components | done | Button, chip, shape card, sheet, input, question chips, numeral, progress, notice, switch. The ranking and the slider answers are their own components: 56-pixel pills, a dragged thumb on a thick track. |
 | 14. Iconography | done | Solid filled glyphs, 24dp grid, no emoji. |
 | 15.1 Space | done | `app/index.tsx`. |
-| 15.2 Today | done | `app/today.tsx`. The floors, the sealed quests that were revealed, and an honest line when the day runs on pre-written content. |
-| 15.3 Quest | done | `app/quest.tsx`. The target, the timer and the title follow the quest: a finish-by quest shows its deadline, and the two-minute version shows the small target and the secondary pill. The completion Moment carries the pre-written reply line. |
-| 15.4 Interrupt | done | `app/interrupt.tsx` plus the native overlay. Both read the plan that actually holds the interrupt. |
-| 15.5 Complete Day | done | `app/complete-day.tsx`. The ceremony counts the quests the day held, sealed content included, and it never strands the user. |
-| 15.6 Return | done | `app/return.tsx`. |
+| 15.2 Today | done | `app/today.tsx`. The floors, the sealed quests that were revealed, an honest line when the day runs on pre-written content, and a line when the day was rewritten mid-flight. A floor's screen-reader label carries its state. |
+| 15.3 Quest | done | `app/quest.tsx`. The target, the timer and the title follow the quest: a finish-by quest shows its deadline, and the two-minute version shows the small target and the secondary pill. The header names the dungeon and the floor, the chips show every currency that is paid, and the completion Moment carries the pre-written reply line and exactly what was paid. A half-done quest has its own ending. |
+| 15.4 Interrupt | done | `app/interrupt.tsx` plus the native overlay. Both read the plan that actually holds the interrupt, and both show a System line that carries a fact — written by the plan, or derived from the condition. |
+| 15.5 Complete Day | done | `app/complete-day.tsx`. The ceremony counts the quests the day held, sealed content included, and it never strands the user. The three reward numerals count up one after another. |
+| 15.6 Return | done | `app/return.tsx`. The facts, the cost, and the day that closes. |
 | 15.7 Plan reveal | done | `app/plan-reveal.tsx`. The beat plays itself in 2.4 seconds and shows the plan that is about to run — today's in the morning, tomorrow's at the close of the night before. It plays when the reveal waits for morning, and Enter opens Today only when the plan is live. It plays once: the day records that it has played. |
-| 15.8 Gate | done | `app/gate.tsx`. |
-| 15.9 Codex | done | `app/codex.tsx`. |
-| 15.10 Market | done | `app/market.tsx`. |
+| 15.8 Gate | done | `app/gate.tsx`. The hold is the gate, the odds and the pity counter are always visible, and an empty pool says so. |
+| 15.9 Codex | done | `app/codex.tsx`. The full grid from the start: a locked entry is the item's own shape in a darker tone, and its sheet shows the hint. |
+| 15.10 Market | done | `app/market.tsx`. Each item has its own shape, an unaffordable item is dimmed but can still be opened, and the buy sheet repeats the price once. |
 | 15.11 You | done | `app/you.tsx` and `app/stat.tsx`. The Core, the stats, the titles and the last seven closed days. |
-| 15.12 Awakening | done | `app/awakening.tsx`. |
-| 15.13 Question card | done | `app/question.tsx`. Five input types. The ranking is dragged to reorder, with the handle only while dragging and the increment/decrement actions for a screen reader. The slider has a bone thumb on a thick track and can be dragged. |
-| 15.14 Settings | done | `app/settings.tsx`. Letter, goals, mode, persona, plan length, Complete Day time, morning time, auto-run and its time, the battery exemption, the shared signals, the override, haptics and the planner endpoint. The sound row is the one omission: v1 ships silent, so a sound toggle would be a control with nothing behind it. |
-| 16. Copy and text rules | done | Audited in the selectors and the screens: short, sentence case, no filler. No uppercase strings remain. |
-| 17. Accessibility and performance | done | Contrast-safe tokens, 48/56dp targets, reduced motion, screen-reader labels on the Core, the floors and every interactive row. |
+| 15.12 Awakening | done | `app/awakening.tsx`. The permission unlocks read the real grant state when the app comes back, and say "Granted" when the signal is on. |
+| 15.13 Question card | done | `app/question.tsx`. Five input types. A multi-select shows what has been picked. The ranking is dragged to reorder, with the handle only while dragging and the increment/decrement actions for a screen reader. The slider has a bone thumb on a thick track and can be dragged. |
+| 15.14 Settings | done | `app/settings.tsx`. Letter, goals, mode, persona, plan length, Complete Day time, morning time, the Plan reveal timing, auto-run and its time, the battery exemption, the shared signals, the override, haptics and the planner endpoint. The sound row is the one omission: v1 ships silent, so a sound toggle would be a control with nothing behind it. |
+| 16. Copy and text rules | done | Audited screen by screen: short, sentence case, no filler. No uppercase strings remain. The lines that only restated the content were cut, and the ones that carried no information were replaced with the fact they were hiding: the tally does not repeat itself, the stat sheet invents no evidence, the Vault prints no slogan and the Codex header prints no count. |
+| 17. Accessibility and performance | done | Contrast-safe tokens, 48/56dp targets, reduced motion, screen-reader labels that describe the state on the Core, the floors and every interactive row. |
 | 18. Personas and the UI | done | Copy changes, structure does not. |
 | 19. Expo implementation notes | done | The exact stack from the document, installed with `npx expo install`. |
 | 20. Anti-patterns | done | Audited screen by screen. No borders, no dividers, no uppercase, one accent per screen. |
-| 21. Pre-ship checklist | in progress | Static passes are done (focal point, emptiness, border, case, text, colour, shape, thumb, contrast). The on-device pass at 130% font scale and reduced motion is still open. |
+| 21. Pre-ship checklist | in progress | Static passes are done, screen by screen: focal point, emptiness, border, case, text, colour, shape, thumb, contrast. The on-device pass at 130% font scale and reduced motion is still open. |
 | 22. Taste decisions | done | Bricolage + Figtree, ember, rank by Core form, four-destination dock, dark only, sound off, floors top to bottom, lowercase xp. |
 
 ---
@@ -459,6 +463,28 @@ Choices the documents did not specify, or where a lean was needed.
 | 86 | A rewrite is given the day's remaining room, not its own. | A rewrite is not a new day. It is the same day with new content, so the cards the user has already seen and the cards still waiting count against the cap. |
 | 87 | The plan book is one pure module. | The store and the background worker both write days into the book, and they had already drifted once. The rule is now in `src/engine/planBook.ts` and is tested on its own. |
 | 88 | The reveal is marked on the day. | The reveal belongs to the moment the plan goes live. A fact about the day belongs to the day, where it survives a restart and cannot be replayed by a tick or a navigation. |
+| 89 | A rewrite stamps the moment it changed the day. | The user comes back to a plan they have never seen. Without a timestamp, nothing tells them the System changed it while they were away. |
+| 90 | "Is there a model" and "is there an API key" are two questions. | The app speaks the OpenAI shape, and a model running on the user's own machine answers without a bearer token. Treating the key as the test refused a model the app could have used. |
+| 91 | The dock owns the route map, and it ignores the tab it is already on. | The map was copied into four screens, and pressing the current tab stacked a second copy of the screen behind the back gesture. |
+| 92 | A locked codex entry shows its own shape in a darker tone. | design.md 15.9 asks for a darker silhouette, not a padlock. The full grid is visible from the start so the player can see what they are chasing. |
+| 93 | The count-up takes a delay. | design.md 15.5 asks for the three reward numerals to count up one after another. A counter that cannot wait cannot line them up. |
+| 94 | The first goal is one line. | The Awakening captures a goal, not a list. Settings owns the list from then on, one goal per line, so the same field is never parsed two ways. |
+| 95 | The free tier can search the memory. | plan.md 14.4 promises it and 17.1 calls retrieval the biggest token saver. Without it the planner read whole files to find one line. The index is built from the files themselves, so it cannot drift. |
+| 96 | The search is built per line, not per section. | A two-word question against a section of a dozen lines was diluted by everything around it. A line is the size of a question. The section heading travels with the line so a question about a topic still finds it. |
+| 97 | A search hit has to share a word with the question. | The local embedder hashes words into 256 buckets, so two short texts that share nothing can land close by accident. The embedding ranks the candidates; the word decides which of them are real. |
+| 98 | The index is cached by a hash of the body, not by the size. | A patch that changed a line without changing the length of the file left the cache valid and the search answered with a line that was no longer there. |
+| 99 | The similarity check looks inside the candidate set. | "Is this candidate too close?" and "what is most similar?" are two questions. The old answer compared the candidate against the top of the whole index, which three unrelated notes could push it out of. |
+| 100 | A patch replaces the whole section. | The replacement may or may not carry its own heading. Keeping the old heading and appending the replacement wrote the heading twice, and the section that had just been written could not be read back. |
+| 101 | The logs roll over. | The logs are appended to and the append refuses to write over the budget, so a full log dropped the record of a closed day without a word. Each log has a line count, and the oldest lines are trimmed when it is reached. |
+| 102 | The interrupt's System line is part of the plan. | design.md 15.4 wants a fact, not a mood. The plan writes the line; when it does not, code derives one from the condition. The hardcoded "The System saw that." is gone. |
+| 103 | The reward chip shows every currency that is paid. | A reward is xp, gold and keys. One glyph for three currencies told the user the wrong number. |
+| 104 | The permission is read when the app comes back. | Usage Access and Health Connect are granted in the system settings, outside the app. Asking straight after opening them always answered "no". The consent and the permission are separate: a signal the user turned off stays off. |
+| 105 | A streak shield absorbs the missed day in code. | The Market sold an item that did nothing. The shield is spent by `markMissedDays`, the streak survives, and the Return screen says how many shields held it. |
+| 106 | The cooldown lift lifts the cooldown by its minutes. | The item promised a number of minutes and the code cleared the whole cooldown. The Market sheet now says exactly what each item does. |
+| 107 | The day keeps the facts and drops the decoration. | The Complete Day line repeated the tally, the stat sheet invented an evidence source, the Vault printed a slogan and the Codex header printed a count the design says not to print. |
+| 108 | The locked floor keeps its title. | The lock glyph already says the floor is closed. A plan the user cannot read ahead of time is a plan they cannot plan around. |
+| 109 | One permission read is in flight at a time. | The Space and the Settings screen both listen for the foreground. The store shares one read, so the native call happens once. |
+| 110 | The search threshold is measured, not guessed. | The local embedder puts a reworded observation between 0.6 and 1.0 and two unrelated ones near zero. The thresholds in the code say so, so the next reader does not have to re-derive them. |
 
 ---
 
@@ -483,19 +509,23 @@ Choices the documents did not specify, or where a lean was needed.
    whether the plans adapt, avoid repetition and feel personal. The engine
    supports it; the judgement does not belong to the agent.
 4. **No provider endpoint is configured by default.** The planner needs a
-   base URL, model and API key in Settings. Without one, the app runs on the
-   starter plan.
+   base URL and a model name in Settings, and a key unless the endpoint runs
+   on the user's own machine. Without one, the app runs on the starter plan.
 5. **Health Connect is implemented but untested on a device.** The permission
    flow and the read path are written; the verification pass is still open.
-6. **Auto-run is best-effort by design.** Some manufacturers kill the
+6. **The Usage Access grant flow is untested on a device.** The permission is
+   read when the app comes back to the foreground, so the unlock lights up
+   after the user leaves the system settings and returns. The logic is
+   simple, but only a phone can show that the round trip behaves.
+7. **Auto-run is best-effort by design.** Some manufacturers kill the
    background job. Complete Day always works.
 
 ### What is verified, and how
 
 | Check | Command | Last result |
 |---|---|---|
-| Types | `npm run typecheck` | Clean. |
-| Engine | `npm test` | 261 tests, 16 files, all passing. |
+| Types | `npm run typecheck` | Clean. Also clean with `--noUnusedLocals --noUnusedParameters`. |
+| Engine | `npm test` | 297 tests, 17 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Re-run after the second audit pass: the export succeeded. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -513,9 +543,10 @@ Choices the documents did not specify, or where a lean was needed.
    the workflow; the log branch and the job summary are not.
 2. **The audit pass continues.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 113 findings so far. What is left is a
-   second reading of the screens for copy and layout against design.md §16 and
-   §21, and the on-device pass.
+   `docs/bugs.md` holds the full list, 150 findings so far. The static pass
+   against design.md §16 and §21 is done screen by screen. What is left is
+   the on-device pass: the drag gestures, the morning flow, 130% font scale
+   and reduced motion.
 3. **The mid-day rewrite is written but never exercised against a real
    model.** The engine, the budget, the merge and the prompt are tested with
    fakes. The first live run will show whether the rewrite prompt keeps the
@@ -540,9 +571,14 @@ Choices the documents did not specify, or where a lean was needed.
 8. On the device, once an APK exists: grant Usage Access, grant Health
    Connect, allow the overlay, then play one full day — awaken, plan,
    complete, return. Set an override halfway through to see the day rewritten.
+   Come back from the system settings with the app in the background and
+   check that the unlock lights up.
 9. Run the pre-ship checklist (design.md 21) on every screen on a mid-range
    Android at 360×800 and 412×915, with the system font scale at 100% and
    130%, and with reduced motion on.
 10. Configure a provider endpoint and play three days end to end, then tune
     the numbers in `src/engine/budgets.ts`.
 11. Sign and publish the release APK with a real keystore.
+12. The memory search is new. On a device with a month of notes, ask the
+    planner for "days like tomorrow" and check that the snippets it gets
+    back are the ones a human would pick.

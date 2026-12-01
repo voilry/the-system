@@ -289,6 +289,14 @@ describe('the rewrite of a day', () => {
     expect(budgetUsed(state).midDayWakes).toBe(1);
     expect(dayBudgetLeft(state, 'midDayWakes')).toBe(DAY_BUDGET_LIMITS.midDayWakes - 1);
   });
+
+  it('stamps the moment the day changed', () => {
+    let state = activatePlan(createWorld(NOW), validPlan(), NOW);
+    expect(state.plans['2026-01-01']?.amendedAt).toBeUndefined();
+    state = amendPlan(state, validPlan(), AT(13, 40));
+    // The day can say that it was rewritten, and when.
+    expect(state.plans['2026-01-01']?.amendedAt).toBe(AT(13, 40));
+  });
 });
 
 describe('the gated tool tier', () => {

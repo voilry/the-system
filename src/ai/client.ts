@@ -60,6 +60,40 @@ export class AIError extends Error {
   }
 }
 
+/**
+ * A model that runs on the phone's own machine needs no key.
+ *
+ * Ollama, LM Studio and the rest of the local OpenAI-compatible servers
+ * answer without a bearer token. The app used to refuse to talk to them at
+ * all, because "is a provider set up" was the same question as "is there an
+ * API key". The two are not the same question.
+ */
+export function isLocalEndpoint(baseUrl: string): boolean {
+  const trimmed = baseUrl.trim();
+  if (trimmed.length === 0) return false;
+  const host = trimmed.replace(/^[a-z]+:\/\//i, '').split(/[/:?#]/)[0]?.toLowerCase() ?? '';
+  if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0') {
+    return true;
+  }
+  // 10.0.2.2 is the host machine as seen from the Android emulator.
+  if (host === '10.0.2.2') return true;
+  // A .local hostname is a machine on the same network.
+  return host.endsWith('.local');
+}
+
+/**
+ * Is there a model to talk to?
+ *
+ * The endpoint and the model name have to be there. The key is only needed
+ * when the endpoint is somewhere else.
+ */
+export function providerReady(settings: ProviderSettings): boolean {
+  if (settings.baseUrl.trim().length === 0) return false;
+  if (settings.model.trim().length === 0) return false;
+  if (settings.apiKey.trim().length > 0) return true;
+  return isLocalEndpoint(settings.baseUrl);
+}
+
 const PLAN_JSON_SCHEMA = (): { name: string; schema: Record<string, unknown>; strict: boolean } => {
   const schema = PlanSchema.toJSONSchema({
     target: 'draft-2020-12',
@@ -122,14 +156,18 @@ export async function complete(
   const forwardAbort = () => controller.abort();
   signal?.addEventListener('abort', forwardAbort);
 
+  // A local server takes no bearer token. Sending an empty one makes some of
+  // them answer 401.
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (settings.apiKey.trim().length > 0) {
+    headers.Authorization = `Bearer ${settings.apiKey}`;
+  }
+
   let response: Response;
   try {
     response = await fetch(endpoint, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${settings.apiKey}`,
-      },
+      headers,
       body: JSON.stringify(body),
       signal: controller.signal,
     });

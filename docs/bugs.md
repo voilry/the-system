@@ -127,6 +127,43 @@ the history survives context loss.*
 | B-111 | engine/planBook | The plan-book staging was duplicated and untestable | Fixed |
 | B-112 | memory/journal | The schedule and the active quests were never written down | Fixed |
 | B-113 | engine/world | The reveal was not marked, so it could play twice in a day | Fixed |
+| B-114 | app/quest | A hook ran after an early return, so the screen could crash | Fixed |
+| B-115 | app/settings | The Plan reveal setting had no control at all | Fixed |
+| B-116 | ai/client | A model on the user's own machine was refused for having no key | Fixed |
+| B-117 | components/Shell | The dock's route map was copied four times and stacked screens | Fixed |
+| B-118 | app/complete-day | The rewards jumped to their final value instead of counting up | Fixed |
+| B-119 | app/codex | Every locked entry showed a lock, so the player could not see the shape | Fixed |
+| B-120 | app/market | Every item showed the same glyph and the unaffordable ones were dead | Fixed |
+| B-121 | app/return | The Return screen scolded instead of naming the day that closes | Fixed |
+| B-122 | app/settings | The override note was shown even when no override was on | Fixed |
+| B-123 | app/gate | The Gate said nothing when the pool had nothing in it | Fixed |
+| B-124 | app/awakening | The permission promised workouts that are never read | Fixed |
+| B-125 | app/awakening, app/settings | The first goal was split two different ways | Fixed |
+| B-126 | app/today | A floor's screen-reader label said nothing about its state | Fixed |
+| B-127 | engine/world | A rewrite threw away the moment it changed the day | Fixed |
+| B-128 | memory/tools | The free tier had no semantic search, although plan.md 14.4 promises one | Fixed |
+| B-129 | memory/embeddings | The similarity check compared against the whole index, not the candidates | Fixed |
+| B-130 | memory/journal | A full log silently dropped the record of a closed day | Fixed |
+| B-131 | services/interrupts | The interrupt's System line was the hardcoded "The System saw that." | Fixed |
+| B-132 | components/Surfaces | The reward chip showed one currency glyph for three currencies | Fixed |
+| B-133 | app/question | The multi-select question showed no picked state | Fixed |
+| B-134 | services/notifications | The uncompleted-day notice fired after the day was closed | Fixed |
+| B-135 | app/vault | The Vault printed a slogan instead of a fact | Fixed |
+| B-136 | app/quest | The quest screen did not name the dungeon and the floor | Fixed |
+| B-137 | app/awakening, app/settings | The permission was read before the user could grant it | Fixed |
+| B-138 | engine/world | A streak shield did nothing | Fixed |
+| B-139 | engine/world | The cooldown lift cleared the whole cooldown | Fixed |
+| B-140 | memory/files | A patched section wrote its heading twice and became unreadable | Fixed |
+| B-141 | memory/tools | The search index served a stale excerpt after a same-size patch | Fixed |
+| B-142 | memory/tools | The search returned hits that shared no word with the question | Fixed |
+| B-143 | memory/tools | A short question found nothing in a long section | Fixed |
+| B-144 | app/complete-day | The Complete Day insight repeated the tally | Fixed |
+| B-145 | app/stat | The stat sheet invented an evidence source | Fixed |
+| B-146 | app/quest | The quest celebration showed only part of the reward | Fixed |
+| B-147 | app/codex | The Codex header printed the count the design says not to print | Fixed |
+| B-148 | state/store | The permissions were read twice on every return to the app | Fixed |
+| B-149 | app/plan-reveal | The plan reveal repeated the focus line | Fixed |
+| B-150 | app/today | A locked floor hid its title | Fixed |
 
 ---
 
@@ -2612,4 +2649,755 @@ to keep a fact about the day.
 `markRevealShown`. The mark is part of the world, so it survives a restart.
 
 **Verification.** `tests/budgets.test.ts` — "plays once for a day".
+
+---
+
+## B-114 — A hook ran after an early return, so the screen could crash
+
+**File:** `app/quest.tsx`
+**Status:** Fixed
+
+**Symptom.** The Quest screen looked for its quest and, when the quest was not
+there, returned the "This quest is gone" screen. The hook that picks the
+reply line ran *after* that return. A quest that appeared or disappeared
+between two renders — the day closed, the plan was rewritten, the clock
+ticked — changed the number of hooks the screen called. React threw "Rendered
+more hooks than during the previous render" and the screen died.
+
+**Root cause.** An early return was placed between two hooks. The rule is
+simple and was broken: every hook in a component runs on every render.
+
+**Fix.** The hook moved above the early return. It returns nothing when there
+is no quest, so the count never changes.
+
+**Verification.** `npx tsc --noEmit`; the reply-line test still passes
+(`tests/replies.test.ts`).
+
+---
+
+## B-115 — The Plan reveal setting had no control at all
+
+**File:** `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** `settings.revealPlanAt` decided whether the new day was shown in
+the morning or at the close of the night before. The setting existed, the
+planner read it, both screens obeyed it — and no screen ever let the user
+change it. The app shipped with the morning reveal and no way to choose.
+
+**Root cause.** The setting was added with the behaviour and never given a
+control.
+
+**Fix.** Settings has a "Plan reveal" row with the two choices, and the choice
+is written to the world like any other setting.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-116 — A model on the user's own machine was refused for having no key
+
+**File:** `src/ai/client.ts`, `src/state/store.tsx`,
+`src/services/scheduler.ts`, `app/today.tsx`, `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** "Is a model set up?" was answered by "is there an API key?" A
+user running Ollama or LM Studio on their own machine — an endpoint the app
+supports, since it speaks the OpenAI shape — was told there was no model, and
+the day fell back to the starter plan every night.
+
+**Root cause.** One question was standing in for two: whether an endpoint and
+a model name are set, and whether a key is needed for that endpoint.
+
+**Fix.** `providerReady` asks the two questions separately. A local endpoint
+needs no key, and the request no longer sends an empty bearer token that some
+local servers answer with a 401.
+
+**Verification.** `tests/provider.test.ts`.
+
+---
+
+## B-117 — The dock's route map was copied four times and stacked screens
+
+**File:** `src/components/Shell.tsx`, `app/index.tsx`, `app/today.tsx`,
+`app/vault.tsx`, `app/you.tsx`
+**Status:** Fixed
+
+**Symptom.** The mapping from a dock destination to a route was written out
+four times, one per screen with a dock. And the dock pushed its route even
+when the destination was already the screen the user was on, so pressing the
+tab you were already in stacked a second copy of that screen behind the back
+gesture.
+
+**Root cause.** The dock and the routes came apart, and nothing stopped the
+dock from navigating to where it already was.
+
+**Fix.** The mapping lives with the dock, in `src/components/Shell.tsx`. The
+dock ignores a press on the destination it is already showing.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-118 — The rewards jumped to their final value instead of counting up
+
+**File:** `src/hooks/useCountUp.ts`, `app/complete-day.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md §15.5: "Rewards as up to three numerals with currency
+glyphs (xp, gold, keys), counting up one after another." The tally counted up.
+The three reward numerals appeared at their final value, all at once, with no
+count and no order.
+
+**Root cause.** The rewards were not wired to the counter at all, and the
+counter could not be delayed, so it could not line the three up.
+
+**Fix.** The counter takes a delay. The three rewards count up one after
+another: xp, then gold 200ms later, then keys 200ms after that.
+
+**Verification.** `npx tsc --noEmit`; the change is visual, so it needs a
+device to see.
+
+---
+
+## B-119 — Every locked entry showed a lock, so the player could not see the shape
+
+**File:** `app/codex.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md §15.9: "The full grid is visible from the start" and
+locked items are "`surface-1` shapes with a darker silhouette inside: tone
+only, no outlines and no question marks." The grid showed a padlock glyph for
+every locked entry and the word "Locked" under every one of them, twelve times
+over in a set. The shape the player was chasing was hidden behind the padlock,
+and the grid was a wall of the same two words.
+
+**Root cause.** The locked state was drawn as an icon instead of as the item's
+own shape in a darker tone.
+
+**Fix.** A locked entry shows the item's own glyph in a darker tone inside a
+`surface-1` shape. The name sits under every slot, in a muted tone. The sheet
+for a locked entry shows the hint and keeps the description for later: the
+description is the reward.
+
+**Verification.** `npx tsc --noEmit`; the change is visual, so it needs a
+device to see.
+
+---
+
+## B-120 — Every item showed the same glyph and the unaffordable ones were dead
+
+**File:** `app/market.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md §15.10: "Each shows its glyph." Every item on the shelf
+showed the same shard. An item the user could not afford could not be tapped
+at all, so there was no way to find out what it was.
+
+**Root cause.** The market item type had no shape of its own, and the
+unaffordable state was implemented by disabling the press instead of by
+dimming it.
+
+**Fix.** Each item type has its own shape. An unaffordable item is dimmed to
+half opacity and can still be opened, where the sheet says what it is and
+what it costs and why the purchase is not available yet.
+
+**Verification.** `npx tsc --noEmit`; the change is visual, so it needs a
+device to see.
+
+---
+
+## B-121 — The Return screen scolded instead of naming the day that closes
+
+**File:** `app/return.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md §15.6: "Quiet, with no drama. One System line stating
+the facts." The screen said "One day closes. The rest are gone." — a scolding
+line that repeated the headline and told the user nothing they could act on.
+
+**Root cause.** The line was written to fill the space rather than to carry
+information.
+
+**Fix.** The line names the day that closes: "Jan 5 closes."
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-122 — The override note was shown even when no override was on
+
+**File:** `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The Settings screen always said "The System drops the stakes and
+the interruptions until the day closes", under a row that read "Rules of
+today: None". The note described a rule that was not in force.
+
+**Root cause.** The note was written as part of the group, not as part of the
+setting.
+
+**Fix.** The note appears only while an override is on.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-123 — The Gate said nothing when the pool had nothing in it
+
+**File:** `app/gate.tsx`
+**Status:** Fixed
+
+**Symptom.** The user held the pill for the full second, the hold haptic
+fired, and nothing came out. The screen said nothing, so the hold looked
+broken.
+
+**Root cause.** The pull can fail — an empty pool — and the screen treated
+the failure as a no-op.
+
+**Fix.** The Gate says so: "The Gate had nothing to give."
+
+**Verification.** `npx tsc --noEmit`; the change is visual, so it needs a
+device to see.
+
+---
+
+## B-124 — The permission promised workouts that are never read
+
+**File:** `app/awakening.tsx`
+**Status:** Fixed
+
+**Symptom.** The Health Connect unlock said "Steps, sleep and workouts verify
+quests." The native module reads steps and sleep. Workouts are not read, so
+the app promised a thing it did not do, in the one screen where the user
+decides what the app may see.
+
+**Root cause.** The copy was written from the plan of what the permission
+could carry, not from what it carries.
+
+**Fix.** The line says what is read: "Steps and sleep. Some quests verify
+themselves."
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-125 — The first goal was split two different ways
+
+**File:** `app/awakening.tsx`, `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The Awakening asked "What are you trying to change?" and split
+the answer on commas. Settings asked for the same list and split it on new
+lines. A goal with a comma in it became two goals in one screen and one goal
+in the other.
+
+**Root cause.** Two screens parsed the same field with two rules.
+
+**Fix.** The Awakening captures one goal on one line and stores it as a
+one-item list. Settings owns the list from then on, one goal per line.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-126 — A floor's screen-reader label said nothing about its state
+
+**File:** `app/today.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md §17: "Screen-reader labels describe state, not
+decoration." A floor on Today announced only its title, or its title and the
+word "locked". A cleared floor, a running floor and a floor with twenty
+minutes left all sounded the same.
+
+**Root cause.** The label was written before the floor had its three states.
+
+**Fix.** The label carries the state: cleared, in progress with the timer, or
+locked. The state is also marked for the screen reader.
+
+**Verification.** `npx tsc --noEmit`; the change is visual, so it needs a
+device to see.
+
+---
+
+## B-127 — A rewrite threw away the moment it changed the day
+
+**File:** `src/engine/types.ts`, `src/engine/world.ts`, `app/today.tsx`
+**Status:** Fixed
+
+**Symptom.** A mid-day wake rewrote the day and nothing recorded that it had
+happened. The user came back to a plan they had never seen and had no way to
+know that the System had changed it while they were away.
+
+**Root cause.** The rewrite carried no timestamp, and the day had nowhere to
+put one.
+
+**Fix.** The plan carries `amendedAt`, stamped by the rewrite. Today says
+when the day changed: "Rewritten at 13:40."
+
+**Verification.** `tests/budgets.test.ts` — "stamps the moment the day
+changed".
+
+---
+
+## B-128 — The free tier had no semantic search
+
+**File:** `src/memory/tools.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §14.4 lists memory search as a free-tier tool, and §17.1
+calls retrieval "the biggest token saver". The tool layer could read a whole
+file, write a note, patch a section and regenerate the map. It could never
+ask a question of the memory, so the planner's pre-digest had nothing to
+retrieve with and the AI read whole files to find one line.
+
+**Root cause.** The tool contract was written before the retrieval work and
+never grew the call.
+
+**Fix.** `MemoryTools.searchMemory(query, topK)` searches the memory files
+and answers with snippets: the file, the section and the line. The index is
+built from the files themselves, so it cannot drift from what is on disk,
+and a hit counts as a read.
+
+**Verification.** `tests/memory.test.ts` — the search finds a line by
+meaning, says when nothing matches, and counts a hit as a read.
+
+---
+
+## B-129 — The similarity check compared against the whole index
+
+**File:** `src/memory/embeddings.ts`
+**Status:** Fixed
+
+**Symptom.** `isTooSimilar` asks "is this candidate too close to the
+query?". It searched the whole index and kept the top of it. When three
+unrelated notes crowded the top, the candidate that mattered was never
+looked at and the answer was wrong.
+
+**Root cause.** One search function was used for two different questions:
+"what is most similar to this?" and "is this one thing too close?".
+
+**Fix.** `EmbeddingIndex.searchIn(ids, queryVector, topK, threshold)` looks
+only inside the given ids. Both faces of the rule use it, so a candidate is
+always compared with the candidates.
+
+**Verification.** `tests/memory.test.ts` — "compares the candidate against
+the candidate, not against the top of the index".
+
+---
+
+## B-130 — A full log silently dropped the record of a closed day
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** The logs — the history summary, the archive, the events, the
+decisions, the notes to self — are appended to, and the append refuses to
+write when the file is over its size budget. A log that filled up stopped
+accepting lines, and the day that was closed, with its quests, its signals
+and the reason for the plan, was lost without a word.
+
+**Root cause.** The budget was enforced, but nothing rolled the log over.
+
+**Fix.** `LOG_LIMITS` gives each log a line count. `writeLog` writes, checks
+the result, trims the oldest lines by count and by size, and retries. The
+day is always written down.
+
+**Verification.** `tests/memory.test.ts`.
+
+---
+
+## B-131 — The interrupt's System line was a placeholder
+
+**File:** `src/services/interrupts.ts`, `app/interrupt.tsx`,
+`src/domain/lines.ts`
+**Status:** Fixed
+
+**Symptom.** design.md §15.4 wants the System line to carry a fact: "You've
+been scrolling for 47 minutes." Every interrupt showed the same hardcoded
+line, "The System saw that."
+
+**Root cause.** The plan had no field for the line, so the screen had
+nothing to show and made one up.
+
+**Fix.** `SealedEvent.systemLine` (160 characters at most) is written by
+the plan. When it is missing, `deriveSystemLine` builds a factual line from
+the condition — the minutes scrolled, the floors down, the days in a row.
+`systemLineFor` picks one, and both the screen and the native delivery use
+it.
+
+**Verification.** `tests/sealed.test.ts`.
+
+---
+
+## B-132 — The reward chip showed one glyph for three currencies
+
+**File:** `app/quest.tsx`, `app/interrupt.tsx`, `src/components/Surfaces.tsx`
+**Status:** Fixed
+
+**Symptom.** A reward is xp, gold and keys. The chip drew one glyph beside
+one number, so a quest that paid 20 xp and 5 gold showed a single figure
+and the wrong sign.
+
+**Root cause.** The chip was written for one amount and never grew the other
+two.
+
+**Fix.** `CurrencyChip` shows a glyph and a number for every currency that
+is not zero, inside one container: ember-container for a reward,
+clay-container for stakes.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-133 — The multi-select question showed no picked state
+
+**File:** `app/question.tsx`
+**Status:** Fixed
+
+**Symptom.** Tapping an option in a multi-select card changed nothing on the
+screen. The user could not tell what they had picked before they answered.
+
+**Root cause.** The picked options were held in state and never rendered.
+
+**Fix.** The picked option turns bone with ink text, and the picked state is
+announced to the screen reader.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-134 — The uncompleted-day notice fired after the day was closed
+
+**File:** `src/services/notifications.ts`, `src/hooks/useAppLifecycle.ts`
+**Status:** Fixed
+
+**Symptom.** The reminder to close the day stayed scheduled after the day
+was closed, so the phone asked the user to finish a day they had already
+finished.
+
+**Root cause.** The notice was scheduled and never withdrawn.
+
+**Fix.** `cancelUncompletedDayNotice()` withdraws it. The lifecycle hook
+knows whether a day is open — a day that was opened and is not closed — and
+cancels the notice when there is none.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-135 — The Vault printed a slogan instead of a fact
+
+**File:** `app/vault.tsx`
+**Status:** Fixed
+
+**Symptom.** "One key, one opening." was printed under the key count whether
+or not it said anything to the user.
+
+**Root cause.** A line of decoration, in the place a fact belongs.
+
+**Fix.** The line appears only when it carries information: "Keys come from
+cleared quests." — and only when the user has no key and cannot afford one.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-136 — The quest screen did not name the dungeon and the floor
+
+**File:** `app/quest.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md §15.3: "Top: dungeon and floor name in `caption`
+`text-2`." The header said "Quest" and nothing else, so the user could not
+tell which floor of which dungeon they were in.
+
+**Root cause.** The header was written before the dungeons existed on the
+screen.
+
+**Fix.** The header reads "dungeon · floor", and falls back to the quest
+alone when the plan has no dungeon for it.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-137 — The permission was read before the user could grant it
+
+**File:** `app/awakening.tsx`, `app/settings.tsx`, `src/state/store.tsx`,
+`src/hooks/useSignalSync.ts`
+**Status:** Fixed
+
+**Symptom.** The Sight unlock opened the system settings and then immediately
+asked whether Usage Access was granted. The settings had only just opened,
+so the answer was always "no" and the unlock never lit up. The Health
+Connect unlock had the same shape, and the cards showed no state at all, so
+the user could not tell whether the permission was in.
+
+**Root cause.** The check ran where the request ran, not where the answer
+arrives. The permission is granted outside the app.
+
+**Fix.** `actions.syncSignals()` reads the permissions when the app comes
+back to the foreground. The unlock cards say "Granted" when the signal is
+on. A signal the user turned off on purpose stays off: `usageOptOut` and
+`healthOptOut` record the refusal, and the app never turns the signal back
+on by itself.
+
+**Verification.** `npx tsc --noEmit`; the flow itself needs a device.
+
+---
+
+## B-138 — A streak shield did nothing
+
+**File:** `src/engine/world.ts`, `app/return.tsx`
+**Status:** Fixed
+
+**Symptom.** The Market sold a streak shield that "absorbs one missed day".
+Buying it added a counter to the economy, and the counter was never read:
+the missed day cost the streak and the XP exactly as if no shield existed.
+The user paid gold for nothing.
+
+**Root cause.** The effect was implemented as the purchase and never as the
+thing it buys.
+
+**Fix.** `markMissedDays` spends a shield for a missed day, keeps the streak
+for the shielded days, and reports how many were shielded. The Return screen
+says so: "One shield held the streak."
+
+**Verification.** `tests/world.test.ts` — "a streak shield absorbs a missed
+day" and "a streak shield keeps the streak when it is the only missed day".
+
+---
+
+## B-139 — The cooldown lift cleared the whole cooldown
+
+**File:** `src/engine/world.ts`, `app/market.tsx`
+**Status:** Fixed
+
+**Symptom.** The item was called a cooldown lift and its effect said it
+lifts the cooldown by a number of minutes. The code set the cooldown to
+zero, which is a different promise.
+
+**Root cause.** The effect was read as "clear the cooldown".
+
+**Fix.** The cooldown is shortened by the minutes the item says, and the
+Market sheet now says exactly what each item does.
+
+**Verification.** `tests/world.test.ts` — "lifts the interrupt cooldown by
+the minutes it says".
+
+---
+
+## B-140 — A patched section wrote its heading twice
+
+**File:** `src/memory/files.ts`
+**Status:** Fixed
+
+**Symptom.** Every tool write that patched a section — proposing a stat, the
+weekly review rewriting the patterns — inserted the replacement, which
+carries its own heading, after the heading that was already there. The file
+grew a heading per patch, `listSections` listed the section twice, and
+`readSection` returned the heading and nothing else. The content that had
+just been written could not be read back.
+
+**Root cause.** `patchSection` kept the original heading and appended the
+replacement, without checking whether the replacement already carried one.
+
+**Fix.** The replacement replaces the whole section. A replacement that
+carries its heading replaces it; one that does not keeps the original
+heading.
+
+**Verification.** `tests/memory.test.ts` — "does not write the heading of a
+patched section twice".
+
+---
+
+## B-141 — The search index served a stale excerpt
+
+**File:** `src/memory/tools.ts`
+**Status:** Fixed
+
+**Symptom.** The index was cached by the path and the size of each file. A
+patch that changed a line without changing the length of the file — "bad"
+swapped for "odd" — left the cache valid, and the search answered with the
+line that was no longer there.
+
+**Root cause.** The size was used as a proxy for the content.
+
+**Fix.** The fingerprint carries a hash of the body as well as the size, so
+any change rebuilds the index.
+
+**Verification.** `tests/memory.test.ts` — "rebuilds the index when a patch
+keeps the size of the file".
+
+---
+
+## B-142 — The search returned hits that shared no word with the question
+
+**File:** `src/memory/tools.ts`
+**Status:** Fixed
+
+**Symptom.** The embedder hashes words into 256 buckets, so two short texts
+that share nothing can land close by accident. A question about the knee
+returned a persona's voice note, and the AI was handed a line about
+deadpan delivery as if it were about the user's knee.
+
+**Root cause.** The embedding score was the only filter, and on short texts
+it is a weak one.
+
+**Fix.** A hit has to share a meaningful word with the question. The
+embedding ranks the candidates; the word decides which of them are real.
+
+**Verification.** `tests/memory.test.ts`.
+
+---
+
+## B-143 — A short question found nothing in a long section
+
+**File:** `src/memory/tools.ts`
+**Status:** Fixed
+
+**Symptom.** The index was built per section, so a two-word question
+against a section of a dozen lines was diluted by every line around it and
+scored almost nothing. The line the user wanted was in the file and the
+search could not see it.
+
+**Root cause.** The unit of the index was the section, and a section is
+much bigger than a question.
+
+**Fix.** The index is built per line, with the section heading travelling
+with the line, so a question about a topic finds the lines under it.
+
+**Verification.** `tests/memory.test.ts` — "finds a line inside a long
+section".
+
+---
+
+## B-144 — The Complete Day insight repeated the tally
+
+**File:** `app/complete-day.tsx`
+**Status:** Fixed
+
+**Symptom.** The tally read "2/4" and the line under it read "2 of 4
+cleared.". design.md §16.6: no line that restates what the screen already
+says. The line was also a pleasantry on the empty days.
+
+**Root cause.** The line was written to fill the space under the numeral.
+
+**Fix.** The line appears only when it adds a fact: "Nothing cleared." or
+"Everything cleared."
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-145 — The stat sheet invented an evidence source
+
+**File:** `app/stat.tsx`
+**Status:** Fixed
+
+**Symptom.** A stat with no evidence line was given the source "quest
+history" — a number the System never measured, printed as if it had.
+
+**Root cause.** The evidence line was always rendered, and the fallback was
+filled in.
+
+**Fix.** The evidence line appears only when there is evidence.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-146 — The quest celebration showed only part of the reward
+
+**File:** `app/quest.tsx`
+**Status:** Fixed
+
+**Symptom.** A quest that pays xp, gold and a key showed only the xp when
+it was completed. When it was half done, the celebration showed half the
+xp, while the engine had paid half the xp, half the gold and the full key.
+The ceremony disagreed with the economy.
+
+**Root cause.** The celebration was written for the xp alone.
+
+**Fix.** The celebration shows what was actually paid, for every currency
+that was paid.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-147 — The Codex header printed the count the design says not to print
+
+**File:** `app/codex.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md §15.9: set completion is shown by how full the grid
+is, "not by a progress bar and not by '7/12' text unless the number is the
+point". The header carried "7 of 12".
+
+**Root cause.** The header was written as a summary.
+
+**Fix.** The header names the screen and nothing else. The grid shows how
+full each set is.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-148 — The permissions were read twice on every return to the app
+
+**File:** `src/state/store.tsx`, `src/hooks/useSignalSync.ts`
+**Status:** Fixed
+
+**Symptom.** The Space and the Settings screen both listen for the app
+coming back to the foreground, so the two native permission reads ran twice
+on every return.
+
+**Root cause.** Two listeners, one question.
+
+**Fix.** The store keeps one read in flight and shares it, so the second
+caller waits for the first.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-149 — The plan reveal repeated the focus line
+
+**File:** `app/plan-reveal.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md §15.7: the dungeon name rises, then a one-line
+description and the number of floors. Without a dungeon, the title was the
+focus and the description was the focus as well, so the same line appeared
+twice.
+
+**Root cause.** The two fields were always filled from the same place.
+
+**Fix.** The title is the dungeon name when there is one and the focus
+otherwise; the description is shown only when it is a different line.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-150 — A locked floor hid its title
+
+**File:** `app/today.tsx`
+**Status:** Fixed
+
+**Symptom.** A locked floor was labelled "Locked floor" and showed no
+target, so the plan could not be read ahead of the current floor. The lock
+glyph already says the floor is closed.
+
+**Root cause.** The locked state was written over the content instead of
+beside it.
+
+**Fix.** The title and the target stay visible on a locked floor, dimmed,
+and the lock glyph says the floor is closed.
+
+**Verification.** `npx tsc --noEmit`.
+
 

@@ -22,6 +22,14 @@ export interface EmbeddingModel {
   id: string;
   dimension: number;
   embed(text: string): Promise<number[]>;
+  /**
+   * The same embedding, without the promise.
+   *
+   * The tool layer is synchronous, so it needs the vector now. A model that
+   * only has the async form can wrap it, but the shipped one is local and
+   * immediate.
+   */
+  embedSync(text: string): number[];
 }
 
 /** A deterministic hashed bag-of-words embedder. Offline, tiny, stable. */
@@ -106,6 +114,11 @@ export class EmbeddingIndex {
     this.model = model;
   }
 
+  /** The model behind the index, so a query and an entry agree. */
+  get embedder(): EmbeddingModel {
+    return this.model;
+  }
+
   get modelId(): string {
     return this.model.id;
   }
@@ -121,6 +134,11 @@ export class EmbeddingIndex {
 
   async embedAndAdd(id: string, text: string): Promise<void> {
     this.add(id, await this.model.embed(text));
+  }
+
+  /** Embed with the model's own weights, so a query and an entry agree. */
+  async embed(text: string): Promise<number[]> {
+    return this.model.embed(text);
   }
 
   remove(id: string): void {
@@ -145,6 +163,30 @@ export class EmbeddingIndex {
       .slice(0, topK);
   }
 
+  /**
+   * Search only inside a known set of ids.
+   *
+   * The plain search looks at the whole index and keeps the top hits. When
+   * the question is "is this candidate too close to the query?", the answer
+   * has to be computed against the candidates themselves: the top of the
+   * whole index may be three unrelated notes, and the candidate that matters
+   * would never be looked at.
+   */
+  searchIn(
+    ids: readonly string[],
+    queryVector: number[],
+    topK = 5,
+    threshold = 0.2,
+  ): EmbeddingHit[] {
+    const wanted = new Set(ids);
+    return this.entries
+      .filter((entry) => wanted.has(entry.id))
+      .map((entry) => ({ id: entry.id, score: cosineSimilarity(queryVector, entry.vector) }))
+      .filter((hit) => hit.score >= threshold)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, topK);
+  }
+
   serialize(): SerializedIndex {
     return { modelId: this.model.id, dimension: this.model.dimension, entries: this.entries };
   }
@@ -161,13 +203,35 @@ export class EmbeddingIndex {
 /**
  * plan.md 17 — anti-repetition. A new quest is rejected when it is too close
  * to something recent.
+ *
+ * The comparison is made against the candidates themselves, never against
+ * the top of the whole index: a note that has nothing to do with the
+ * candidate must not crowd it out of the search.
+ *
+ * The threshold is on the embedding scale, not the Jaccard scale the
+ * validator uses. On this model a reworded observation lands between 0.6 and
+ * 1.0 and two unrelated ones land near zero, so the line sits in the gap
+ * between them.
  */
+export function isTooSimilarSync(
+  index: EmbeddingIndex,
+  text: string,
+  candidateIds: readonly string[],
+  threshold = 0.72,
+): boolean {
+  if (candidateIds.length === 0) return false;
+  const vector = index.embedder.embedSync(text);
+  return index.searchIn(candidateIds, vector, candidateIds.length, threshold).length > 0;
+}
+
+/** The async face of the same rule. */
 export async function isTooSimilar(
   index: EmbeddingIndex,
   text: string,
-  candidateIds: string[],
+  candidateIds: readonly string[],
   threshold = 0.72,
 ): Promise<boolean> {
-  const hits = await index.search(text, candidateIds.length || 1, threshold);
-  return hits.some((hit) => candidateIds.includes(hit.id));
+  if (candidateIds.length === 0) return false;
+  const vector = await index.embed(text);
+  return index.searchIn(candidateIds, vector, candidateIds.length, threshold).length > 0;
 }

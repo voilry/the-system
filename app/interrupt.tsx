@@ -20,12 +20,13 @@ import Animated, {
 
 import { Button } from '../src/components/Button';
 import { Core } from '../src/components/core/Core';
-import { Chip } from '../src/components/Surfaces';
+import { CurrencyChip } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { planForSealedEvent } from '../src/domain/selectors';
+import { systemLineFor } from '../src/domain/lines';
 import { haptics } from '../src/services/haptics';
 import { useStore } from '../src/state/store';
-import { colors, radii, spacing } from '../src/theme/tokens';
+import { colors, spacing } from '../src/theme/tokens';
 
 export default function InterruptScreen(): React.ReactElement {
   const { interruptId } = useLocalSearchParams<{ interruptId: string }>();
@@ -44,6 +45,9 @@ export default function InterruptScreen(): React.ReactElement {
     return plan?.sealed.find((entry) => entry.id === interruptId);
   }, [state, interruptId]);
   const quest = event?.quest;
+  // design.md 15.4 — the System line carries a fact. The plan writes it;
+  // code derives it from the condition when the plan did not.
+  const systemLine = systemLineFor(event);
 
   const ripple = useSharedValue(0);
 
@@ -61,6 +65,21 @@ export default function InterruptScreen(): React.ReactElement {
     opacity: ripple.value * 0.14,
   }));
 
+  // The interrupt is gone: it was declined elsewhere, or the notification was
+  // stale. The screen still has to let the user out.
+  if (!interrupt) {
+    return (
+      <View style={styles.screen}>
+        <View style={styles.body}>
+          <Text variant="display-l" align="center">
+            Nothing to interrupt.
+          </Text>
+          <Button label="Back" onPress={() => router.back()} variant="secondary" />
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.screen}>
       <Animated.View style={[styles.bloom, bloomStyle]} pointerEvents="none" />
@@ -77,7 +96,7 @@ export default function InterruptScreen(): React.ReactElement {
         </Animated.View>
 
         <Text variant="display-l" align="center">
-          {interrupt?.questId ? 'The System saw that.' : 'Interrupt.'}
+          {systemLine}
         </Text>
 
         {quest ? (
@@ -91,28 +110,24 @@ export default function InterruptScreen(): React.ReactElement {
             <Button
               label="Accept"
               onPress={() => {
-                if (interrupt) actions.acceptInterrupt(interrupt.id);
+                actions.acceptInterrupt(interrupt.id);
                 router.back();
               }}
               variant="system"
             />
-            {quest ? (
-              <Chip label={`${quest.reward.xp} xp`} tone="reward" glyph="xp" />
-            ) : null}
+            {quest ? <CurrencyChip amounts={quest.reward} tone="reward" /> : null}
           </View>
 
           <View style={styles.actionBlock}>
             <Button
               label="Decline"
               onPress={() => {
-                if (interrupt) actions.declineInterrupt(interrupt.id);
+                actions.declineInterrupt(interrupt.id);
                 router.back();
               }}
               variant="secondary"
             />
-            {quest?.stakes ? (
-              <Chip label={`${quest.stakes.xp} xp`} tone="stakes" />
-            ) : null}
+            {quest?.stakes ? <CurrencyChip amounts={quest.stakes} tone="stakes" /> : null}
           </View>
         </View>
       </View>

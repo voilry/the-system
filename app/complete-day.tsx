@@ -11,7 +11,7 @@
 
 import { router } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { KeyboardAvoidingView, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Button } from '../src/components/Button';
@@ -25,7 +25,7 @@ import { lastOpenDate } from '../src/domain/selectors';
 import { addDaysKey, dateKey } from '../src/engine/timers';
 import { dayQuests, dayRewards } from '../src/engine/world';
 import { useStore } from '../src/state/store';
-import { colors, radii, spacing } from '../src/theme/tokens';
+import { colors, spacing } from '../src/theme/tokens';
 
 type Phase = 'closing' | 'tally' | 'rewards' | 'debrief' | 'planning';
 
@@ -37,7 +37,6 @@ export default function CompleteDayScreen(): React.ReactElement {
   const [phase, setPhase] = useState<Phase>('closing');
   const [mood, setMood] = useState<string | undefined>(undefined);
   const [note, setNote] = useState('');
-  const [closedDate, setClosedDate] = useState<string | undefined>(undefined);
   const [nextDate, setNextDate] = useState<string | undefined>(undefined);
   const navigated = useRef(false);
 
@@ -63,6 +62,13 @@ export default function CompleteDayScreen(): React.ReactElement {
   // The engine owns the reward maths, so the ceremony and the digest always
   // show the same numbers.
   const earned = useMemo(() => dayRewards(quests, state.questRuntimes), [quests, state.questRuntimes]);
+
+  // design.md 15.5 — "Rewards as up to three numerals with currency glyphs,
+  // counting up one after another."
+  const rewardsShown = phase !== 'tally';
+  const xpCount = useCountUp(rewardsShown ? earned.xp : 0, 700);
+  const goldCount = useCountUp(rewardsShown ? earned.gold : 0, 700, 200);
+  const keysCount = useCountUp(rewardsShown ? earned.keys : 0, 700, 400);
 
   const best = useMemo(() => {
     const rolls = quests
@@ -106,7 +112,6 @@ export default function CompleteDayScreen(): React.ReactElement {
     const missed = state.missedTally?.dates.length ?? 0;
     await actions.closeDay(date, debrief);
     const next = addDaysKey(date, 1);
-    setClosedDate(date);
     setNextDate(next);
     setPhase('planning');
     // The close triggers the planning call. The Core pulses until it lands.
@@ -114,16 +119,15 @@ export default function CompleteDayScreen(): React.ReactElement {
   };
 
   const insight = useMemo(() => {
-    if (done === 0) return 'A day with nothing cleared is still a day you showed up for.';
-    if (done === total) return 'Everything cleared. The next plan will be harder.';
-    return `${done} of ${total} cleared.`;
+    // design.md 16.6 — no line that restates what the screen already says.
+    // The tally reads "2/4", so the line is only here when it adds a fact.
+    if (done === 0) return 'Nothing cleared.';
+    if (done === total) return 'Everything cleared.';
+    return undefined;
   }, [done, total]);
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.screen}
-    >
+    <KeyboardAvoidingView behavior="padding" style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {phase === 'closing' ? (
           <Animated.View entering={FadeIn.duration(400)} style={styles.closing}>
@@ -143,16 +147,18 @@ export default function CompleteDayScreen(): React.ReactElement {
           <View style={styles.body}>
             <View style={styles.tally}>
               <Numeral value={`${doneCount}/${totalCount}`} size="display-xl" align="center" />
-              <Text variant="body-l" color={colors['text-2']} align="center">
-                {insight}
-              </Text>
+              {insight ? (
+                <Text variant="body-l" color={colors['text-2']} align="center">
+                  {insight}
+                </Text>
+              ) : null}
             </View>
 
             {phase !== 'tally' ? (
               <Animated.View entering={FadeIn.duration(260)} style={styles.rewards}>
-                <Numeral value={earned.xp} unit="xp" tone="reward" size="display-l" glyph="xp" />
-                <Numeral value={earned.gold} unit="gold" tone="reward" size="display-l" glyph="gold" />
-                <Numeral value={earned.keys} unit="keys" tone="reward" size="display-l" glyph="key" />
+                <Numeral value={xpCount} unit="xp" tone="reward" size="display-l" glyph="xp" />
+                <Numeral value={goldCount} unit="gold" tone="reward" size="display-l" glyph="gold" />
+                <Numeral value={keysCount} unit="keys" tone="reward" size="display-l" glyph="key" />
                 {best !== 'normal' ? (
                   <Text variant="label" color={colors.ember} align="center">
                     {best === 'critical' ? 'Critical roll.' : 'Bonus roll.'}

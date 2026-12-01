@@ -14,7 +14,6 @@ import { router } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
-  interpolate,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -40,6 +39,7 @@ export default function GateScreen(): React.ReactElement {
   const [revealed, setRevealed] = useState(false);
   const [showOdds, setShowOdds] = useState(false);
   const [holding, setHolding] = useState(false);
+  const [failed, setFailed] = useState(false);
   const hold = useSharedValue(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const completed = useRef(false);
@@ -63,6 +63,7 @@ export default function GateScreen(): React.ReactElement {
     if (!canPull || revealed) return;
     completed.current = false;
     setHolding(true);
+    setFailed(false);
     hold.value = 0;
     // The reduced-motion setting is honoured: the pill does not travel.
     hold.value = reducedMotion ? 1 : withTiming(1, { duration: HOLD_MS });
@@ -74,7 +75,13 @@ export default function GateScreen(): React.ReactElement {
       setHolding(false);
       haptics.impact('medium');
       const pulled = actions.pullGate();
-      if (pulled) setRevealed(true);
+      if (pulled) {
+        setRevealed(true);
+      } else {
+        // The pool was empty. Say so, rather than leaving the user holding a
+        // pill that did nothing.
+        setFailed(true);
+      }
     }, HOLD_MS);
   }, [actions, canPull, clearTimer, hold, reducedMotion, revealed]);
 
@@ -136,7 +143,7 @@ export default function GateScreen(): React.ReactElement {
       <View style={styles.footer}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={canPull ? 'Hold to open the Gate' : 'No keys left'}
+          accessibilityLabel={canPull ? 'Hold to open the Gate' : 'No keys'}
           accessibilityState={{ disabled: !canPull }}
           disabled={!canPull}
           onPressIn={startHold}
@@ -149,6 +156,12 @@ export default function GateScreen(): React.ReactElement {
             </Text>
           </View>
         </Pressable>
+
+        {failed ? (
+          <Text variant="caption" color={colors['text-2']} align="center">
+            The Gate had nothing to give.
+          </Text>
+        ) : null}
 
         <View style={styles.pityRow}>
           <Text variant="caption" color={colors['text-3']}>

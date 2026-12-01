@@ -14,7 +14,7 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
 import { Button } from '../src/components/Button';
 import { Core, useReduceMotion } from '../src/components/core/Core';
-import { Dock, Screen } from '../src/components/Shell';
+import { Dock, Screen, routeFor } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
 import { currentPlan, isLivePlan, spaceView } from '../src/domain/selectors';
 import { dateKey } from '../src/engine/timers';
@@ -194,20 +194,6 @@ export default function SpaceScreen(): React.ReactElement {
 
 function PrimaryAction({ label, onPress }: { label: string; onPress: () => void }): React.ReactElement {
   return <Button label={label} onPress={onPress} variant="primary" />;
-}
-
-export function routeFor(destination: 'space' | 'today' | 'vault' | 'you'): string {
-  switch (destination) {
-    case 'today':
-      return '/today';
-    case 'vault':
-      return '/vault';
-    case 'you':
-      return '/you';
-    case 'space':
-    default:
-      return '/';
-  }
 }
 
 const styles = StyleSheet.create({

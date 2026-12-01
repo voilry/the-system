@@ -120,6 +120,11 @@ export function listSections(file: MemoryFile): string[] {
 /**
  * Patch a file section. Returns the new body and whether the patch was
  * applied. A patch that would exceed the file budget is rejected.
+ *
+ * The replacement may be the whole section, heading included, or only the
+ * body of it. Both are accepted and the heading is never written twice: a
+ * duplicated heading splits the section in two and the content that was
+ * just written becomes unreadable.
  */
 export function patchSection(
   file: MemoryFile,
@@ -139,7 +144,14 @@ export function patchSection(
     }
   }
 
-  const next = [...lines.slice(0, start + 1), replacement, ...lines.slice(end)];
+  const replacementLines = replacement.split('\n');
+  const first = replacementLines[0]?.trim().toLowerCase() ?? '';
+  const carriesHeading = first === `## ${heading.toLowerCase()}`;
+  const section = carriesHeading
+    ? replacementLines
+    : [lines[start] ?? `## ${heading}`, ...replacementLines];
+
+  const next = [...lines.slice(0, start), ...section, ...lines.slice(end)];
   const body = next.join('\n');
   if (byteSize(body) > budgetFor(file.path)) {
     return { ok: false, error: `${file.path} would exceed its size budget. Compact it first.` };

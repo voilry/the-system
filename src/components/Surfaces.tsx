@@ -92,6 +92,58 @@ function chipTone(tone: ChipTone, selected: boolean): { background: string; text
 }
 
 /* ------------------------------------------------------------------ *
+ * Currency chip
+ * ------------------------------------------------------------------ */
+
+/**
+ * One chip, one currency set.
+ *
+ * design.md 15.3: the reward is one ember-container chip and the stakes
+ * are one clay-container chip. Section 16.9: currency uses its glyph and
+ * its lowercase name. The chip shows a glyph beside each number, so the
+ * number is never a bare figure.
+ */
+export interface CurrencyChipProps {
+  amounts: { xp: number; gold: number; keys: number };
+  tone?: 'reward' | 'stakes';
+}
+
+export function CurrencyChip({ amounts, tone = 'reward' }: CurrencyChipProps): React.ReactElement | null {
+  const parts = (
+    [
+      { glyph: 'xp', value: amounts.xp },
+      { glyph: 'gold', value: amounts.gold },
+      { glyph: 'key', value: amounts.keys },
+    ] as Array<{ glyph: GlyphName; value: number }>
+  ).filter((part) => part.value > 0);
+
+  if (parts.length === 0) return null;
+
+  const palette =
+    tone === 'stakes'
+      ? { background: colors['clay-container'], text: colors['on-clay-container'] }
+      : { background: colors['ember-container'], text: colors['on-ember-container'] };
+
+  return (
+    <View
+      style={[styles.chip, { backgroundColor: palette.background }]}
+      accessibilityLabel={parts
+        .map((part) => `${part.value} ${part.glyph === 'xp' ? 'xp' : part.glyph}`)
+        .join(', ')}
+    >
+      {parts.map((part) => (
+        <View key={part.glyph} style={styles.currency}>
+          <Glyph name={part.glyph} size={16} color={palette.text} />
+          <Text variant="label" color={palette.text}>
+            {part.value}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/* ------------------------------------------------------------------ *
  * Shape card
  * ------------------------------------------------------------------ */
 
@@ -369,6 +421,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x3,
     height: 34,
     borderRadius: radii['r-full'],
+  },
+  currency: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x1,
   },
   card: {
     overflow: 'hidden',

@@ -152,6 +152,32 @@ describe('the return flow', () => {
     const result = markMissedDays(state, '2026-01-02', NOW);
     expect(result.missed).toEqual([]);
   });
+
+  it('a streak shield absorbs a missed day', () => {
+    let state = start();
+    state = {
+      ...state,
+      economy: { ...state.economy, xp: 1000, gold: 500, streak: 4, streakShields: 1 },
+    };
+    const result = markMissedDays(state, '2026-01-04', NOW);
+    // Two days were missed. The shield took one of them.
+    expect(result.shielded).toBe(1);
+    expect(result.state.economy.streakShields).toBe(0);
+    // One day was not shielded, so the streak still breaks.
+    expect(result.state.economy.streak).toBe(0);
+  });
+
+  it('a streak shield keeps the streak when it is the only missed day', () => {
+    let state = start();
+    state = {
+      ...state,
+      economy: { ...state.economy, xp: 1000, gold: 500, streak: 4, streakShields: 1 },
+    };
+    const result = markMissedDays(state, '2026-01-03', NOW);
+    expect(result.shielded).toBe(1);
+    expect(result.xpLost).toBe(0);
+    expect(result.state.economy.streak).toBe(4);
+  });
 });
 
 describe('sealed events', () => {
@@ -710,6 +736,38 @@ describe('the market', () => {
     const plain = completeQuest(start(), 'f1', NOW, mulberry32(1));
     state = completeQuest(state, 'f1', NOW, mulberry32(1));
     expect(state.economy.xp).toBeGreaterThan(plain.economy.xp);
+  });
+
+  it('lifts the interrupt cooldown by the minutes it says', () => {
+    let state = start();
+    state = {
+      ...state,
+      marketStock: [
+        {
+          id: 'm3',
+          name: 'Cooldown lift',
+          type: 'cooldown-lift',
+          price: 100,
+          currency: 'gold',
+          description: 'Lifts the cooldown.',
+          effect: { type: 'lift-cooldown', minutes: 60 },
+        },
+      ],
+      economy: { ...state.economy, gold: 500 },
+      interrupts: [
+        {
+          id: 'i1',
+          state: 'declined',
+          cooldownUntil: NOW + 4 * 60 * 60_000,
+          questId: 'q1',
+          firedAt: NOW,
+        },
+      ],
+    };
+    const result = buyMarketItem(state, 'm3', NOW);
+    expect(result.ok).toBe(true);
+    // An hour is lifted, not the whole cooldown.
+    expect(result.state.interrupts[0]?.cooldownUntil).toBe(NOW + 3 * 60 * 60_000);
   });
 });
 

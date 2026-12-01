@@ -12,11 +12,11 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Button } from '../src/components/Button';
-import { Glyph } from '../src/components/Glyph';
 import { Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { markMissedDays } from '../src/engine/world';
-import { addDaysKey, dateKey } from '../src/engine/timers';
+import { addDaysKey, dateKey, formatDayKey } from '../src/engine/timers';
+import { lastOpenDate } from '../src/domain/selectors';
 import { useStore } from '../src/state/store';
 import { colors, spacing } from '../src/theme/tokens';
 
@@ -41,6 +41,10 @@ export default function ReturnScreen(): React.ReactElement {
   const tally = state.missedTally;
   const missedCount = tally?.dates.length ?? 0;
   const hasMissed = missedCount > 0;
+
+  // The day the Complete Day window applies to. Saying which day it is
+  // tells the user what they are about to close, without scolding.
+  const closingDate = lastOpenDate(state);
 
   const handlePrimary = async () => {
     if (hasMissed) {
@@ -73,7 +77,14 @@ export default function ReturnScreen(): React.ReactElement {
 
         {hasMissed ? (
           <Text variant="body-l" color={colors['text-2']} align="center">
-            One day closes. The rest are gone.
+            {closingDate ? `${formatDayKey(closingDate)} closes.` : 'One day closes.'}
+          </Text>
+        ) : null}
+
+        {tally?.shielded ? (
+          // A shield the user bought has to be visible when it works.
+          <Text variant="caption" color={colors.sage} align="center">
+            {tally.shielded === 1 ? 'One shield held the streak.' : `${tally.shielded} shields held the streak.`}
           </Text>
         ) : null}
       </View>

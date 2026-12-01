@@ -37,8 +37,20 @@ export function nightlyPlanningPrompt(options: {
 }): string {
   const ceilings = REWARD_CEILINGS[options.mode];
   const override = overrideRules(options.override);
+  // The prompt says what code will actually enforce, so the model writes
+  // around the override instead of guessing at it.
   const overrideLine = options.override
-    ? `The user has set an override: ${options.override}. Plan around it.`
+    ? [
+        `The user has set an override: ${override.label.toLowerCase()}.`,
+        override.voidStakes ? 'Nothing is at stake today.' : '',
+        override.suppressInterrupts ? 'No interrupts and no hidden quests today.' : '',
+        override.suppressQuestions ? 'No question cards today.' : '',
+        override.interruptNotBefore !== undefined
+          ? `An interrupt may only happen after ${clockLabel(override.interruptNotBefore)}.`
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
     : '';
   const dates = options.dates && options.dates.length > 0 ? options.dates : [options.date];
   const multi = dates.length > 1;
@@ -77,6 +89,7 @@ ${outputShape}
 - At most ${PLAN_LIMITS.maxInterruptEventsPerDay} interrupts and ${PLAN_LIMITS.maxQuestionCardsPerDay} question cards a day.
 - Every quest needs a measurable target, a timer inside the bounds, a verification method, a cue, a two-minute version, an identity vote and a need tag.
 - Every quest needs a set of reply lines.
+- An interrupt carries a system line: one or two short sentences with a fact in them ("You have been scrolling for 47 minutes."). No filler, no announcement that the System noticed something.
 - The day prediction must match the average of the quest predictions.
 - The Gate pool holds six to twelve collectibles in themed sets. The id prefix names the set. The rarity is one of common, rare, epic, legendary. Code owns the odds and the pity counter.
 - The decision line is one sentence on why this day is shaped this way. It goes into the decision log and the weekly review reads it.
@@ -152,7 +165,8 @@ function planTemplate(date: string): string {
       "condition": { "type": "always" },
       "quest": {},
       "question": {},
-      "cooldownMinutes": 240
+      "cooldownMinutes": 240,
+      "systemLine": "one or two short sentences, for an interrupt, with a fact in them"
     }
   ],
   "contingencies": [
@@ -220,12 +234,18 @@ function indent(block: string, spaces: number): string {
     .join('\n');
 }
 
+/** Minutes after midnight, as a clock the model can read. */
+function clockLabel(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return `${String(hours).padStart(2, '0')}:${String(rest).padStart(2, '0')}`;
+}
+
 /**
  * plan.md 14.2 — the System respects the override. The content rules change
  * with it, because a lighter day needs different quests, not the same ones
  * with smaller numbers.
- */
-function overrideContentRules(override: UserOverride): string {
+ */function overrideContentRules(override: UserOverride): string {
   switch (override) {
     case 'sick':
       return 'The user is sick. Write a recovery day: gentle objectives, short timers, no stakes, no interrupts and no question cards. One floor is enough.';

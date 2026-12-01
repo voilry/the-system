@@ -10,6 +10,7 @@ import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { isLocalEndpoint, providerReady } from '../src/ai/client';
 import { Button } from '../src/components/Button';
 import { Glyph } from '../src/components/Glyph';
 import { Input, Sheet } from '../src/components/Forms';
@@ -20,12 +21,12 @@ import type { IntensityMode, PersonaId } from '../src/engine/types';
 import {
   isBatteryOptimizationExempt,
   isOverlayGranted,
-  isUsageAccessGranted,
   openOverlaySettings,
   openUsageAccessSettings,
   requestBatteryOptimizationExemption,
   requestHealthPermissions,
 } from '../src/native';
+import { useSignalSync } from '../src/hooks/useSignalSync';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 
@@ -56,6 +57,7 @@ export default function SettingsScreen(): React.ReactElement {
   const [wakeTimeOpen, setWakeTimeOpen] = useState(false);
   const [autoRunTimeOpen, setAutoRunTimeOpen] = useState(false);
   const [planLengthOpen, setPlanLengthOpen] = useState(false);
+  const [revealOpen, setRevealOpen] = useState(false);
   const [goalsOpen, setGoalsOpen] = useState(false);
   const [overrideOpen, setOverrideOpen] = useState(false);
   const [apiKey, setApiKey] = useState(provider.apiKey);
@@ -63,6 +65,10 @@ export default function SettingsScreen(): React.ReactElement {
   const [model, setModel] = useState(provider.model);
   const [overlayGranted, setOverlayGranted] = useState(false);
   const [batteryExempt, setBatteryExempt] = useState(false);
+
+  // The permissions are granted outside the app. The switches follow them
+  // when the app comes back.
+  useSignalSync();
 
   // The native permissions are the truth. The switches follow them.
   const refreshNative = async () => {
@@ -76,19 +82,24 @@ export default function SettingsScreen(): React.ReactElement {
 
   const enableUsage = async (next: boolean) => {
     if (!next) {
-      actions.updateSettings({ sharedUsage: false });
+      // The user said no here. The app does not turn it back on by itself,
+      // even if the system permission is still granted.
+      actions.updateSettings({ sharedUsage: false, usageOptOut: true });
       return;
     }
     await openUsageAccessSettings();
-    const granted = await isUsageAccessGranted();
-    actions.updateSettings({ sharedUsage: granted });
+    actions.updateSettings({ usageOptOut: false });
+    // The grant is read when the app comes back, not here: the system
+    // settings have only just opened.
+    void actions.syncSignals();
   };
 
   const enableHealth = async (next: boolean) => {
     if (!next) {
-      actions.updateSettings({ sharedHealth: false });
+      actions.updateSettings({ sharedHealth: false, healthOptOut: true });
       return;
     }
+    actions.updateSettings({ healthOptOut: false });
     const granted = await requestHealthPermissions();
     actions.updateSettings({ sharedHealth: granted });
   };
@@ -146,6 +157,11 @@ export default function SettingsScreen(): React.ReactElement {
             value={state.settings.wakeTime}
             onPress={() => setWakeTimeOpen(true)}
           />
+          <Row
+            label="Plan reveal"
+            value={state.settings.revealPlanAt === 'close' ? 'At the close' : 'In the morning'}
+            onPress={() => setRevealOpen(true)}
+          />
           <ToggleRow
             label="Auto-run"
             detail="Close the day without opening the app."
@@ -176,10 +192,12 @@ export default function SettingsScreen(): React.ReactElement {
             value={overrideLabel(state.settings.override)}
             onPress={() => setOverrideOpen(true)}
           />
-          <Text variant="caption" color={colors['text-3']}>
-            The System drops the stakes and the interruptions until the day
-            closes.
-          </Text>
+          {state.settings.override ? (
+            <Text variant="caption" color={colors['text-3']}>
+              The System drops the stakes and the interruptions until the day
+              closes.
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.group}>
@@ -226,7 +244,17 @@ export default function SettingsScreen(): React.ReactElement {
           </Text>
           <Input label="Endpoint" value={baseUrl} onChangeText={setBaseUrl} />
           <Input label="Model" value={model} onChangeText={setModel} />
-          <Input label="Api key" value={apiKey} onChangeText={setApiKey} secureTextEntry />
+          <Input label="API key" value={apiKey} onChangeText={setApiKey} secureTextEntry />
+          {isLocalEndpoint(baseUrl) ? (
+            <Text variant="caption" color={colors['text-3']}>
+              A model on this machine needs no key.
+            </Text>
+          ) : null}
+          <Text variant="caption" color={colors['text-3']}>
+            {providerReady(provider)
+              ? `${provider.model} writes the day.`
+              : 'No model yet. A starter day runs until one is set.'}
+          </Text>
           <Button
             label="Save"
             onPress={() => setProvider({ ...provider, baseUrl, model, apiKey })}
@@ -321,6 +349,28 @@ export default function SettingsScreen(): React.ReactElement {
         <View style={styles.sheetSpacer} />
       </Sheet>
 
+      <Sheet visible={revealOpen} onClose={() => setRevealOpen(false)} title="Plan reveal">
+        <SelectableShape
+          title="In the morning"
+          detail="The new day is shown when you wake up."
+          selected={state.settings.revealPlanAt !== 'close'}
+          onPress={() => {
+            actions.updateSettings({ revealPlanAt: 'morning' });
+            setRevealOpen(false);
+          }}
+        />
+        <SelectableShape
+          title="At the close"
+          detail="The new day is shown at the end of the night before."
+          selected={state.settings.revealPlanAt === 'close'}
+          onPress={() => {
+            actions.updateSettings({ revealPlanAt: 'close' });
+            setRevealOpen(false);
+          }}
+        />
+        <View style={styles.sheetSpacer} />
+      </Sheet>
+
       <Sheet visible={goalsOpen} onClose={() => setGoalsOpen(false)} title="Goals">
         <Input
           label="What are you after?"
@@ -343,7 +393,8 @@ export default function SettingsScreen(): React.ReactElement {
         <View style={styles.sheetSpacer} />
       </Sheet>
 
-      <Sheet visible={modeOpen} onClose={() => setModeOpen(false)} title="Mode">        {MODES.map((option) => (
+      <Sheet visible={modeOpen} onClose={() => setModeOpen(false)} title="Mode">
+        {MODES.map((option) => (
           <SelectableShape
             key={option.id}
             title={option.name}

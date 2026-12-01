@@ -14,12 +14,13 @@ import React, { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
+import { providerReady } from '../src/ai/client';
 import { Button } from '../src/components/Button';
 import { Glyph } from '../src/components/Glyph';
-import { Dock, Screen } from '../src/components/Shell';
+import { Dock, Screen, routeFor } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
 import { currentPlan } from '../src/domain/selectors';
-import { questTimerLabel } from '../src/engine/timers';
+import { formatTimeOfDay, questTimerLabel } from '../src/engine/timers';
 import { isFloorLocked } from '../src/engine/world';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
@@ -79,8 +80,9 @@ export default function TodayScreen(): React.ReactElement {
       <Screen>
         <View style={styles.empty}>
           <Text variant="display-l" align="center">
-            Nothing scheduled.
+            No plan today.
           </Text>
+          <Button label="Back" onPress={() => router.replace('/')} variant="secondary" />
         </View>
         <Dock active="today" onSelect={(destination) => router.push(routeFor(destination))} />
       </Screen>
@@ -103,9 +105,17 @@ export default function TodayScreen(): React.ReactElement {
           // design.md 16.11 — say what happened and what is being done about
           // it. No placeholder tone, no apology.
           <Text variant="caption" color={colors['text-2']}>
-            {provider.apiKey
+            {providerReady(provider)
               ? "Couldn't plan the day. Using a lighter version."
               : 'No model set up. A starter day runs today.'}
+          </Text>
+        ) : null}
+
+        {plan.amendedAt ? (
+          // The day was rewritten mid-flight. The user should know that the
+          // plan in front of them is not the one they woke up to.
+          <Text variant="caption" color={colors['text-2']}>
+            Rewritten at {formatTimeOfDay(plan.amendedAt)}.
           </Text>
         ) : null}
 
@@ -172,11 +182,21 @@ function Floor({
 
   const scale = cleared ? 0.94 : current ? 1 : isBoss ? 1.06 : 0.97;
 
+  // design.md 17 — a screen-reader label describes the state, not the shape.
+  const spoken = locked
+    ? `${quest.title}, locked`
+    : cleared
+      ? `${quest.title}, cleared`
+      : current
+        ? `${quest.title}, in progress, ${questTimerLabel(quest)}`
+        : `${quest.title}, ${questTimerLabel(quest)}`;
+
   return (
     <Animated.View entering={FadeIn.duration(220).delay(index * 50)}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${quest.title}${locked ? ', locked' : ''}`}
+        accessibilityLabel={spoken}
+        accessibilityState={{ disabled: locked }}
         disabled={locked}
         onPress={onPress}
         style={[
@@ -195,32 +215,24 @@ function Floor({
           <Glyph name="lock" size={20} color={colors['text-3']} />
         ) : null}
         <View style={styles.floorText}>
-          <Text variant="title" color={textColor}>
-            {locked ? 'Locked floor' : quest.title}
+          {/* The title of a locked floor stays visible. The lock glyph says
+              the floor is closed; the plan should still be readable. */}
+          <Text variant="title" color={locked ? colors['text-2'] : textColor}>
+            {quest.title}
           </Text>
           {!locked ? (
             <Text variant="caption" color={secondary}>
               {quest.target.value} {quest.target.unit} · {questTimerLabel(quest)}
             </Text>
-          ) : null}
+          ) : (
+            <Text variant="caption" color={colors['text-3']}>
+              {quest.target.value} {quest.target.unit}
+            </Text>
+          )}
         </View>
       </Pressable>
     </Animated.View>
   );
-}
-
-export function routeFor(destination: 'space' | 'today' | 'vault' | 'you'): string {
-  switch (destination) {
-    case 'today':
-      return '/today';
-    case 'vault':
-      return '/vault';
-    case 'you':
-      return '/you';
-    case 'space':
-    default:
-      return '/';
-  }
 }
 
 const styles = StyleSheet.create({
@@ -253,5 +265,6 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: spacing.x6,
   },
 });

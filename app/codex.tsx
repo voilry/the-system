@@ -42,8 +42,8 @@ export default function CodexScreen(): React.ReactElement {
     return [...bySet.entries()];
   }, [state.gatePool]);
 
-  const total = state.gatePool.length;
-  const collected = state.gatePool.filter((item) => earned.has(item.id)).length;
+  // design.md 15.9 — set completion is shown by how full the grid is, not
+  // by a count in the header and not by a progress bar.
 
   return (
     <View style={styles.screen}>
@@ -58,9 +58,6 @@ export default function CodexScreen(): React.ReactElement {
           <Glyph name="back" size={24} color={colors['text-1']} />
         </Pressable>
         <Text variant="title">Codex</Text>
-        <Text variant="caption" color={colors['text-3']}>
-          {collected} of {total}
-        </Text>
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
@@ -74,19 +71,27 @@ export default function CodexScreen(): React.ReactElement {
                   <Pressable
                     key={item.id}
                     accessibilityRole="button"
-                    accessibilityLabel={isEarned ? item.name : 'Locked entry'}
+                    accessibilityLabel={isEarned ? item.name : `${item.name}, locked`}
                     onPress={() => setHint(item)}
                     style={styles.slot}
                   >
                     <View style={[styles.slotShape, isEarned ? styles.slotEarned : styles.slotLocked]}>
+                      {/* design.md 15.9 — a locked entry is the item's own
+                          shape in a darker tone: tone only, no outline and no
+                          question mark. The shape is what the player is
+                          chasing, so it is shown from the start. */}
                       <Glyph
-                        name={isEarned ? glyphFor(item) : 'lock'}
+                        name={glyphFor(item)}
                         size={28}
                         color={isEarned ? colors.ink : colors['text-3']}
                       />
                     </View>
-                    <Text variant="caption" color={colors['text-2']} numberOfLines={1}>
-                      {isEarned ? item.name : 'Locked'}
+                    <Text
+                      variant="caption"
+                      color={isEarned ? colors['text-2'] : colors['text-3']}
+                      numberOfLines={1}
+                    >
+                      {item.name}
                     </Text>
                   </Pressable>
                 );
@@ -97,12 +102,18 @@ export default function CodexScreen(): React.ReactElement {
       </ScrollView>
 
       <Sheet visible={Boolean(hint)} onClose={() => setHint(undefined)} title={hint?.name}>
-        <Text variant="body-l">{hint?.description}</Text>
-        {hint && !earned.has(hint.id) ? (
-          <Text variant="caption" color={colors['text-2']}>
-            {hint.hint ?? 'Still locked.'}
-          </Text>
-        ) : null}
+        {hint && earned.has(hint.id) ? (
+          <>
+            <Text variant="body-l">{hint.description}</Text>
+            <Text variant="caption" color={colors['text-2']}>
+              {hint.rarity}
+            </Text>
+          </>
+        ) : (
+          // design.md 15.9 — a locked entry shows its hint. The description
+          // is the reward; it waits until the entry is earned.
+          <Text variant="body-l">{hint?.hint ?? 'Still locked.'}</Text>
+        )}
         <View style={styles.sheetSpacer} />
       </Sheet>
     </View>
@@ -112,7 +123,10 @@ export default function CodexScreen(): React.ReactElement {
 function setName(setId: string, sets: { id: string; name: string }[]): string {
   const known = sets.find((entry) => entry.id === setId);
   if (known) return known.name;
-  return setId.charAt(0).toUpperCase() + setId.slice(1);
+  // A set id that the world has no name for still reads as a sentence.
+  const words = setId.split('-').filter(Boolean);
+  const first = words[0] ?? setId;
+  return first.charAt(0).toUpperCase() + first.slice(1);
 }
 
 function glyphFor(item: GatePoolItem): GlyphName {
