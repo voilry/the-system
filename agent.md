@@ -210,7 +210,7 @@ Every file, with a one-line purpose.
 
 | Path | Purpose |
 |---|---|
-| `src/domain/selectors.ts` | Pure view models: the Space line, the primary action, the close state, the plan on show. |
+| `src/domain/selectors.ts` | Pure view models: the Space line, the primary action, the close state, the plan on show, the plan the reveal shows. |
 | `src/domain/replies.ts` | The reply-line picker: which pre-written line the System says after a quest ends. |
 | `src/domain/lines.ts` | The System's own lines: the interrupt line, written by the plan or derived from the condition. |
 | `src/hooks/useCountUp.ts` | The count-up used by the ceremony numerals. Takes a delay so the rewards line up one after another. |
@@ -278,8 +278,8 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 5.1 The loop | done | `activatePlan` → play → `closeDay` → plan → the plan waits in the book for its date. A plan written for a later day is staged, not activated: the day opens when the user comes back for it. |
 | 5.2 What Complete Day means | done | `closeDay` seals the day; the tally is per quest; the debrief is optional free text. |
 | 5.3 Day states | done | `planned → active → closed`, plus `missed` in `stateMachines.ts`. |
-| 5.4 Auto-run and notifications | done | The daily notices are scheduled; the background task closes the day at or after the auto-run time, journals it and plans the next one, falling back to the starter plan if the provider is unreachable; the battery exemption is offered in Settings. Best effort by design. |
-| 5.5 Missed days and return flow | done | `markMissedDays`, `app/return.tsx`, one planning call with `days_missed`. A day that was never opened is missed even when a plan was written for it, because a written plan does not open the day. |
+| 5.4 Auto-run and notifications | done | The daily notices are scheduled; the background task closes the day at or after the auto-run time, journals it and plans the next one, falling back to the starter plan if the provider is unreachable; the battery exemption is offered in Settings. Best effort by design. The worker settles the day the user actually left open, not the calendar day. |
+| 5.5 Missed days and return flow | done | `markMissedDays`, `app/return.tsx`, one planning call with `days_missed`. A day that was never opened is missed even when a plan was written for it, because a written plan does not open the day. A day closed in the past does not plan for a day in the past: the next day the user can live is today. |
 | 6.1 What a plan contains | done | Every field is in `src/engine/types.ts` and the zod schema. |
 | 6.2 Plan length | done | `settings.planLengthDays` is a user setting (one or two days). The planner asks for one or two days, the answer carries a list, and the second day waits for its date. Two days can sit in the book at once, so their ids are kept apart by `src/engine/planIds.ts`, and the book itself is `src/engine/planBook.ts`. **Deviation** — logged in section 5. |
 | 6.3 The nightly planning flow | done | Digest → pre-digest → prompt → validate → retry → fallback, in `src/ai/planner.ts`. The digest names every quest the day held, sealed content included. The plan carries the decision line and the journal writes it into `ops/decisions-log.md`. |
@@ -351,7 +351,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 15.4 Interrupt | done | `app/interrupt.tsx` plus the native overlay. Both read the plan that actually holds the interrupt, and both show a System line that carries a fact — written by the plan, or derived from the condition. |
 | 15.5 Complete Day | done | `app/complete-day.tsx`. The ceremony counts the quests the day held, sealed content included, and it never strands the user. The three reward numerals count up one after another. |
 | 15.6 Return | done | `app/return.tsx`. The facts, the cost, and the day that closes. |
-| 15.7 Plan reveal | done | `app/plan-reveal.tsx`. The beat plays itself in 2.4 seconds and shows the plan that is about to run — today's in the morning, tomorrow's at the close of the night before. It plays when the reveal waits for morning, and Enter opens Today only when the plan is live. It plays once: the day records that it has played. |
+| 15.7 Plan reveal | done | `app/plan-reveal.tsx`. The beat plays itself in 2.4 seconds and shows the plan that is about to run — today's in the morning, tomorrow's at the close of the night before. The screen is told which plan it shows, so the mark and the picture cannot disagree. It plays once per plan: the plan records that it has played, and the mark survives the day opening. Enter opens Today only when the plan is live. |
 | 15.8 Gate | done | `app/gate.tsx`. The hold is the gate, the odds and the pity counter are always visible, and an empty pool says so. |
 | 15.9 Codex | done | `app/codex.tsx`. The full grid from the start: a locked entry is the item's own shape in a darker tone, and its sheet shows the hint. |
 | 15.10 Market | done | `app/market.tsx`. Each item has its own shape, an unaffordable item is dimmed but can still be opened, and the buy sheet repeats the price once. |
@@ -485,6 +485,12 @@ Choices the documents did not specify, or where a lean was needed.
 | 108 | The locked floor keeps its title. | The lock glyph already says the floor is closed. A plan the user cannot read ahead of time is a plan they cannot plan around. |
 | 109 | One permission read is in flight at a time. | The Space and the Settings screen both listen for the foreground. The store shares one read, so the native call happens once. |
 | 110 | The search threshold is measured, not guessed. | The local embedder puts a reworded observation between 0.6 and 1.0 and two unrelated ones near zero. The thresholds in the code say so, so the next reader does not have to re-derive them. |
+| 111 | The reveal is told which plan it shows. | The Space, Complete Day and Return all send the user to the same screen. If each of them picked a plan on its own, the screen and the mark could disagree and a reveal would be lost or repeated. The date travels with the navigation. |
+| 112 | The reveal plays once per plan, not once per day. | The mark belongs to the plan. The day record is rewritten when the day opens, so a mark kept there was lost the moment the day started. |
+| 113 | One close, one reveal. | At the close the reveal shows the plan for the day after the day that was closed. The plan for the day after that waits for its own close. |
+| 114 | The day waits for the wake time, whoever wrote the plan. | The morning setting holds the day until the user is there for it. The rule lives in one helper, so the model's plan, the starter plan and the plan written in the background all behave the same. |
+| 115 | A missed day does not come back. | The next day the user can live is today when the day that was closed is in the past. The arithmetic lives in one helper, so every path that writes the next plan agrees. |
+| 116 | The auto-run settles the day the user left open. | The background worker used to look for a day that was open today. It now closes the last day the user opened, the same one Complete Day would close. |
 
 ---
 
@@ -525,7 +531,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. Also clean with `--noUnusedLocals --noUnusedParameters`. |
-| Engine | `npm test` | 297 tests, 17 files, all passing. |
+| Engine | `npm test` | 307 tests, 17 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Re-run after the second audit pass: the export succeeded. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -543,7 +549,7 @@ Choices the documents did not specify, or where a lean was needed.
    the workflow; the log branch and the job summary are not.
 2. **The audit pass continues.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 150 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 158 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen. What is left is
    the on-device pass: the drag gestures, the morning flow, 130% font scale
    and reduced motion.
@@ -567,7 +573,9 @@ Choices the documents did not specify, or where a lean was needed.
 7. **The morning flow needs a device too.** The plan now waits in the book
    for its date and opens at the wake time, and the Plan reveal plays when it
    goes live. The logic is tested; the order of the screens on a real phone is
-   not.
+   not. The morning reveal and the close reveal were rewritten in the last
+   pass, so this is the flow to watch: open the app before the wake time, then
+   after it.
 8. On the device, once an APK exists: grant Usage Access, grant Health
    Connect, allow the overlay, then play one full day — awaken, plan,
    complete, return. Set an override halfway through to see the day rewritten.
@@ -582,3 +590,7 @@ Choices the documents did not specify, or where a lean was needed.
 12. The memory search is new. On a device with a month of notes, ask the
     planner for "days like tomorrow" and check that the snippets it gets
     back are the ones a human would pick.
+13. The reveal flow was rewritten: the plan travels with the navigation, the
+    mark lives on the plan, and a day closed in the past plans for today.
+    Play one day with the "at the close" setting and one with "in the
+    morning", and check that the reveal plays once each time.

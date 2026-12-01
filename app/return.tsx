@@ -15,7 +15,7 @@ import { Button } from '../src/components/Button';
 import { Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { markMissedDays } from '../src/engine/world';
-import { addDaysKey, dateKey, formatDayKey } from '../src/engine/timers';
+import { dateKey, formatDayKey, nextDayKey } from '../src/engine/timers';
 import { lastOpenDate } from '../src/domain/selectors';
 import { useStore } from '../src/state/store';
 import { colors, spacing } from '../src/theme/tokens';
@@ -51,12 +51,21 @@ export default function ReturnScreen(): React.ReactElement {
       router.replace('/complete-day');
       return;
     }
-    // The plan is written for the day after the day that was closed.
+    // The plan is written for the day after the day that was closed. A day
+    // closed in the past — the user was away — does not bring yesterday
+    // back: the next day is today.
     const closedDate = state.lastPlan?.date ?? today;
+    const next = nextDayKey(closedDate, today);
     setPlanning(true);
-    await actions.requestPlan(addDaysKey(closedDate, 1));
+    await actions.requestPlan(next);
     setPlanning(false);
-    router.replace('/plan-reveal');
+    // The reveal waits for morning when the setting says so. The plan is
+    // in the book; the Space shows it when the day opens.
+    if (state.settings.revealPlanAt === 'close') {
+      router.replace({ pathname: '/plan-reveal', params: { date: next } });
+      return;
+    }
+    router.replace('/');
   };
 
   return (

@@ -6,7 +6,7 @@
  * floors. Under 2.5 seconds and skippable.
  */
 
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
@@ -16,6 +16,7 @@ import { Core } from '../src/components/core/Core';
 import { Glyph } from '../src/components/Glyph';
 import { Text } from '../src/components/Text';
 import { isLivePlan, revealPlan } from '../src/domain/selectors';
+import { markPlanRevealShown } from '../src/engine/world';
 import { useStore } from '../src/state/store';
 import { colors, spacing } from '../src/theme/tokens';
 
@@ -23,14 +24,33 @@ import { colors, spacing } from '../src/theme/tokens';
 const BEAT_MS = 2400;
 
 export default function PlanRevealScreen(): React.ReactElement {
-  const { state } = useStore();
+  const { state, update } = useStore();
   const { width } = useWindowDimensions();
   const entered = useRef(false);
+
+  // The screen is told which plan it shows. The one that sent the user here
+  // and the one that is marked as shown have to be the same plan, so the
+  // date travels with the navigation.
+  const params = useLocalSearchParams<{ date?: string | string[] }>();
+  const requested = Array.isArray(params.date) ? params.date[0] : params.date;
 
   const now = Date.now();
   // The plan the user is about to live: today's when it has just gone live,
   // tomorrow's when the plan was written at the close of the night before.
-  const plan = useMemo(() => revealPlan(state, now), [state, now]);
+  const plan = useMemo(() => {
+    if (requested) {
+      const wanted = state.plans[requested];
+      if (wanted) return wanted;
+    }
+    return revealPlan(state, now);
+  }, [requested, state, now]);
+
+  // The reveal plays once for a plan. The mark is on the plan, so a tick, a
+  // return to the Space or a restart cannot put the user back in front of it.
+  useEffect(() => {
+    if (!plan) return;
+    update((previous) => markPlanRevealShown(previous, plan.date, Date.now()));
+  }, [plan, update]);
 
   // A plan that is still waiting for its date has nothing on the stage yet.
   // Entering goes back to the Space, where the System waits with the user.

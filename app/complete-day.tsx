@@ -22,7 +22,7 @@ import { Chip } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { useCountUp } from '../src/hooks/useCountUp';
 import { lastOpenDate } from '../src/domain/selectors';
-import { addDaysKey, dateKey } from '../src/engine/timers';
+import { dateKey, nextDayKey } from '../src/engine/timers';
 import { dayQuests, dayRewards } from '../src/engine/world';
 import { useStore } from '../src/state/store';
 import { colors, spacing } from '../src/theme/tokens';
@@ -94,7 +94,7 @@ export default function CompleteDayScreen(): React.ReactElement {
     if (navigated.current) return;
     navigated.current = true;
     if (state.settings.revealPlanAt === 'close') {
-      router.replace('/plan-reveal');
+      router.replace({ pathname: '/plan-reveal', params: { date: nextDate } });
       return;
     }
     router.replace('/');
@@ -111,7 +111,10 @@ export default function CompleteDayScreen(): React.ReactElement {
         : undefined;
     const missed = state.missedTally?.dates.length ?? 0;
     await actions.closeDay(date, debrief);
-    const next = addDaysKey(date, 1);
+    // The next day is the day after the day that was closed. A day closed
+    // in the past — the user was away — does not bring yesterday back: the
+    // next day is today.
+    const next = nextDayKey(date, dateKey(new Date(now)));
     setNextDate(next);
     setPhase('planning');
     // The close triggers the planning call. The Core pulses until it lands.

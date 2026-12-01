@@ -8,7 +8,7 @@
 
 import { DAY_RULES } from '../engine/budgets';
 import { overrideRules } from '../engine/overrides';
-import { addDaysKey, dateKey, remainingMinutes } from '../engine/timers';
+import { addDaysKey, dateKey, nextDayKey, remainingMinutes } from '../engine/timers';
 import type { Plan, Quest } from '../engine/types';
 import {
   activePlan,
@@ -109,6 +109,60 @@ export function revealPlan(state: WorldState, now: number): Plan | undefined {
   const today = state.plans[key];
   if (today && (today.state === 'validated' || isLivePlan(today))) return today;
   return nextPlan(state, now);
+}
+
+/**
+ * The day the last close settled.
+ *
+ * The close seals a day. The reveal that follows shows the plan for the
+ * day after it.
+ */
+export function lastClosedDate(state: WorldState): string | undefined {
+  const dates = Object.keys(state.days)
+    .filter((date) => state.days[date]?.state === 'closed')
+    .sort();
+  return dates[dates.length - 1];
+}
+
+/**
+ * The plan the Plan reveal shows in the morning: the day that has just
+ * gone live.
+ *
+ * design.md 15.7 — the reveal waits for morning when the setting says so,
+ * and it plays for the day the user is about to live.
+ */
+export function morningRevealPlan(state: WorldState, now: number): Plan | undefined {
+  const today = state.plans[dateKey(new Date(now))];
+  return today && isLivePlan(today) ? today : undefined;
+}
+
+/**
+ * The plan the Plan reveal shows at the close: the plan for the day after
+ * the day that was closed.
+ *
+ * One close, one reveal. A plan that has already been shown is never shown
+ * again, and the plan for the day after it is not shown at the same close:
+ * that one waits for its own close.
+ */
+export function closeRevealPlan(state: WorldState, now: number): Plan | undefined {
+  const closed = lastClosedDate(state);
+  if (!closed) return undefined;
+  const next = nextDayKey(closed, dateKey(new Date(now)));
+  const plan = state.plans[next];
+  if (!plan || plan.revealShownAt !== undefined) return undefined;
+  return plan;
+}
+
+/**
+ * True before the user's wake time.
+ *
+ * The morning setting holds the day until the user is there for it. The
+ * day opens at the wake time, not at whatever hour the phone woke up.
+ */
+export function beforeWakeTime(state: WorldState, now: number): boolean {
+  const local = new Date(now);
+  const minutes = local.getHours() * 60 + local.getMinutes();
+  return minutes < morningMinutes(state);
 }
 
 /**

@@ -470,7 +470,13 @@ export function activatePlan(state: WorldState, rawPlan: Plan, now: number): Wor
 
   let next: WorldState = {
     ...state,
-    plans: { ...state.plans, [plan.date]: { ...plan, state: 'active' } },
+    // The stored plan is merged under the new one, so a mark the code put on
+    // the plan — the reveal that has already played — survives the day
+    // going live.
+    plans: {
+      ...state.plans,
+      [plan.date]: { ...state.plans[plan.date], ...plan, state: 'active' },
+    },
     activePlanDate: plan.date,
     days: { ...state.days, [plan.date]: day },
     questRuntimes,
@@ -1122,18 +1128,21 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
 }
 
 /**
- * The Plan reveal has played for this day.
+ * The Plan reveal has played for this plan.
  *
  * design.md 15.7: the reveal plays once, when the plan goes live. The mark
- * lives on the day, so a tick, a return to the Space or a restart cannot
- * put the user back in front of it.
+ * lives on the plan, so a tick, a return to the Space or a restart cannot
+ * put the user back in front of it, and so the mark survives the day being
+ * opened.
+ *
+ * The book is keyed by date, so the date is the handle.
  */
-export function markRevealShown(state: WorldState, date: string, now: number): WorldState {
-  const day = state.days[date];
-  if (!day || day.revealShownAt !== undefined) return state;
+export function markPlanRevealShown(state: WorldState, date: string, now: number): WorldState {
+  const plan = state.plans[date];
+  if (!plan || plan.revealShownAt !== undefined) return state;
   return {
     ...state,
-    days: { ...state.days, [date]: { ...day, revealShownAt: now } },
+    plans: { ...state.plans, [date]: { ...plan, revealShownAt: now } },
   };
 }
 

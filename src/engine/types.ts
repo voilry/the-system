@@ -321,6 +321,16 @@ export interface Plan {
    * carries the moment it was rewritten, so the day can say that it changed.
    */
   amendedAt?: number;
+  /**
+   * Set when the Plan reveal has played for this plan.
+   *
+   * The reveal belongs to the plan, not to the day: the same plan is shown
+   * at the close of the night before and in the morning, and the mark has to
+   * survive the day being opened, because opening the day replaces the day
+   * record. It plays once: a tick that changes the world, a return to the
+   * Space or a restart must not put the user back in front of it.
+   */
+  revealShownAt?: number;
   /** Plan lifecycle state, owned by code. */
   state: PlanState;
 }
@@ -378,14 +388,6 @@ export interface DayRuntime {
   closedAt?: number;
   /** Set when the day was opened but produced no activity at all. */
   openedNoActivity?: boolean;
-  /**
-   * Set when the Plan reveal has played for this day.
-   *
-   * The reveal belongs to the moment the plan goes live. It plays once: a
-   * tick that changes the world, a return to the Space or a restart must not
-   * put the user back in front of it.
-   */
-  revealShownAt?: number;
 }
 
 export interface EconomyState {

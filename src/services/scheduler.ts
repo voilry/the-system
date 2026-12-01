@@ -20,7 +20,8 @@ import { providerReady } from '../ai/client';
 import { planNextDay } from '../ai/planner';
 import { buildStarterPlan } from '../engine/starterPlan';
 import { stagePlans } from '../engine/planBook';
-import { addDaysKey, clockToMinutes, dateKey, dateWindow } from '../engine/timers';
+import { lastOpenDate } from '../domain/selectors';
+import { clockToMinutes, dateKey, dateWindow, nextDayKey } from '../engine/timers';
 import type { Plan } from '../engine/types';
 import { closeDay, markMissedDays } from '../engine/world';
 import { journalDay } from '../memory/journal';
@@ -61,22 +62,29 @@ try {
       const missed = markMissedDays(world, today, now);
       world = missed.state;
 
-      const openDay = Object.values(world.days).find(
-        (day) => day.date === today && day.state !== 'closed' && day.state !== 'missed',
-      );
+      // The day that closes is the last one the user opened, not the
+      // calendar day. They may have opened yesterday's day and left it
+      // open; the auto-run settles it, exactly as Complete Day would. The
+      // next day is written after the day that was closed, so a day is
+      // never skipped.
+      const openDate = lastOpenDate(world);
+      const openDay = openDate ? world.days[openDate] : undefined;
 
-      if (openDay) {
-        const closedPlan = world.plans[today];
-        const result = closeDay(world, today, undefined, now, { daysMissed: missed.missed.length });
+      if (openDay && openDate) {
+        const closedPlan = world.plans[openDate];
+        const result = closeDay(world, openDate, undefined, now, { daysMissed: missed.missed.length });
         world = result.state;
         // The closed day is written down, so the next plan reads the memory.
         // The plan's own reason and the day's signals go down with it.
         memory = journalDay(memory, result.digest, {
           ...(closedPlan?.decision ? { decision: closedPlan.decision } : {}),
-          signals: world.signals.filter((signal) => dateKey(new Date(signal.at)) === today),
+          signals: world.signals.filter((signal) => dateKey(new Date(signal.at)) === openDate),
         });
 
-        const nextDate = addDaysKey(today, 1);
+        // The next day is the day after the day that was closed. A day
+        // closed in the past — the user was away — does not bring yesterday
+        // back: the next day is today.
+        const nextDate = nextDayKey(openDate, today);
         const provider = await loadProviderSettings();
         let plans: Plan[] = [];
 

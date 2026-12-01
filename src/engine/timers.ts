@@ -46,6 +46,18 @@ export function addDaysKey(key: string, days: number): string {
 }
 
 /**
+ * The next day the user can live.
+ *
+ * A day that was closed in the past — the user was away for a few days —
+ * does not make the next day yesterday. The missed days are gone, so the
+ * next day is today. A day closed today gives tomorrow.
+ */
+export function nextDayKey(closedKey: string, todayKey: string): string {
+  const next = addDaysKey(closedKey, 1);
+  return next < todayKey ? todayKey : next;
+}
+
+/**
  * plan.md 6.2 — the days one planning call covers.
  *
  * One day by default, two when the user asks for a longer plan.

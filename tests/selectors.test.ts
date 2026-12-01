@@ -8,16 +8,20 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  beforeWakeTime,
+  closeRevealPlan,
   currentPlan,
   focusQuest,
   isReadyToClose,
+  lastClosedDate,
   lastOpenDate,
+  morningRevealPlan,
   nextPlan,
   revealPlan,
   spaceView,
   staleOpenDate,
 } from '../src/domain/selectors';
-import { activatePlan, acceptInterrupt, createWorld, evaluateSealedEvents, setOverride, startQuest } from '../src/engine/world';
+import { activatePlan, acceptInterrupt, closeDay, createWorld, evaluateSealedEvents, setOverride, startQuest } from '../src/engine/world';
 import { validPlan } from './fixtures';
 
 const NOW = new Date(2026, 0, 1, 9, 0).getTime();
@@ -81,6 +85,78 @@ describe('the plan on show', () => {
       },
     };
     expect(revealPlan(closed, NOW)?.date).toBe('2026-01-02');
+  });
+});
+
+describe('the plan reveal', () => {
+  it('shows the day that has just gone live in the morning', () => {
+    const state = active();
+    expect(morningRevealPlan(state, NOW)?.date).toBe('2026-01-01');
+  });
+
+  it('shows nothing in the morning while the plan is still waiting', () => {
+    const state = active();
+    const tomorrow = validPlan({ date: '2026-01-02', state: 'validated' });
+    const withTomorrow = { ...state, plans: { ...state.plans, '2026-01-02': tomorrow } };
+    const later = new Date(2026, 0, 2, 9, 0).getTime();
+    expect(morningRevealPlan(withTomorrow, later)).toBeUndefined();
+  });
+
+  it('shows the plan for the day after the day that was closed', () => {
+    const state = active();
+    const tomorrow = validPlan({ date: '2026-01-02', state: 'validated' });
+    const withTomorrow = { ...state, plans: { ...state.plans, '2026-01-02': tomorrow } };
+    const closed = closeDay(withTomorrow, '2026-01-01', undefined, NOW).state;
+    expect(lastClosedDate(closed)).toBe('2026-01-01');
+    expect(closeRevealPlan(closed, NOW)?.date).toBe('2026-01-02');
+  });
+
+  it('does not show the same plan twice', () => {
+    const state = active();
+    const tomorrow = validPlan({ date: '2026-01-02', state: 'validated' });
+    const withTomorrow = { ...state, plans: { ...state.plans, '2026-01-02': tomorrow } };
+    const closed = closeDay(withTomorrow, '2026-01-01', undefined, NOW).state;
+    const shown = { ...closed, plans: { ...closed.plans, '2026-01-02': { ...tomorrow, revealShownAt: NOW } } };
+    expect(closeRevealPlan(shown, NOW)).toBeUndefined();
+  });
+
+  it('does not show the plan for the day after the one it just showed', () => {
+    // One close, one reveal. The plan for the next day waits for its own
+    // close.
+    const state = active();
+    const tomorrow = validPlan({ date: '2026-01-02', state: 'validated' });
+    const later = validPlan({ date: '2026-01-03', state: 'validated' });
+    const withBoth = {
+      ...state,
+      plans: { ...state.plans, '2026-01-02': tomorrow, '2026-01-03': later },
+    };
+    const closed = closeDay(withBoth, '2026-01-01', undefined, NOW).state;
+    const shown = { ...closed, plans: { ...closed.plans, '2026-01-02': { ...tomorrow, revealShownAt: NOW } } };
+    expect(closeRevealPlan(shown, NOW)).toBeUndefined();
+  });
+
+  it('shows today when the day that was closed is in the past', () => {
+    // The user was away. The missed days are gone: the next plan is for
+    // today, not for yesterday.
+    const state = active();
+    const todayPlan = validPlan({ date: '2026-01-05', state: 'validated' });
+    const withToday = { ...state, plans: { ...state.plans, '2026-01-05': todayPlan } };
+    const closed = closeDay(withToday, '2026-01-01', undefined, NOW).state;
+    const later = new Date(2026, 0, 5, 9, 0).getTime();
+    expect(closeRevealPlan(closed, later)?.date).toBe('2026-01-05');
+  });
+});
+
+describe('the wake time', () => {
+  it('is before the day starts', () => {
+    const state = createWorld(NOW);
+    const early = new Date(2026, 0, 1, 5, 0).getTime();
+    expect(beforeWakeTime(state, early)).toBe(true);
+  });
+
+  it('is over once the day has started', () => {
+    const state = createWorld(NOW);
+    expect(beforeWakeTime(state, NOW)).toBe(false);
   });
 });
 

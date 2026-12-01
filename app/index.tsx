@@ -16,9 +16,15 @@ import { Button } from '../src/components/Button';
 import { Core, useReduceMotion } from '../src/components/core/Core';
 import { Dock, Screen, routeFor } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
-import { currentPlan, isLivePlan, spaceView } from '../src/domain/selectors';
+import {
+  closeRevealPlan,
+  currentPlan,
+  lastOpenDate,
+  morningRevealPlan,
+  spaceView,
+} from '../src/domain/selectors';
 import { dateKey } from '../src/engine/timers';
-import { markRevealShown } from '../src/engine/world';
+import { markPlanRevealShown } from '../src/engine/world';
 import { useAppLifecycle } from '../src/hooks/useAppLifecycle';
 import { useStore } from '../src/state/store';
 import { colors, spacing } from '../src/theme/tokens';
@@ -67,20 +73,42 @@ export default function SpaceScreen(): React.ReactElement {
   // design.md 15.5: "The Core pulses while the plan is generated. When
   // ready, the Plan reveal plays or waits for morning according to the
   // setting."
+  //
+  // The reveal belongs to a plan, not to a day: the same plan is shown at
+  // the close of the night before and in the morning, and the mark has to
+  // survive the day being opened. The screen is told which plan it shows,
+  // so the mark and the picture can never disagree.
   useEffect(() => {
     if (!ready) return;
-    if (state.settings.revealPlanAt !== 'morning') return;
     const key = dateKey(new Date());
-    const day = state.days[key];
-    const plan = state.plans[key];
-    if (!day || !plan || !isLivePlan(plan)) return;
-    if (day.openedAt === undefined) return;
-    // The reveal plays once. The mark is on the day, so a tick, a return to
-    // the Space or a restart cannot put the user back in front of it.
-    if (day.revealShownAt !== undefined) return;
-    if (Date.now() - day.openedAt > REVEAL_WINDOW_MS) return;
-    update((previous) => markRevealShown(previous, key, Date.now()));
-    router.replace('/plan-reveal');
+    const now = Date.now();
+
+    if (state.settings.revealPlanAt === 'morning') {
+      // In the morning the reveal plays for the day that has just opened.
+      const live = morningRevealPlan(state, now);
+      if (!live) return;
+      const day = state.days[key];
+      if (!day || day.openedAt === undefined) return;
+      // The reveal plays once. The mark is on the plan, so a tick, a return
+      // to the Space or a restart cannot put the user back in front of it.
+      if (live.revealShownAt !== undefined) return;
+      if (now - day.openedAt > REVEAL_WINDOW_MS) return;
+      update((previous) => markPlanRevealShown(previous, live.date, now));
+      router.replace({ pathname: '/plan-reveal', params: { date: live.date } });
+      return;
+    }
+
+    // At the close the reveal plays for the plan that the close wrote. When
+    // the close happened in the background, the user sees it the next time
+    // the app is open.
+    //
+    // It waits for the close: while a day is still open, the reveal for the
+    // day after it would come before the day it belongs to.
+    if (lastOpenDate(state)) return;
+    const waiting = closeRevealPlan(state, now);
+    if (!waiting) return;
+    update((previous) => markPlanRevealShown(previous, waiting.date, now));
+    router.replace({ pathname: '/plan-reveal', params: { date: waiting.date } });
   }, [ready, state.days, state.plans, state.settings.revealPlanAt, update]);
 
   // A question card waits in the queue and is shown over Space. It never

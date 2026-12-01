@@ -27,7 +27,7 @@ import {
   createWorld,
   dayBudgetLeft,
   evaluateSealedEvents,
-  markRevealShown,
+  markPlanRevealShown,
   startQuest,
 } from '../src/engine/world';
 import type { Plan, Quest, QuestionCard } from '../src/engine/types';
@@ -359,13 +359,22 @@ describe('the gated tool tier', () => {
 });
 
 describe('the plan reveal', () => {
-  it('plays once for a day', () => {
+  it('plays once for a plan', () => {
     const state = activatePlan(createWorld(NOW), validPlan(), NOW);
-    const marked = markRevealShown(state, '2026-01-01', NOW);
-    expect(marked.days['2026-01-01']?.revealShownAt).toBe(NOW);
+    const marked = markPlanRevealShown(state, '2026-01-01', NOW);
+    expect(marked.plans['2026-01-01']?.revealShownAt).toBe(NOW);
     // A second call changes nothing.
-    const again = markRevealShown(marked, '2026-01-01', NOW + 1000);
+    const again = markPlanRevealShown(marked, '2026-01-01', NOW + 1000);
     expect(again).toBe(marked);
+  });
+
+  it('keeps the mark when the day is opened', () => {
+    const state = activatePlan(createWorld(NOW), validPlan(), NOW);
+    const marked = markPlanRevealShown(state, '2026-01-01', NOW);
+    // Opening the day replaces the day record. The mark is on the plan, so
+    // it survives and the reveal cannot play twice.
+    const reopened = activatePlan(marked, marked.plans['2026-01-01'] as Plan, NOW + 1000);
+    expect(reopened.plans['2026-01-01']?.revealShownAt).toBe(NOW);
   });
 });
 

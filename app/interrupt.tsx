@@ -8,7 +8,7 @@
  */
 
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
   Easing,
@@ -51,6 +51,16 @@ export default function InterruptScreen(): React.ReactElement {
 
   const ripple = useSharedValue(0);
 
+  // The interrupt can be opened from a notification when the app was dead,
+  // so there may be nothing to go back to. The Space is the way home.
+  const leave = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace('/');
+  }, []);
+
   useEffect(() => {
     haptics.notification('warning');
     ripple.value = withTiming(1, { duration: 900, easing: Easing.out(Easing.quad) });
@@ -74,7 +84,7 @@ export default function InterruptScreen(): React.ReactElement {
           <Text variant="display-l" align="center">
             Nothing to interrupt.
           </Text>
-          <Button label="Back" onPress={() => router.back()} variant="secondary" />
+          <Button label="Back" onPress={leave} variant="secondary" />
         </View>
       </View>
     );
@@ -111,7 +121,7 @@ export default function InterruptScreen(): React.ReactElement {
               label="Accept"
               onPress={() => {
                 actions.acceptInterrupt(interrupt.id);
-                router.back();
+                leave();
               }}
               variant="system"
             />
@@ -123,7 +133,7 @@ export default function InterruptScreen(): React.ReactElement {
               label="Decline"
               onPress={() => {
                 actions.declineInterrupt(interrupt.id);
-                router.back();
+                leave();
               }}
               variant="secondary"
             />

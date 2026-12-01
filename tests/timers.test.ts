@@ -14,6 +14,7 @@ import {
   formatTimeOfDay,
   isQuietTime,
   minutesToClock,
+  nextDayKey,
   questProgress,
   questTimerLabel,
   weekKey,
@@ -65,6 +66,15 @@ describe('clock helpers', () => {
 
   it('shifts across a leap day', () => {
     expect(addDaysKey('2028-02-28', 1)).toBe('2028-02-29');
+  });
+
+  it('names the next day the user can live', () => {
+    // A day closed today gives tomorrow.
+    expect(nextDayKey('2026-01-01', '2026-01-01')).toBe('2026-01-02');
+    // A day closed in the past — the user was away — gives today. The
+    // missed days do not come back.
+    expect(nextDayKey('2026-01-01', '2026-01-05')).toBe('2026-01-05');
+    expect(nextDayKey('2026-01-04', '2026-01-05')).toBe('2026-01-05');
   });
 
   it('says the wall clock of the day', () => {

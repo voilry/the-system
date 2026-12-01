@@ -67,7 +67,7 @@ import {
 import { buildStarterPlan } from '../engine/starterPlan';
 import { stagePlans } from '../engine/planBook';
 import { dateKey, dateWindow, daysBetween } from '../engine/timers';
-import { staleOpenDate, morningMinutes } from '../domain/selectors';
+import { staleOpenDate, beforeWakeTime } from '../domain/selectors';
 import { hasHealthPermissions, isUsageAccessGranted } from '../native';
 import { journalDay, journalReview, journalWorld } from '../memory/journal';
 import { setHapticsEnabled } from '../services/haptics';
@@ -81,6 +81,20 @@ import {
   saveProviderSettings,
   saveWorld,
 } from './persistence';
+
+/**
+ * Should the plan wait in the book instead of going on the stage?
+ *
+ * A plan for a later day always waits: the day opens when it arrives. A
+ * plan for today waits too when the reveal is held for the morning and the
+ * user has not woken up yet — the day opens when the user is there for it.
+ */
+function planWaits(state: WorldState, date: string, now: number): boolean {
+  const today = dateKey(new Date(now));
+  if (date > today) return true;
+  if (date < today) return false;
+  return state.settings.revealPlanAt === 'morning' && beforeWakeTime(state, now);
+}
 
 export interface StoreValue {
   state: WorldState;
@@ -447,6 +461,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       // A plan for that day already exists. One model call per window.
       if (stateRef.current.plans[date]) return;
       const today = dateKey(new Date(now()));
+      // A day that is already gone cannot be planned. The user was away:
+      // the days they missed are marked, and the next plan is for today.
+      if (date < today) return;
       // An earlier day that is still open comes first. The return flow
       // closes it. Two live days at once would share one quest-runtime
       // table, and the work of the first day would be lost. A plan for a
@@ -495,12 +512,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
             // A plan that already landed for the day is never overwritten.
             if (previous.plans[date]) return previous;
             const [first, ...rest] = plans;
-            const today = dateKey(new Date(now()));
-            if (date > today) {
-              // A plan for a later day waits for its date. The day opens
-              // when it arrives: opening it the night before would make the
-              // day look lived in before the user has touched it, and the
-              // missed-day count would be wrong.
+            // A plan for a later day waits for its date. The day opens when
+            // it arrives: opening it the night before would make the day
+            // look lived in before the user has touched it, and the
+            // missed-day count would be wrong.
+            //
+            // The plan for today waits too when the reveal is held for the
+            // morning: the day opens when the user is there for it.
+            if (planWaits(previous, date, now())) {
               return {
                 ...previous,
                 plans: stagePlans(previous.plans, [first as Plan, ...rest]),
@@ -538,6 +557,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           const [first, ...rest] = starters;
           update((previous) => {
             if (previous.plans[date]) return previous;
+            // The starter plan waits too: a day that is held for the
+            // morning is held for every plan, the model's or the starter's.
+            if (planWaits(previous, date, now())) {
+              return {
+                ...previous,
+                plans: stagePlans(previous.plans, [first as Plan, ...rest]),
+              };
+            }
             // The starter plan is activated first, and the days after it are
             // staged from the activated book — not from the old one. Staging
             // from the old book would drop the day that was just activated.
@@ -688,11 +715,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           if (staleOpenDate(current, now())) return;
           // The plan waits for the user's wake time when the reveal is
           // held for morning. The day opens when the user is there for it.
-          if (current.settings.revealPlanAt === 'morning') {
-            const local = new Date(now());
-            const minutesNow = local.getHours() * 60 + local.getMinutes();
-            if (minutesNow < morningMinutes(current)) return;
-          }
+          if (planWaits(current, today, now())) return;
           update((previous) => activatePlan(previous, existing, now()));
           return;
         }
@@ -707,6 +730,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           persona: current.profile.persona,
           mode: current.profile.mode,
         });
+        if (planWaits(current, today, now())) {
+          update((previous) => ({ ...previous, plans: stagePlans(previous.plans, [starter]) }));
+          return;
+        }
         update((previous) => activatePlan(previous, starter, now()));
       },
       expireOverdue: () => update((previous) => expireQuests(previous, now())),

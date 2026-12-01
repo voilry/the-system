@@ -164,6 +164,14 @@ the history survives context loss.*
 | B-148 | state/store | The permissions were read twice on every return to the app | Fixed |
 | B-149 | app/plan-reveal | The plan reveal repeated the focus line | Fixed |
 | B-150 | app/today | A locked floor hid its title | Fixed |
+| B-151 | app/index, app/plan-reveal | The Plan reveal marked one plan and showed another | Fixed |
+| B-152 | engine/world | The Plan reveal could play twice | Fixed |
+| B-153 | app/return | The Return flow showed the Plan reveal when the reveal waits for morning | Fixed |
+| B-154 | state/store | The day opened before the wake time | Fixed |
+| B-155 | services/scheduler | The auto-run closed today's day instead of the day the user left open | Fixed |
+| B-156 | engine/timers | A day closed in the past planned for a day in the past | Fixed |
+| B-157 | services/notifications | The interrupt id went into the query unescaped | Fixed |
+| B-158 | app/interrupt | The interrupt screen could not be left after a cold start | Fixed |
 
 ---
 
@@ -3397,6 +3405,174 @@ beside it.
 
 **Fix.** The title and the target stay visible on a locked floor, dimmed,
 and the lock glyph says the floor is closed.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-151 — The Plan reveal marked one plan and showed another
+
+**File:** `app/index.tsx`, `app/plan-reveal.tsx`, `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** With a two-day plan book, the Space marked tomorrow's plan as
+"revealed" and opened the reveal screen, but the screen showed today's plan
+and marked that one instead. The next morning the reveal for today's plan was
+gone: the user never saw the day they were about to live.
+
+**Root cause.** Two places chose the plan. The Space used `nextPlan` (the
+newest in the book); the screen used `revealPlan` (today's plan when it is
+validated or live). They agree only when the book holds one day.
+
+**Fix.** The screen is told which plan it shows: the navigation carries the
+date (`/plan-reveal?date=…`) and the screen reads that plan. The Space and
+the screen also share two selectors — `morningRevealPlan` (the day that has
+just gone live) and `closeRevealPlan` (the plan for the day after the day
+that was closed) — so the mark and the picture can never disagree.
+
+**Verification.** `npx tsc --noEmit`; new tests for `morningRevealPlan`,
+`closeRevealPlan` and the last closed day.
+
+---
+
+## B-152 — The Plan reveal could play twice
+
+**File:** `src/engine/world.ts`, `src/engine/types.ts`, `app/index.tsx`
+**Status:** Fixed
+
+**Symptom.** The "the reveal has played" mark lived on the day record.
+Opening the day replaces that record, so the mark was lost and the reveal
+played again — a second Plan reveal in the middle of the day.
+
+**Root cause.** The mark was attached to the day, but the reveal belongs to
+the plan: the same plan is shown at the close of the night before and in the
+morning, and the day record is rewritten when the day opens.
+
+**Fix.** The mark moved to the plan (`Plan.revealShownAt`), and
+`activatePlan` merges the stored plan under the new one so the mark survives
+the day going live.
+
+**Verification.** `npx tsc --noEmit`; a test opens the day again and checks
+that the mark is still there.
+
+---
+
+## B-153 — The Return flow showed the Plan reveal when the reveal waits for morning
+
+**File:** `app/return.tsx`
+**Status:** Fixed
+
+**Symptom.** With the "in the morning" setting, returning to the app after a
+day away showed the Plan reveal straight away, at night. The plan was also
+marked as shown, so the morning reveal never came.
+
+**Root cause.** The Return screen always routed to the reveal, whatever the
+setting said.
+
+**Fix.** The Return screen reads the setting. At the close it shows the
+reveal; in the morning it goes back to the Space, where the plan waits and
+the reveal plays when the day opens.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-154 — The day opened before the wake time
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** A plan written the night before was activated the moment the
+phone woke the app, even when the user had asked for the morning reveal and
+the wake time had not come yet. The day ran in the dark.
+
+**Root cause.** `ensureTodayPlan` held the plan for the wake time, but
+`requestPlan` — which is the path the Return flow and the starter plan take
+— activated it straight away.
+
+**Fix.** One helper decides whether a plan waits: a plan for a later day
+always waits, and a plan for today waits while the morning reveal is set and
+the wake time has not come. Both paths use it.
+
+**Verification.** `npx tsc --noEmit`; the helper is covered by the selector
+tests for the wake time.
+
+---
+
+## B-155 — The auto-run closed today's day instead of the day the user left open
+
+**File:** `src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** The background worker looked for a day that was open *today*. If
+the user had opened yesterday's day and left it open, the worker found
+nothing, closed nothing and wrote no plan. The open day stayed open and the
+next day was never planned.
+
+**Root cause.** The worker searched by the calendar day rather than by the
+last day the user actually opened.
+
+**Fix.** The worker closes `lastOpenDate(world)` — the day the user opened
+and has not closed — exactly as Complete Day would.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-156 — A day closed in the past planned for a day in the past
+
+**File:** `src/engine/timers.ts`, `app/complete-day.tsx`, `app/return.tsx`,
+`src/services/scheduler.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** After a few days away, the close wrote a plan for the day after
+the day that was closed — a day that had already been missed. The plan sat
+in the book forever, and the day the user actually came back for was never
+planned by the close.
+
+**Root cause.** The next date was always "the closed day plus one". The
+missed days were marked, but the arithmetic ignored them.
+
+**Fix.** `nextDayKey(closed, today)` names the next day the user can live: a
+day closed today gives tomorrow, a day closed in the past gives today. Every
+path that writes the next plan uses it, and `requestPlan` refuses a date
+that is already gone.
+
+**Verification.** `npx tsc --noEmit`; a test for `nextDayKey`.
+
+---
+
+## B-157 — The interrupt id went into the query unescaped
+
+**File:** `src/services/notifications.ts`, `src/services/interrupts.ts`
+**Status:** Fixed
+
+**Symptom.** The interrupt id is written by the model. An id containing `&`
+or `#` broke the query, so the notification opened the interrupt screen
+without its id: "Nothing to interrupt."
+
+**Root cause.** The id was pasted into a query string by hand.
+
+**Fix.** The id is escaped before it goes into the query, and the route is
+built with the parameter object instead of a string.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-158 — The interrupt screen could not be left after a cold start
+
+**File:** `app/interrupt.tsx`
+**Status:** Fixed
+
+**Symptom.** An interrupt opened from a notification when the app was dead
+had no history to go back to. Accepting or declining called `router.back()`,
+which did nothing, and the user was stuck on the interrupt screen.
+
+**Root cause.** The screen assumed it had been pushed onto a stack.
+
+**Fix.** The screen goes back when it can and returns to the Space when it
+cannot.
 
 **Verification.** `npx tsc --noEmit`.
 

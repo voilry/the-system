@@ -189,8 +189,11 @@ function targetOf(data: unknown): NotificationTarget | undefined {
   if (!base) return undefined;
   const interruptId = typeof record.interruptId === 'string' ? record.interruptId : undefined;
   // An interrupt without its id opens a dead screen: there is nothing to
-  // accept or decline.
-  const destination = interruptId ? `${base}?interruptId=${interruptId}` : base;
+  // accept or decline. The id is model-written, so it is escaped before it
+  // goes into the query.
+  const destination = interruptId
+    ? `${base}?interruptId=${encodeURIComponent(interruptId)}`
+    : base;
   return {
     destination,
     ...(typeof record.at === 'number' ? { at: record.at } : {}),

@@ -75,7 +75,7 @@ export async function deliverInterrupt(delivery: InterruptDelivery): Promise<'ov
     interruptId: delivery.id,
   });
 
-  router.push(`/interrupt?interruptId=${delivery.id}`);
+  router.push({ pathname: '/interrupt', params: { interruptId: delivery.id } });
   return 'route';
 }
 

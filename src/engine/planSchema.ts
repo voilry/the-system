@@ -213,6 +213,11 @@ export const PlanSchema = z.object({
    * be the AI's own words.
    */
   decision: z.string().min(1).max(400).optional(),
+  /**
+   * Set by code when the Plan reveal has played for this plan. The model
+   * never writes it.
+   */
+  revealShownAt: z.number().optional(),
 });
 
 export type PlanInput = z.input<typeof PlanSchema>;
