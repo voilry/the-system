@@ -22,31 +22,34 @@ import { colors, spacing } from '../src/theme/tokens';
 
 export default function ReturnScreen(): React.ReactElement {
   const { state, update, actions } = useStore();
-  const [cost, setCost] = useState({ xp: 0, gold: 0, rankDrop: false });
-  const [missedCount, setMissedCount] = useState(0);
   const [ready, setReady] = useState(false);
+  const [planning, setPlanning] = useState(false);
 
   const today = useMemo(() => dateKey(new Date()), []);
 
+  // Marking is idempotent: the lifecycle may have done it already. The
+  // tally is kept in the world so the facts survive the navigation.
   useEffect(() => {
     const result = markMissedDays(state, today, Date.now());
-    if (result.missed.length > 0) {
-      update(() => result.state);
-      setCost({ xp: result.xpLost, gold: result.goldLost, rankDrop: result.rankDrop });
-      setMissedCount(result.missed.length);
-    }
+    if (result.missed.length > 0) update(() => result.state);
     setReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [today]);
 
+  const tally = state.missedTally;
+  const missedCount = tally?.dates.length ?? 0;
   const hasMissed = missedCount > 0;
 
-  const handlePrimary = () => {
+  const handlePrimary = async () => {
     if (hasMissed) {
       router.replace('/complete-day');
       return;
     }
-    void actions.requestPlan(addDaysKey(today, 1));
+    // The plan is written for the day after the day that was closed.
+    const closedDate = state.lastPlan?.date ?? today;
+    setPlanning(true);
+    await actions.requestPlan(addDaysKey(closedDate, 1));
+    setPlanning(false);
     router.replace('/plan-reveal');
   };
 
@@ -55,14 +58,14 @@ export default function ReturnScreen(): React.ReactElement {
       <View style={styles.body}>
         <Animated.View entering={FadeIn.duration(260)} style={styles.headline}>
           <Text variant="display-l" align="center">
-            {hasMissed ? `${missedCount} days missed.` : 'Day closed.'}
+            {planning ? 'Planning.' : hasMissed ? `${missedCount} days missed.` : 'Day closed.'}
           </Text>
         </Animated.View>
 
         {hasMissed ? (
           <Animated.View entering={FadeIn.delay(120).duration(260)} style={styles.cost}>
-            <Numeral value={cost.xp} unit="xp lost" tone="stakes" size="display-l" glyph="xp" />
-            <Numeral value={cost.gold} unit="gold lost" tone="stakes" size="display-l" glyph="gold" />
+            <Numeral value={tally?.xpLost ?? 0} unit="xp lost" tone="stakes" size="display-l" glyph="xp" />
+            <Numeral value={tally?.goldLost ?? 0} unit="gold lost" tone="stakes" size="display-l" glyph="gold" />
           </Animated.View>
         ) : null}
 
@@ -77,7 +80,8 @@ export default function ReturnScreen(): React.ReactElement {
         {ready ? (
           <Button
             label={hasMissed ? 'Close the day' : 'See the plan'}
-            onPress={handlePrimary}
+            onPress={() => void handlePrimary()}
+            disabled={planning}
             variant="primary"
           />
         ) : null}

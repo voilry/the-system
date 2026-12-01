@@ -14,15 +14,9 @@ import {
   SHARDS_PER_DUPLICATE,
 } from './budgets';
 import type { Rng } from './economy';
-import type { CodexEntry, Rarity } from './types';
+import type { CodexEntry, GatePoolItem, Rarity } from './types';
 
-export interface GatePoolItem {
-  id: string;
-  name: string;
-  description: string;
-  rarity: Rarity;
-  glyph: string;
-}
+export type { GatePoolItem };
 
 export interface GatePullResult {
   rarity: Rarity;
@@ -58,6 +52,11 @@ export function drawRarity(rng: Rng = Math.random, pityCount = 0): { rarity: Rar
 /**
  * Perform a pull. The pool is filled by the AI but the odds and the pity
  * counter belong to code.
+ *
+ * The drawn rarity is the ceiling, never the floor. If the pool does not hold
+ * an item of the drawn rarity, the pull falls back to the richest rarity
+ * that is at or below it, and the reveal reports the rarity that was
+ * actually won.
  */
 export function performPull(
   pool: GatePoolItem[],
@@ -66,13 +65,14 @@ export function performPull(
 ): GatePullResult | null {
   if (pool.length === 0) return null;
 
-  const { rarity, pityTriggered } = drawRarity(rng, pityCount);
-  const candidates = pool.filter((item) => item.rarity === rarity);
-  const fallback = pool.filter((item) => RARITY_ORDER.indexOf(item.rarity) >= RARITY_ORDER.indexOf(rarity));
-  const usable = candidates.length > 0 ? candidates : fallback;
+  const { rarity: drawn, pityTriggered } = drawRarity(rng, pityCount);
+  const drawnIndex = RARITY_ORDER.indexOf(drawn);
+  const candidates = pool.filter((item) => item.rarity === drawn);
+  const usable = candidates.length > 0 ? candidates : pool.filter((item) => RARITY_ORDER.indexOf(item.rarity) <= drawnIndex);
   const item = usable[Math.floor(rng() * usable.length) % usable.length];
   if (!item) return null;
 
+  const rarity = item.rarity;
   const isRareOrBetter = RARITY_ORDER.indexOf(rarity) >= RARITY_ORDER.indexOf('rare');
   const nextPity = isRareOrBetter ? 0 : pityCount + 1;
 
@@ -83,6 +83,26 @@ export function performPull(
     shardsGained: 0,
     pityCount: nextPity,
     pityTriggered,
+  };
+}
+
+/**
+ * The shard exchange: a guaranteed pick of rare or better. Shards are the
+ * sink for duplicates (plan.md 9.3).
+ */
+export function guaranteedPull(pool: GatePoolItem[], rng: Rng = Math.random): GatePullResult | null {
+  if (pool.length === 0) return null;
+  const rich = pool.filter((item) => RARITY_ORDER.indexOf(item.rarity) >= RARITY_ORDER.indexOf('rare'));
+  const usable = rich.length > 0 ? rich : pool;
+  const item = usable[Math.floor(rng() * usable.length) % usable.length];
+  if (!item) return null;
+  return {
+    rarity: item.rarity,
+    item,
+    duplicate: false,
+    shardsGained: 0,
+    pityCount: 0,
+    pityTriggered: false,
   };
 }
 

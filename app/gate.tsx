@@ -5,11 +5,14 @@
  * Anticipation is the product: press and hold to open for about 0.8
  * seconds. The odds and the pity counter are always visible because they are
  * the honest part of the design.
+ *
+ * The hold is the gate. A tap never opens the Gate: the pull only fires
+ * when the hold has run its full length, and releasing early cancels it.
  */
 
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
   interpolate,
@@ -21,12 +24,14 @@ import Animated, {
 import { Core, useReduceMotion } from '../src/components/core/Core';
 import { Glyph } from '../src/components/Glyph';
 import { Moment } from '../src/components/Moment';
-import { Button } from '../src/components/Button';
 import { Text } from '../src/components/Text';
 import { GATE_ODDS, PITY_THRESHOLD } from '../src/engine/budgets';
 import { pityProgress } from '../src/engine/gates';
 import { useStore } from '../src/state/store';
 import { colors, radii, rarityColors, spacing } from '../src/theme/tokens';
+
+/** How long the Gate has to be held. */
+const HOLD_MS = 800;
 
 export default function GateScreen(): React.ReactElement {
   const { state, actions } = useStore();
@@ -34,26 +39,51 @@ export default function GateScreen(): React.ReactElement {
   const reducedMotion = useReduceMotion();
   const [revealed, setRevealed] = useState(false);
   const [showOdds, setShowOdds] = useState(false);
+  const [holding, setHolding] = useState(false);
   const hold = useSharedValue(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const completed = useRef(false);
 
   const pull = state.lastPull;
   const rarityColor = pull ? rarityColors[pull.rarity] : colors.bone;
+  const canPull = state.economy.keys >= 1;
 
   const holdStyle = useAnimatedStyle(() => ({
     transform: [{ scale: 1 - hold.value * 0.08 }],
   }));
 
-  const startHold = useCallback(() => {
-    hold.value = 0;
-    hold.value = withTiming(1, { duration: 800 });
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [hold]);
+  const clearTimer = useCallback(() => {
+    if (timer.current) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+  }, []);
 
-  const completeHold = useCallback(() => {
-    if (state.economy.keys < 1) return;
-    actions.pullGate();
-    setRevealed(true);
-  }, [actions, state.economy.keys]);
+  const startHold = useCallback(() => {
+    if (!canPull || revealed) return;
+    completed.current = false;
+    setHolding(true);
+    hold.value = 0;
+    hold.value = withTiming(1, { duration: HOLD_MS });
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    clearTimer();
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      completed.current = true;
+      setHolding(false);
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      const pulled = actions.pullGate();
+      if (pulled) setRevealed(true);
+    }, HOLD_MS);
+  }, [actions, canPull, clearTimer, hold, revealed]);
+
+  const cancelHold = useCallback(() => {
+    clearTimer();
+    setHolding(false);
+    hold.value = withTiming(0, { duration: 160 });
+  }, [clearTimer, hold]);
+
+  useEffect(() => clearTimer, [clearTimer]);
 
   const oddsRows = useMemo(
     () =>
@@ -63,6 +93,8 @@ export default function GateScreen(): React.ReactElement {
       })),
     [],
   );
+
+  const progress = pityProgress(state.economy.pityCount);
 
   return (
     <View style={styles.screen}>
@@ -103,15 +135,18 @@ export default function GateScreen(): React.ReactElement {
       <View style={styles.footer}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Hold to open the Gate"
+          accessibilityLabel={canPull ? 'Hold to open the Gate' : 'No keys left'}
+          accessibilityState={{ disabled: !canPull }}
+          disabled={!canPull}
           onPressIn={startHold}
-          onPressOut={() => {
-            hold.value = withTiming(0, { duration: 160 });
-          }}
-          onLongPress={completeHold}
-          delayLongPress={800}
+          onPressOut={cancelHold}
+          style={styles.holdTarget}
         >
-          <Button label="Open" onPress={() => undefined} variant="system" />
+          <View style={[styles.holdPill, !canPull && styles.holdPillDisabled]}>
+            <Text variant="label" color={colors.ink}>
+              {canPull ? (holding ? 'Keep holding' : 'Hold to open') : 'No keys'}
+            </Text>
+          </View>
         </Pressable>
 
         <View style={styles.pityRow}>
@@ -123,6 +158,10 @@ export default function GateScreen(): React.ReactElement {
               Odds
             </Text>
           </Pressable>
+        </View>
+
+        <View style={styles.pityTrack}>
+          <View style={[styles.pityFill, { width: `${Math.round(progress * 100)}%` }]} />
         </View>
 
         {showOdds ? (
@@ -209,10 +248,34 @@ const styles = StyleSheet.create({
   footer: {
     gap: spacing.x4,
   },
+  holdTarget: {
+    minHeight: 64,
+    justifyContent: 'center',
+  },
+  holdPill: {
+    height: 64,
+    borderRadius: radii['r-full'],
+    backgroundColor: colors.ember,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  holdPillDisabled: {
+    opacity: 0.4,
+  },
   pityRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  pityTrack: {
+    height: 6,
+    borderRadius: radii['r-full'],
+    backgroundColor: colors['surface-2'],
+    overflow: 'hidden',
+  },
+  pityFill: {
+    height: '100%',
+    backgroundColor: colors['surface-3'],
   },
   odds: {
     gap: spacing.x2,

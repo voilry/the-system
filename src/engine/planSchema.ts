@@ -172,6 +172,15 @@ export const WakeTriggerSchema = z.object({
   condition: ContingencyConditionSchema.optional(),
 });
 
+export const GatePoolItemSchema = z.object({
+  id: z.string().min(1).max(80),
+  name: z.string().min(1).max(80),
+  description: z.string().min(1).max(240),
+  rarity: z.enum(['common', 'rare', 'epic', 'legendary']),
+  glyph: z.string().min(1).max(40),
+  hint: z.string().max(200).optional(),
+});
+
 export const PlanSchema = z.object({
   id: z.string().min(1),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -185,6 +194,7 @@ export const PlanSchema = z.object({
   questionCards: z.array(QuestionCardSchema).max(6),
   replyLines: ReplyLinesSchema,
   gateTheme: z.string().min(1).max(160),
+  gatePool: z.array(GatePoolItemSchema).max(24).optional().default([]),
   marketStock: z.array(MarketStockItemSchema).max(24),
   wakeTriggers: z.array(WakeTriggerSchema).max(8),
   predictions: z.object({ dayCompletion: z.number().min(0).max(1) }),

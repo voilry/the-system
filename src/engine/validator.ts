@@ -24,6 +24,7 @@ import {
 import { PlanSchema } from './planSchema';
 import type {
   IntensityMode,
+  MarketStockItem,
   Plan,
   Quest,
   QuestReward,
@@ -99,6 +100,28 @@ function allQuests(plan: Plan): Quest[] {
 function containsAny(text: string, phrases: readonly string[]): string | undefined {
   const lower = text.toLowerCase();
   return phrases.find((phrase) => lower.includes(phrase));
+}
+
+/** The effect the code can deliver has to match the item the AI wrote. */
+function marketEffectMatchesType(item: MarketStockItem): boolean {
+  switch (item.type) {
+    case 'streak-shield':
+      return item.effect === undefined || item.effect.type === 'shield-missed-day';
+    case 'quest-reroll':
+      return item.effect?.type === 'reroll-quest';
+    case 'rest-day-pass':
+      return item.effect?.type === 'rest-day';
+    case 'xp-boost':
+      return item.effect?.type === 'xp-boost';
+    case 'cooldown-lift':
+      return item.effect?.type === 'lift-cooldown';
+    case 'shard-exchange':
+      return item.effect === undefined;
+    case 'access-unlock':
+      return item.effect?.type === 'unlock-chain';
+    default:
+      return false;
+  }
 }
 
 /**
@@ -450,6 +473,57 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
         severity: 'error',
       });
     }
+    // The code has to be able to deliver what is sold.
+    if (item.type === 'access-unlock') {
+      issues.push({
+        path: `marketStock.${item.id}.type`,
+        message: 'Access unlocks are not available yet. Sell another item type.',
+        severity: 'error',
+      });
+    }
+    if (!marketEffectMatchesType(item)) {
+      issues.push({
+        path: `marketStock.${item.id}.effect`,
+        message: 'The effect does not match the item type',
+        severity: 'error',
+      });
+    }
+  }
+
+  /* ---------------- gate pool ---------------- */
+
+  const poolIds = new Set<string>();
+  for (const item of plan.gatePool) {
+    if (poolIds.has(item.id)) {
+      issues.push({
+        path: `gatePool.${item.id}.id`,
+        message: 'Duplicate gate pool id',
+        severity: 'error',
+      });
+    }
+    poolIds.add(item.id);
+  }
+
+  const setCounts = new Map<string, number>();
+  for (const item of plan.gatePool) {
+    const setId = item.id.split(':')[0] ?? item.id;
+    setCounts.set(setId, (setCounts.get(setId) ?? 0) + 1);
+  }
+  for (const [setId, count] of setCounts) {
+    if (count < PLAN_LIMITS.minSetSize || count > PLAN_LIMITS.maxSetSize) {
+      issues.push({
+        path: `gatePool.${setId}`,
+        message: `A gate set holds ${PLAN_LIMITS.minSetSize} to ${PLAN_LIMITS.maxSetSize} entries`,
+        severity: 'warning',
+      });
+    }
+  }
+  if (plan.gatePool.length > 0 && !plan.gatePool.some((item) => item.rarity !== 'common')) {
+    issues.push({
+      path: 'gatePool',
+      message: 'The pool holds nothing above common, so the pity counter can never pay out',
+      severity: 'warning',
+    });
   }
 
   /* ---------------- safety floor ---------------- */

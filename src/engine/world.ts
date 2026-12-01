@@ -14,6 +14,7 @@ import {
   PLAN_LIMITS,
   SAFETY_FLOOR,
   TAPER,
+  TWO_MINUTE_TARGET_MINUTES,
 } from './budgets';
 import { buildDayDigest, dayLabel } from './digest';
 import {
@@ -23,11 +24,13 @@ import {
   missDayStreak,
   missedDayPenalty,
   questStakesPenalty,
+  rollMultiplier,
   rollTier,
   type Rng,
 } from './economy';
-import { performPull, toCodexEntry, duplicateToShards, type GatePoolItem, type GatePullResult } from './gates';
-import { purchase, applyMarketEffect } from './market';
+import { performPull, toCodexEntry, duplicateToShards, guaranteedPull, type GatePoolItem, type GatePullResult } from './gates';
+import { mergeGatePool, setsFromPool, STARTER_GATE_POOL } from './gatePool';
+import { purchase } from './market';
 import { canTransitionDay, canTransitionDungeon, canTransitionQuest, transitionDay, transitionDungeon, transitionQuest } from './stateMachines';
 import {
   addDays,
@@ -50,9 +53,11 @@ import type {
   EconomyState,
   IntensityMode,
   InterruptRuntime,
+  MarketStockItem,
   PersonaId,
   Plan,
   Quest,
+  QuestReward,
   QuestRuntime,
   QuestState,
   Rank,
@@ -61,6 +66,7 @@ import type {
   StatEntry,
   TitleEntry,
   UserOverride,
+  WeeklyReviewOutput,
   WorldPhase,
   DayType,
 } from './types';
@@ -137,6 +143,12 @@ export interface WorldState {
   dungeonRuntimes: Record<string, DungeonRuntime>;
   interrupts: InterruptRuntime[];
   questionAnswers: QuestionAnswer[];
+  /** Question cards the user skipped. A skipped card never comes back. */
+  questionSkips: string[];
+  /** Question cards waiting to be shown, by card id. */
+  questionQueue: string[];
+  /** A short xp boost bought in the market. */
+  boost?: { multiplier: number; until: number };
   signals: Signal[];
   history: DayDigest[];
   /** The last plan that was closed, used for the scaled-down fallback. */
@@ -147,6 +159,18 @@ export interface WorldState {
   usingFallback: boolean;
   /** The most recent Gate pull, used by the reveal moment. */
   lastPull?: GatePullResult;
+  /** The missed days and what they cost, shown on the Return screen. */
+  missedTally?: MissedTally;
+  /** Date key of the last weekly review. */
+  lastReviewAt?: string;
+}
+
+/** plan.md 5.5 — the facts of the gap, so the Return screen can state them. */
+export interface MissedTally {
+  dates: string[];
+  xpLost: number;
+  goldLost: number;
+  rankDrop: boolean;
 }
 
 /* ------------------------------------------------------------------ *
@@ -195,8 +219,8 @@ export function createWorld(now: number = Date.now()): WorldState {
     stats: [],
     titles: [],
     codex: [],
-    codexSets: [],
-    gatePool: [],
+    codexSets: setsFromPool(STARTER_GATE_POOL),
+    gatePool: STARTER_GATE_POOL,
     marketStock: [],
     plans: {},
     days: {},
@@ -204,6 +228,8 @@ export function createWorld(now: number = Date.now()): WorldState {
     dungeonRuntimes: {},
     interrupts: [],
     questionAnswers: [],
+    questionSkips: [],
+    questionQueue: [],
     signals: [],
     history: [],
     planning: false,
@@ -270,6 +296,11 @@ export function activatePlan(state: WorldState, plan: Plan, now: number): WorldS
     .filter((event) => event.kind === 'interrupt')
     .map((event) => ({ id: event.id, questId: event.quest?.id ?? event.id, state: 'armed' }));
 
+  const gatePool = mergeGatePool(
+    state.gatePool.length > 0 ? state.gatePool : STARTER_GATE_POOL,
+    plan.gatePool,
+  );
+
   let next: WorldState = {
     ...state,
     plans: { ...state.plans, [plan.date]: { ...plan, state: 'active' } },
@@ -278,7 +309,11 @@ export function activatePlan(state: WorldState, plan: Plan, now: number): WorldS
     questRuntimes,
     dungeonRuntimes,
     interrupts,
+    gatePool,
+    codexSets: setsFromPool(gatePool),
     marketStock: plan.marketStock.length > 0 ? plan.marketStock : state.marketStock,
+    questionQueue: plan.questionCards.map((card) => card.id),
+    questionSkips: [],
     usingFallback: false,
   };
 
@@ -290,9 +325,27 @@ export function activatePlan(state: WorldState, plan: Plan, now: number): WorldS
  * Quest lifecycle
  * ------------------------------------------------------------------ */
 
+/**
+ * A floor beyond the current one is locked. The rule lives in the engine, so
+ * the UI cannot offer a floor the dungeon has not opened yet.
+ */
+export function isFloorLocked(state: WorldState, quest: Quest | undefined): boolean {
+  if (!quest || !quest.floorId) return false;
+  const runtime = state.dungeonRuntimes[quest.floorId];
+  if (!runtime) return true;
+  if (runtime.state === 'cleared' || runtime.state === 'collapsed') return false;
+  const dungeon = findDungeon(activePlan(state), quest.floorId);
+  if (!dungeon) return false;
+  const index = dungeon.floors.findIndex((floor) => floor.id === quest.id);
+  if (index < 0) return false;
+  return index > runtime.currentFloorIndex;
+}
+
 export function acceptQuest(state: WorldState, questId: string, now: number): WorldState {
   const runtime = state.questRuntimes[questId];
   if (!runtime) return state;
+  // A locked floor cannot be accepted, whatever the screen offers.
+  if (isFloorLocked(state, findQuest(activePlan(state), questId))) return state;
   const next = transitionQuest(runtime.state, 'accepted');
   if (!next.ok) return state;
 
@@ -314,6 +367,7 @@ export function startQuest(state: WorldState, questId: string, now: number): Wor
   const runtime = state.questRuntimes[questId];
   if (!runtime) return state;
   if (runtime.state === 'accepted') {
+    if (isFloorLocked(state, findQuest(activePlan(state), questId))) return state;
     const next = transitionQuest(runtime.state, 'in-progress');
     if (!next.ok) return state;
     const quest = findQuest(activePlan(state), questId);
@@ -345,7 +399,7 @@ export function completeQuest(
   if (!quest) return state;
 
   const tier = rollTier(rng);
-  const reward = applyQuestReward(state.economy, quest.reward, tier);
+  const reward = applyQuestReward(state.economy, boostedReward(state, quest.reward, now), tier);
 
   let updated: WorldState = {
     ...state,
@@ -362,6 +416,19 @@ export function completeQuest(
 
   // A hidden quest or interrupt that was revealed now becomes part of the day.
   return updated;
+}
+
+/**
+ * A bought xp boost applies to the xp of a quest completed while it runs.
+ * The boost never touches gold or keys and never stacks.
+ */
+export function boostedReward(state: WorldState, reward: QuestReward, now: number): QuestReward {
+  const boost = state.boost;
+  if (!boost || now >= boost.until || boost.multiplier <= 1) return reward;
+  return {
+    ...reward,
+    xp: Math.round(reward.xp * Math.min(1.5, boost.multiplier)),
+  };
 }
 
 /** Mark a quest partially done. A partial pays half the base reward. */
@@ -607,6 +674,7 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
   const questRuntimes = { ...state.questRuntimes };
   const interrupts = state.interrupts.map((interrupt) => ({ ...interrupt }));
   const questionAnswers = [...state.questionAnswers];
+  const questionQueue = [...state.questionQueue];
   const revealed = new Set<string>();
 
   const conditionHolds = (condition: Plan['contingencies'][number]['condition']): boolean => {
@@ -652,29 +720,45 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
   for (const rule of plan.contingencies) {
     if (rule.fired) continue;
     if (!conditionHolds(rule.condition)) continue;
-    firedRules.add(rule.id);
 
     const event = plan.sealed.find((entry) => entry.id === rule.effect.refId);
+    // A rule that points at nothing never fires. It stays armed so a later
+    // pass can still pick it up if the plan is amended.
     if (!event) continue;
     if (revealed.has(event.id)) continue;
 
+    // The quest and the question are two independent payloads. A reveal rule
+    // that points at an event carrying both must deliver both.
+    let fired = false;
+
     if (rule.effect.type === 'fire-interrupt' || rule.effect.type === 'reveal') {
-      if (!event.quest) continue;
-      questRuntimes[event.quest.id] = {
-        questId: event.quest.id,
-        state: 'offered',
-        pausedMinutes: 0,
-        sealed: true,
-      };
-      revealed.add(event.id);
-      const index = interrupts.findIndex((interrupt) => interrupt.id === event.id);
-      const current = index >= 0 ? interrupts[index] : undefined;
-      if (index >= 0 && current) interrupts[index] = { ...current, state: 'armed' };
+      if (event.quest) {
+        questRuntimes[event.quest.id] = {
+          questId: event.quest.id,
+          state: 'offered',
+          pausedMinutes: 0,
+          sealed: true,
+        };
+        fired = true;
+        const index = interrupts.findIndex((interrupt) => interrupt.id === event.id);
+        const current = index >= 0 ? interrupts[index] : undefined;
+        if (index >= 0 && current) interrupts[index] = { ...current, state: 'armed' };
+      }
     }
 
     if (rule.effect.type === 'fire-question' || rule.effect.type === 'reveal') {
-      if (!event.question) continue;
-      if (questionAnswers.some((answer) => answer.cardId === event.question?.id)) continue;
+      if (event.question && !questionAnswers.some((answer) => answer.cardId === event.question?.id)) {
+        // A card the user skipped is not asked again.
+        if (!state.questionSkips.includes(event.question.id) && !questionQueue.includes(event.question.id)) {
+          questionQueue.push(event.question.id);
+        }
+        fired = true;
+      }
+    }
+
+    // The rule is only spent when it actually did something.
+    if (fired) {
+      firedRules.add(rule.id);
       revealed.add(event.id);
     }
   }
@@ -698,6 +782,16 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
         revealed.add(event.id);
       }
     }
+
+    // A sealed question waits in the queue and is shown over Space.
+    if (event.kind === 'question' && event.question) {
+      const answered = questionAnswers.some((answer) => answer.cardId === event.question?.id);
+      const skipped = state.questionSkips.includes(event.question.id);
+      if (!answered && !skipped && !questionQueue.includes(event.question.id)) {
+        questionQueue.push(event.question.id);
+        revealed.add(event.id);
+      }
+    }
   }
 
   const updated: WorldState = {
@@ -705,6 +799,7 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
     questRuntimes,
     interrupts,
     questionAnswers,
+    questionQueue,
     plans: {
       ...next.plans,
       [plan.date]: {
@@ -787,8 +882,24 @@ export function answerQuestion(
   const updated: WorldState = {
     ...state,
     questionAnswers: [...state.questionAnswers, { cardId, answer, at: now }],
+    questionQueue: state.questionQueue.filter((id) => id !== cardId),
   };
   return emit(updated, 'question_answered', 'question answered', { cardId });
+}
+
+/**
+ * Dismiss a question card without answering it. The card leaves the queue
+ * and nothing is filed: a skipped question is not an answer. The skip is
+ * remembered so the card is not queued again later in the same day.
+ */
+export function skipQuestion(state: WorldState, cardId: string): WorldState {
+  return {
+    ...state,
+    questionQueue: state.questionQueue.filter((id) => id !== cardId),
+    questionSkips: state.questionSkips.includes(cardId)
+      ? state.questionSkips
+      : [...state.questionSkips, cardId],
+  };
 }
 
 /* ------------------------------------------------------------------ *
@@ -830,6 +941,9 @@ export function closeDay(
 
   // Unfinished quests expire at close. Base reward is not paid. Stakes apply.
   const questRuntimes = { ...runtimes };
+  const xpBeforeClose = economy.xp;
+  const goldBeforeClose = economy.gold;
+  let rankDrop = false;
   for (const quest of quests) {
     const runtime = questRuntimes[quest.id];
     if (!runtime) continue;
@@ -848,6 +962,7 @@ export function closeDay(
         weekKey(new Date(now)),
       );
       economy = penalty.economy;
+      rankDrop = rankDrop || penalty.rankDrop;
     }
   }
 
@@ -864,6 +979,16 @@ export function closeDay(
     [date]: { ...day, state: transition.state, closedAt: now },
   };
 
+  // The digest is what the planner reads, so it has to carry the real numbers.
+  // Rewards are what the completed quests actually paid, penalties are what
+  // the close actually took.
+  const rewards = dayRewards(quests, questRuntimes);
+  const penalties = {
+    xp: Math.max(0, xpBeforeClose - economy.xp),
+    gold: Math.max(0, goldBeforeClose - economy.gold),
+    rankDrop,
+  };
+
   const digest = buildDayDigest({
     plan,
     day,
@@ -873,8 +998,8 @@ export function closeDay(
     ...(options.usage ? { usage: options.usage } : {}),
     ...(options.health ? { health: options.health } : {}),
     daysMissed: options.daysMissed ?? 0,
-    rewards: { xp: 0, gold: 0, keys: 0 },
-    penalties: { xp: 0, gold: 0, rankDrop: false },
+    rewards,
+    penalties,
     ...(label ? { label } : {}),
   });
 
@@ -887,10 +1012,39 @@ export function closeDay(
     history: [...state.history, digest],
     lastPlan: plan,
     activePlanDate: undefined,
+    // The gap has been reconciled by closing this day. The Return screen
+    // must not keep asking for the same cost.
+    missedTally: undefined,
   };
 
   const withSignal = emit(updated, 'day_closed', 'day closed', { date, done, total: quests.length });
   return { state: withSignal, digest, tally: { done, total: quests.length } };
+}
+
+/**
+ * What the day's quests actually paid. The roll multiplier and the half
+ * payment for a partial quest are the same numbers the engine paid, so the
+ * digest and the ceremony always agree.
+ */
+export function dayRewards(
+  quests: Quest[],
+  runtimes: Record<string, QuestRuntime>,
+): { xp: number; gold: number; keys: number } {
+  let xp = 0;
+  let gold = 0;
+  let keys = 0;
+  for (const quest of quests) {
+    const runtime = runtimes[quest.id];
+    if (!runtime) continue;
+    if (runtime.state === 'completed' || runtime.state === 'partial') {
+      const partial = runtime.state === 'partial';
+      const multiplier = partial ? 0.5 : rollMultiplier(runtime.roll ?? 'normal');
+      xp += Math.round(quest.reward.xp * multiplier);
+      gold += Math.round(quest.reward.gold * multiplier);
+      keys += quest.reward.keys;
+    }
+  }
+  return { xp, gold, keys };
 }
 
 function emptyDigest(date: string): DayDigest {
@@ -955,7 +1109,12 @@ export function markMissedDays(state: WorldState, today: string, now: number): M
   economy = missDayStreak(economy);
 
   return {
-    state: { ...state, economy, days },
+    state: {
+      ...state,
+      economy,
+      days,
+      missedTally: { dates: candidates, xpLost, goldLost, rankDrop },
+    },
     missed: candidates,
     xpLost,
     goldLost,
@@ -963,17 +1122,235 @@ export function markMissedDays(state: WorldState, today: string, now: number): M
   };
 }
 
+/**
+ * Apply a weekly review (plan.md 10.6). The model rewrites the patterns and
+ * the needs map; code owns the limits and writes the result down.
+ */
+export function applyWeeklyReview(
+  state: WorldState,
+  output: WeeklyReviewOutput,
+  today: string,
+): WorldState {
+  let next = state;
+
+  if (output.needsMap && output.needsMap.length > 0) {
+    next = {
+      ...next,
+      profile: { ...next.profile, needsMap: output.needsMap.slice(0, PLAN_LIMITS.maxStats) },
+    };
+  }
+
+  if (output.stats && output.stats.length > 0) {
+    const stats = [...next.stats];
+    for (const stat of output.stats) {
+      const entry: StatEntry = {
+        id: stat.id,
+        name: stat.name,
+        value: stat.value,
+        evidence: stat.evidence,
+        delta: stat.delta ?? 0,
+        history: stat.history && stat.history.length > 0 ? stat.history : [stat.value],
+      };
+      const index = stats.findIndex((existing) => existing.id === stat.id);
+      if (index >= 0) stats[index] = entry;
+      else stats.push(entry);
+    }
+    next = { ...next, stats: stats.slice(0, PLAN_LIMITS.maxStats) };
+  }
+
+  if (output.titles && output.titles.length > 0) {
+    const titles = [...next.titles];
+    for (const title of output.titles) {
+      if (titles.some((existing) => existing.id === title.id)) continue;
+      titles.push({ ...title, earnedAt: today });
+    }
+    next = { ...next, titles };
+  }
+
+  if (output.sets && output.sets.length > 0) {
+    const sets = [...next.codexSets];
+    for (const set of output.sets) {
+      const index = sets.findIndex((existing) => existing.id === set.id);
+      if (index >= 0) sets[index] = set;
+      else sets.push(set);
+    }
+    next = { ...next, codexSets: sets };
+  }
+
+  return { ...next, lastReviewAt: today };
+}
+
 /* ------------------------------------------------------------------ *
  * Economy actions exposed to the UI
  * ------------------------------------------------------------------ */
 
-export function buyMarketItem(state: WorldState, itemId: string): WorldState {
+export interface MarketPurchaseResult {
+  ok: boolean;
+  state: WorldState;
+  error?: string;
+}
+
+/**
+ * Market items code can honour. An item the code cannot deliver is never
+ * sold, so no currency is ever spent on nothing.
+ */
+export function marketItemSupported(item: MarketStockItem): boolean {
+  switch (item.type) {
+    case 'streak-shield':
+      return true;
+    case 'quest-reroll':
+      return item.effect?.type === 'reroll-quest';
+    case 'rest-day-pass':
+      return item.effect?.type === 'rest-day';
+    case 'xp-boost':
+      return item.effect?.type === 'xp-boost';
+    case 'cooldown-lift':
+      return item.effect?.type === 'lift-cooldown';
+    case 'shard-exchange':
+      return true;
+    case 'access-unlock':
+    default:
+      // Chain unlocks need a chain in the world, and there is none yet.
+      return false;
+  }
+}
+
+export function buyMarketItem(state: WorldState, itemId: string, now: number = Date.now()): MarketPurchaseResult {
   const item = state.marketStock.find((entry) => entry.id === itemId);
-  if (!item) return state;
+  if (!item) return { ok: false, state, error: 'That item is no longer on the shelf.' };
+
+  if (!marketItemSupported(item)) {
+    return { ok: false, state, error: 'That item cannot be delivered yet.' };
+  }
+
+  // The shard exchange buys a pick, so the pool has to hold something first.
+  if (item.type === 'shard-exchange' && state.gatePool.length === 0) {
+    return { ok: false, state, error: 'The Gate has nothing to give yet.' };
+  }
+
   const result = purchase(state.economy, item);
-  if (!result.ok) return state;
-  const economy = applyMarketEffect(result.economy, item);
-  return { ...state, economy };
+  if (!result.ok) return { ok: false, state, error: result.error };
+
+  return { ok: true, state: applyMarketPurchase({ ...state, economy: result.economy }, item, now) };
+}
+
+/** Apply a bought item to the world. The currency is already spent. */
+function applyMarketPurchase(state: WorldState, item: MarketStockItem, now: number): WorldState {
+  let next = state;
+
+  switch (item.type) {
+    case 'streak-shield': {
+      next = {
+        ...next,
+        economy: { ...next.economy, streakShields: next.economy.streakShields + 1 },
+      };
+      break;
+    }
+
+    case 'quest-reroll': {
+      const questId = item.effect?.type === 'reroll-quest' ? item.effect.questId : undefined;
+      if (!questId) break;
+      const quest = findQuest(activePlan(next), questId);
+      if (!quest) break;
+      const { stakes: _stakes, isBoss: _isBoss, ...base } = quest;
+      const replacement: Quest = {
+        ...base,
+        id: `${quest.id}-rerolled`,
+        title: quest.twoMinute.title,
+        objective: quest.twoMinute.objective,
+        target: quest.twoMinute.target,
+        timer: {
+          ...quest.timer,
+          minutes: Math.min(quest.timer.minutes, TWO_MINUTE_TARGET_MINUTES),
+        },
+        reward: {
+          xp: Math.max(1, Math.round(quest.reward.xp * 0.25)),
+          gold: Math.max(1, Math.round(quest.reward.gold * 0.25)),
+          keys: quest.reward.keys,
+        },
+      };
+      next = rerollQuest(next, questId, replacement);
+      break;
+    }
+
+    case 'rest-day-pass': {
+      const date = item.effect?.type === 'rest-day' ? item.effect.date : undefined;
+      if (!date) break;
+      next = makeRestDay(next, date);
+      break;
+    }
+
+    case 'xp-boost': {
+      if (item.effect?.type !== 'xp-boost') break;
+      next = {
+        ...next,
+        boost: {
+          multiplier: Math.min(1.5, Math.max(1, item.effect.multiplier)),
+          until: now + item.effect.minutes * 60_000,
+        },
+      };
+      break;
+    }
+
+    case 'cooldown-lift': {
+      if (item.effect?.type !== 'lift-cooldown') break;
+      next = {
+        ...next,
+        interrupts: next.interrupts.map((interrupt) =>
+          interrupt.cooldownUntil && interrupt.cooldownUntil > now
+            ? { ...interrupt, cooldownUntil: now }
+            : interrupt,
+        ),
+      };
+      break;
+    }
+
+    case 'shard-exchange': {
+      const pull = guaranteedPull(next.gatePool);
+      if (pull) next = grantGateItem(next, pull);
+      break;
+    }
+
+    default:
+      break;
+  }
+
+  return next;
+}
+
+/**
+ * A rest day: the unfinished quests are withdrawn and the day is marked as a
+ * rest day, so no stakes apply at close.
+ */
+function makeRestDay(state: WorldState, date: string): WorldState {
+  const plan = state.plans[date];
+  if (!plan) return state;
+
+  const settled = new Set(
+    Object.values(state.questRuntimes)
+      .filter((runtime) => runtime.state === 'completed' || runtime.state === 'partial')
+      .map((runtime) => runtime.questId),
+  );
+
+  const dungeons = plan.dungeons.map((dungeon) => ({
+    ...dungeon,
+    floors: dungeon.floors.filter((floor) => settled.has(floor.id)),
+  }));
+  const quests = plan.quests.filter((quest) => settled.has(quest.id));
+
+  const questRuntimes = { ...state.questRuntimes };
+  for (const quest of planQuests(plan)) {
+    if (settled.has(quest.id)) continue;
+    const runtime = questRuntimes[quest.id];
+    if (!runtime) continue;
+    questRuntimes[quest.id] = { ...runtime, state: 'declined' };
+  }
+
+  return {
+    ...state,
+    plans: { ...state.plans, [date]: { ...plan, dungeons, quests, dayType: 'rest' } },
+    questRuntimes,
+  };
 }
 
 /** Open a Gate. Keys come only from completed quests. */
@@ -988,12 +1365,17 @@ export function pullGate(state: WorldState, rng: Rng = Math.random): WorldState 
     pityCount: result.pityCount,
   };
 
+  return grantGateItem({ ...state, economy }, result);
+}
+
+/** Put a won item in the codex, or turn it into shards when it repeats. */
+function grantGateItem(state: WorldState, result: GatePullResult): WorldState {
   const existing = state.codex.find((entry) => entry.id === result.item.id);
   if (existing) {
     const shards = duplicateToShards(result.rarity);
     return {
       ...state,
-      economy: { ...economy, shards: economy.shards + shards },
+      economy: { ...state.economy, shards: state.economy.shards + shards },
       lastPull: { ...result, duplicate: true, shardsGained: shards },
     };
   }
@@ -1001,7 +1383,6 @@ export function pullGate(state: WorldState, rng: Rng = Math.random): WorldState 
   const entry = toCodexEntry(result.item, new Date().toISOString());
   return {
     ...state,
-    economy,
     codex: [...state.codex, entry],
     lastPull: { ...result, duplicate: false },
   };

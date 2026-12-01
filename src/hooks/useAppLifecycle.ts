@@ -94,14 +94,27 @@ export function useAppLifecycle(): void {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
-  // Keep expired quests honest while the app is open.
+  // Keep expired quests and sealed content honest while the app is open.
+  //
+  // A time window can open while the user is looking at the app, so the
+  // tick evaluates the rules as well as expiring the timers.
   useEffect(() => {
     if (!ready) return undefined;
     const handle = setInterval(() => {
       actions.expireOverdue();
+      update((previous) =>
+        evaluateSealedEvents(previous, {
+          now: Date.now(),
+          scrollMinutes: 0,
+          completions: Object.values(previous.questRuntimes).filter(
+            (runtime) => runtime.state === 'completed',
+          ).length,
+          streak: previous.economy.streak,
+        }),
+      );
     }, 30_000);
     return () => clearInterval(handle);
-  }, [ready, actions]);
+  }, [ready, actions, update]);
 
   // Deliver an interrupt as soon as the engine arms it.
   useEffect(() => {

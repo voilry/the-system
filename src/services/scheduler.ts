@@ -17,8 +17,10 @@ import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
 
 import { planNextDay } from '../ai/planner';
-import { addDaysKey, dateKey } from '../engine/timers';
-import { closeDay, markMissedDays } from '../engine/world';
+import { buildStarterPlan } from '../engine/starterPlan';
+import { addDaysKey, clockToMinutes, dateKey } from '../engine/timers';
+import { activatePlan, closeDay, markMissedDays } from '../engine/world';
+import { journalDay } from '../memory/journal';
 import { loadProviderSettings, loadWorld, saveWorld } from '../state/persistence';
 
 export const AUTO_RUN_TASK = 'the-system-auto-run';
@@ -28,7 +30,8 @@ let registered = false;
 /**
  * The worker. It closes an open day once the auto-run time has passed, then
  * asks the planner for the next one. It never blocks on the network for long:
- * if the plan cannot be produced, the day still closes and the fallback runs.
+ * if the plan cannot be produced, the day still closes and the starter plan
+ * runs the next one.
  */
 try {
   TaskManager.defineTask(AUTO_RUN_TASK, async () => {
@@ -39,6 +42,17 @@ try {
       const now = Date.now();
       const today = dateKey(new Date(now));
       let world = bundle.world;
+      let memory = bundle.memory;
+
+      // The auto-run time is a wall clock time. The worker does not close the
+      // day before it, or the day would end at whatever time the system
+      // happened to wake the app.
+      const autoRunMinutes = clockToMinutes(world.settings.autoRunTime);
+      const currentMinutes = new Date(now).getHours() * 60 + new Date(now).getMinutes();
+      if (currentMinutes < autoRunMinutes) {
+        await saveWorld(world, memory);
+        return BackgroundTask.BackgroundTaskResult.Success;
+      }
 
       // Mark any unopened days as missed first, so the return flow is honest.
       const missed = markMissedDays(world, today, now);
@@ -49,26 +63,37 @@ try {
       );
 
       if (openDay) {
-        const result = closeDay(world, today, undefined, now);
+        const result = closeDay(world, today, undefined, now, { daysMissed: missed.missed.length });
         world = result.state;
+        // The closed day is written down, so the next plan reads the memory.
+        memory = journalDay(memory, result.digest);
 
+        const nextDate = addDaysKey(today, 1);
         const provider = await loadProviderSettings();
+        let plan = undefined;
+
         if (provider.apiKey) {
           const planned = await planNextDay({
             state: world,
             settings: provider,
-            date: addDaysKey(today, 1),
+            date: nextDate,
             daysMissed: missed.missed.length,
             digest: result.digest,
           });
-          if (planned.plan) {
-            const { activatePlan } = await import('../engine/world');
-            world = activatePlan(world, planned.plan, now);
-          }
+          plan = planned.plan;
         }
+
+        // The world never goes dark. Without a plan, the starter plan runs.
+        const next = plan ?? buildStarterPlan({
+          date: nextDate,
+          goals: world.profile.goals,
+          persona: world.profile.persona,
+          mode: world.profile.mode,
+        });
+        world = activatePlan(world, next, now);
       }
 
-      await saveWorld(world, bundle.memory);
+      await saveWorld(world, memory);
       return BackgroundTask.BackgroundTaskResult.Success;
     } catch {
       return BackgroundTask.BackgroundTaskResult.Failed;

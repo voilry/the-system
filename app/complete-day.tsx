@@ -10,7 +10,7 @@
  */
 
 import { router } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
@@ -21,8 +21,9 @@ import { Numeral } from '../src/components/Surfaces';
 import { Chip } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { useCountUp } from '../src/hooks/useCountUp';
-import { currentPlan } from '../src/domain/selectors';
-import { dateKey } from '../src/engine/timers';
+import { lastOpenDate } from '../src/domain/selectors';
+import { addDaysKey, dateKey } from '../src/engine/timers';
+import { dayRewards } from '../src/engine/world';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 
@@ -31,14 +32,21 @@ type Phase = 'closing' | 'tally' | 'rewards' | 'debrief' | 'planning';
 const MOODS = ['sharp', 'flat', 'heavy', 'good'];
 
 export default function CompleteDayScreen(): React.ReactElement {
-  const { state, actions } = useStore();
+  const { state, actions, planning } = useStore();
   const { width } = useWindowDimensions();
   const [phase, setPhase] = useState<Phase>('closing');
   const [mood, setMood] = useState<string | undefined>(undefined);
   const [note, setNote] = useState('');
+  const [closedDate, setClosedDate] = useState<string | undefined>(undefined);
+  const [nextDate, setNextDate] = useState<string | undefined>(undefined);
+  const [daysMissed, setDaysMissed] = useState(0);
+  const navigated = useRef(false);
 
   const now = Date.now();
-  const plan = useMemo(() => currentPlan(state, now), [state, now]);
+  // The day that is being closed is the last one the user opened. In the
+  // return flow that is not today.
+  const date = lastOpenDate(state) ?? dateKey(new Date(now));
+  const plan = state.plans[date];
   const quests = plan ? [...(plan.dungeons.flatMap((dungeon) => dungeon.floors)), ...plan.quests] : [];
 
   const done = quests.filter((quest) => {
@@ -50,20 +58,9 @@ export default function CompleteDayScreen(): React.ReactElement {
   const doneCount = useCountUp(phase === 'tally' ? done : 0, 700);
   const totalCount = useCountUp(phase === 'tally' ? total : 0, 700);
 
-  const earned = useMemo(() => {
-    let xp = 0;
-    let gold = 0;
-    let keys = 0;
-    for (const quest of quests) {
-      const runtime = state.questRuntimes[quest.id];
-      if (!runtime || runtime.state !== 'completed') continue;
-      const multiplier = runtime.roll === 'critical' ? 2.25 : runtime.roll === 'bonus' ? 1.5 : 1;
-      xp += Math.round(quest.reward.xp * multiplier);
-      gold += Math.round(quest.reward.gold * multiplier);
-      keys += quest.reward.keys;
-    }
-    return { xp, gold, keys };
-  }, [quests, state.questRuntimes]);
+  // The engine owns the reward maths, so the ceremony and the digest always
+  // show the same numbers.
+  const earned = useMemo(() => dayRewards(quests, state.questRuntimes), [quests, state.questRuntimes]);
 
   const best = useMemo(() => {
     const rolls = quests
@@ -82,10 +79,33 @@ export default function CompleteDayScreen(): React.ReactElement {
     return () => timers.forEach(clearTimeout);
   }, []);
 
+  // The plan lands and the ceremony is over.
+  useEffect(() => {
+    if (phase !== 'planning' || !nextDate) return;
+    if (!state.plans[nextDate]) return;
+    if (navigated.current) return;
+    navigated.current = true;
+    if (state.settings.revealPlanAt === 'close') {
+      router.replace('/plan-reveal');
+      return;
+    }
+    router.replace('/');
+  }, [phase, nextDate, state.plans, state.settings.revealPlanAt]);
+
   const handleClose = async () => {
-    const debrief = mood || note.trim() ? { ...(mood ? { mood } : {}), ...(note.trim() ? { note: note.trim() } : {}) } : undefined;
-    await actions.closeDay(plan?.date ?? dateKey(new Date(now)), debrief);
-    router.replace('/return');
+    const debrief =
+      mood || note.trim()
+        ? { ...(mood ? { mood } : {}), ...(note.trim() ? { note: note.trim() } : {}) }
+        : undefined;
+    const missed = state.missedTally?.dates.length ?? 0;
+    await actions.closeDay(date, debrief);
+    const next = addDaysKey(date, 1);
+    setClosedDate(date);
+    setNextDate(next);
+    setDaysMissed(missed);
+    setPhase('planning');
+    // The close triggers the planning call. The Core pulses until it lands.
+    void actions.requestPlan(next, missed);
   };
 
   const insight = useMemo(() => {
@@ -128,6 +148,11 @@ export default function CompleteDayScreen(): React.ReactElement {
                 <Numeral value={earned.xp} unit="xp" tone="reward" size="display-l" glyph="xp" />
                 <Numeral value={earned.gold} unit="gold" tone="reward" size="display-l" glyph="gold" />
                 <Numeral value={earned.keys} unit="keys" tone="reward" size="display-l" glyph="key" />
+                {best !== 'normal' ? (
+                  <Text variant="label" color={colors.ember} align="center">
+                    {best === 'critical' ? 'Critical roll.' : 'Bonus roll.'}
+                  </Text>
+                ) : null}
               </Animated.View>
             ) : null}
 
@@ -161,6 +186,9 @@ export default function CompleteDayScreen(): React.ReactElement {
                   size={Math.round(width * 0.26)}
                   accessibilityLabel="Planning the next day"
                 />
+                <Text variant="caption" color={colors['text-3']} align="center">
+                  {planning ? 'Writing the next day.' : 'Ready.'}
+                </Text>
               </Animated.View>
             ) : null}
           </View>
@@ -168,8 +196,8 @@ export default function CompleteDayScreen(): React.ReactElement {
       </ScrollView>
 
       <View style={styles.actions}>
-        {phase === 'debrief' || phase === 'planning' ? (
-          <Button label="Close the day" onPress={handleClose} variant="primary" />
+        {phase === 'debrief' ? (
+          <Button label="Close the day" onPress={() => void handleClose()} variant="primary" />
         ) : null}
       </View>
     </KeyboardAvoidingView>
@@ -222,6 +250,7 @@ const styles = StyleSheet.create({
   },
   planning: {
     alignItems: 'center',
+    gap: spacing.x3,
   },
   actions: {
     paddingHorizontal: spacing.x6,

@@ -286,7 +286,7 @@ export function totalQuestMinutes(quests: Quest[]): number {
   return quests.reduce((sum, q) => sum + timerMinutes(q), 0);
 }
 
+/** The effort a quest asks for, in minutes. */
 export function timerMinutes(quest: Quest): number {
-  const base = quest.timer.minutes;
-  return quest.timer.kind === 'finish-by' ? base : base;
+  return quest.timer.minutes;
 }

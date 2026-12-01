@@ -229,6 +229,20 @@ export type ReplyLines = Record<string, ReplyLineSet>;
  * Plan (plan.md 6.1)
  * ------------------------------------------------------------------ */
 
+/**
+ * A Gate loot item. The AI fills the pool with items themed to the user's
+ * world (plan.md 9.3); code owns the odds, the pity counter and the caps.
+ */
+export interface GatePoolItem {
+  id: string;
+  name: string;
+  description: string;
+  rarity: Rarity;
+  glyph: string;
+  /** The cryptic hint shown while the entry is still locked. */
+  hint?: string;
+}
+
 export interface MarketStockItem {
   id: string;
   name: string;
@@ -279,6 +293,8 @@ export interface Plan {
   questionCards: QuestionCard[];
   replyLines: ReplyLines;
   gateTheme: string;
+  /** Loot the AI offers in the Gate. Code owns the odds and the pity counter. */
+  gatePool: GatePoolItem[];
   marketStock: MarketStockItem[];
   wakeTriggers: WakeTrigger[];
   predictions: { dayCompletion: number };
@@ -459,6 +475,35 @@ export interface HealthDigest {
   workouts?: number;
 }
 
+/** The needs map (plan.md 10.4). A lens, not a rulebook. */
+export interface ReviewNeedsArea {
+  id: string;
+  name: string;
+  weight: number;
+  confidence: number;
+  evidence: string[];
+}
+
+/** What the weekly review hands back (plan.md 10.6). */
+export interface WeeklyReviewOutput {
+  summary?: string;
+  patterns?: string[];
+  needsMap?: ReviewNeedsArea[];
+  stats?: Array<{
+    id: string;
+    name: string;
+    value: number;
+    evidence: string;
+    delta?: number;
+    history?: number[];
+  }>;
+  titles?: Array<{ id: string; name: string; description: string }>;
+  sets?: CodexSet[];
+  class?: { id: string; name: string; description: string };
+  handoff?: string;
+}
+
+/** A day digest. What the planner reads. */
 export interface DayDigest {
   date: string;
   dayType: DayType;

@@ -11,6 +11,7 @@
  */
 
 import { PLAN_LIMITS, TIMER_BOUNDS } from './budgets';
+import { STARTER_GATE_POOL } from './gatePool';
 import type { PersonaId, Plan, Quest, ReplyLineSet } from './types';
 
 const PERSONA_LINES: Record<PersonaId, ReplyLineSet> = {
@@ -224,6 +225,7 @@ export function buildStarterPlan(input: StarterPlanInput): Plan {
     ],
     replyLines,
     gateTheme: 'Hall relics',
+    gatePool: STARTER_GATE_POOL,
     marketStock: [
       {
         id: 'starter-m1',

@@ -81,6 +81,7 @@ export function validPlan(overrides: Partial<Plan> = {}): Plan {
       },
     },
     gateTheme: 'Court relics',
+    gatePool: [],
     marketStock: [],
     wakeTriggers: [],
     predictions: { dayCompletion: 0.75 },

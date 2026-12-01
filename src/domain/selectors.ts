@@ -11,6 +11,7 @@ import { dateKey, remainingMinutes } from '../engine/timers';
 import type { Plan, Quest } from '../engine/types';
 import {
   activePlan,
+  isFloorLocked,
   planQuests,
   type WorldState,
 } from '../engine/world';
@@ -42,9 +43,33 @@ function numberWord(value: number): string {
   return String(value);
 }
 
+/**
+ * The plan that belongs to today.
+ *
+ * A closed day and a plan written for tomorrow are both not today's plan.
+ * The Space must never show tomorrow's floors as if they were today's.
+ */
 export function currentPlan(state: WorldState, now: number): Plan | undefined {
   const key = dateKey(new Date(now));
-  return state.plans[key] ?? activePlan(state);
+  const today = state.plans[key];
+  if (today && today.state !== 'closed') return today;
+  const active = activePlan(state);
+  if (active && active.date === key && active.state !== 'closed') return active;
+  return undefined;
+}
+
+/**
+ * The last day the user actually opened and has not closed yet. The return
+ * flow closes this one day and leaves the missed days behind.
+ */
+export function lastOpenDate(state: WorldState): string | undefined {
+  const dates = Object.keys(state.days)
+    .filter((date) => {
+      const day = state.days[date];
+      return day?.openedAt !== undefined && day.state !== 'closed';
+    })
+    .sort();
+  return dates[dates.length - 1];
 }
 
 /** The day is ready to close at the Complete Day time, or when every quest is settled. */
@@ -74,7 +99,13 @@ export function spaceView(state: WorldState, now: number): SpaceView {
   const plan = currentPlan(state, now);
   const quests = plan ? planQuests(plan) : [];
   const running = quests.find((quest) => state.questRuntimes[quest.id]?.state === 'in-progress');
-  const offered = quests.find((quest) => state.questRuntimes[quest.id]?.state === 'offered');
+  // The offered quest has to be one the user can actually enter. A floor
+  // beyond the current one is locked by the engine, so the Space must not
+  // offer it as the way in.
+  const offered = quests.find(
+    (quest) =>
+      state.questRuntimes[quest.id]?.state === 'offered' && !isFloorLocked(state, quest),
+  );
 
   const caption = state.economy.streak > 0 ? `${state.economy.streak} in a row` : undefined;
   const awaitingReveal = Boolean(
@@ -177,6 +208,9 @@ export function focusQuest(state: WorldState, now: number): Quest | undefined {
   return (
     quests.find((quest) => state.questRuntimes[quest.id]?.state === 'in-progress') ??
     quests.find((quest) => state.questRuntimes[quest.id]?.state === 'accepted') ??
-    quests.find((quest) => state.questRuntimes[quest.id]?.state === 'offered')
+    quests.find(
+      (quest) =>
+        state.questRuntimes[quest.id]?.state === 'offered' && !isFloorLocked(state, quest),
+    )
   );
 }

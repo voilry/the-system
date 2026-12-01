@@ -96,11 +96,6 @@ export default function AwakeningScreen(): React.ReactElement {
         size={coreSize}
         accessibilityLabel="The System is waking"
       />
-      <View style={styles.progressNote}>
-        <Text variant="caption" color={colors['text-3']}>
-          {sceneIndex + 1} of {SCENES.length}
-        </Text>
-      </View>
     </View>
   );
 
@@ -289,9 +284,6 @@ const styles = StyleSheet.create({
   },
   header: {
     alignItems: 'center',
-  },
-  progressNote: {
-    marginTop: spacing.x2,
   },
   pane: {
     flex: 1,

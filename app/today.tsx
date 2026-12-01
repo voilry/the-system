@@ -4,6 +4,9 @@
  * Source of truth: docs/design.md 15.2 (Today). The day's dungeon on one
  * screen. Floors are a vertical stack of shapes in reading order. No
  * connecting lines and no frames.
+ *
+ * A floor beyond the current one is locked, the boss floor is the last floor
+ * and the largest, and a sealed quest stays invisible until it triggers.
  */
 
 import { router } from 'expo-router';
@@ -16,6 +19,7 @@ import { Glyph } from '../src/components/Glyph';
 import { Dock, Screen } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
 import { currentPlan } from '../src/domain/selectors';
+import { isFloorLocked } from '../src/engine/world';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 import type { Quest } from '../src/engine/types';
@@ -26,13 +30,46 @@ export default function TodayScreen(): React.ReactElement {
   const plan = useMemo(() => currentPlan(state, now), [state, now]);
 
   const dungeon = plan?.dungeons[0];
-  const quests = plan ? [...(dungeon?.floors ?? []), ...plan.quests] : [];
+  const runtime = dungeon ? state.dungeonRuntimes[dungeon.id] : undefined;
+  const dungeonFinished = runtime?.state === 'cleared' || runtime?.state === 'collapsed';
+
+  const floors = dungeon?.floors ?? [];
+
+  // The boss floor is the flagged one, or the last floor when none is flagged.
+  const bossId = useMemo(() => {
+    if (floors.length === 0) return undefined;
+    const flagged = floors.find((floor) => floor.isBoss === true);
+    return (flagged ?? floors[floors.length - 1])?.id;
+  }, [floors]);
+
+  // Sealed quests are invisible until they are revealed.
+  const revealed = useMemo(() => {
+    if (!plan) return [] as Quest[];
+    return plan.sealed
+      .filter((event) => event.quest && state.questRuntimes[event.quest.id])
+      .map((event) => event.quest as Quest);
+  }, [plan, state.questRuntimes]);
+
+  const standalone = plan?.quests ?? [];
+  const quests = useMemo(() => [...floors, ...standalone, ...revealed], [floors, standalone, revealed]);
+
+  // The engine owns the lock. The screen reads it so the two can never
+  // disagree about which floor is open.
+  const isLocked = (quest: Quest): boolean => {
+    if (!dungeon || !quest.floorId) return false;
+    if (dungeonFinished) return false;
+    return isFloorLocked(state, quest);
+  };
 
   const current = quests.find((quest) => {
-    const runtime = state.questRuntimes[quest.id];
-    return runtime?.state === 'accepted' || runtime?.state === 'in-progress';
+    const runtimeState = state.questRuntimes[quest.id]?.state;
+    return runtimeState === 'accepted' || runtimeState === 'in-progress';
   });
-  const next = quests.find((quest) => state.questRuntimes[quest.id]?.state === 'offered');
+  const next = quests.find((quest) => {
+    if (current?.id === quest.id) return false;
+    if (state.questRuntimes[quest.id]?.state !== 'offered') return false;
+    return !isLocked(quest);
+  });
 
   const actionQuest = current ?? next;
 
@@ -68,8 +105,8 @@ export default function TodayScreen(): React.ReactElement {
               quest={quest}
               index={index}
               state={state.questRuntimes[quest.id]?.state ?? 'offered'}
-              isBoss={index === quests.length - 1 && (dungeon?.floors.length ?? 0) > 0}
-              locked={Boolean(dungeon && index > 0 && state.dungeonRuntimes[dungeon.id]?.state === 'locked')}
+              isBoss={quest.id === bossId}
+              locked={isLocked(quest)}
               onPress={() => router.push({ pathname: '/quest', params: { questId: quest.id } })}
             />
           ))}
@@ -122,6 +159,8 @@ function Floor({
   const textColor = current ? colors.ink : colors['text-1'];
   const secondary = current ? colors.ink : colors['text-2'];
 
+  const scale = cleared ? 0.94 : current ? 1 : isBoss ? 1.06 : 0.97;
+
   return (
     <Animated.View entering={FadeIn.duration(220).delay(index * 50)}>
       <Pressable
@@ -134,7 +173,7 @@ function Floor({
           {
             backgroundColor: background,
             borderRadius: radii['r-lg'],
-            transform: [{ scale: current ? 1 : isBoss ? 1.04 : 0.96 }],
+            transform: [{ scale }],
             opacity: cleared ? 0.9 : 1,
           },
         ]}

@@ -13,6 +13,7 @@ import {
   readSection,
 } from '../src/memory/files';
 import { generateMap } from '../src/memory/map';
+import { journalDay, journalReview } from '../src/memory/journal';
 import { MemoryTools } from '../src/memory/tools';
 
 describe('memory files', () => {
@@ -179,5 +180,66 @@ describe('the pre-digest', () => {
     });
     expect(result.tags).toContain('injury');
     expect(result.notes[0]?.path).toContain('knee');
+  });
+});
+
+describe('the journal', () => {
+  const digest = {
+    date: '2026-01-01',
+    dayType: 'normal' as const,
+    focus: 'run',
+    daysMissed: 0,
+    quests: [
+      {
+        questId: 'q1',
+        title: 'Morning run',
+        state: 'completed' as const,
+        predicted: 0.8,
+        actual: 1,
+        usedTwoMinute: false,
+      },
+      {
+        questId: 'q2',
+        title: 'Reading',
+        state: 'declined' as const,
+        predicted: 0.5,
+        actual: 0,
+        usedTwoMinute: false,
+      },
+    ],
+    dungeons: [],
+    rewards: { xp: 40, gold: 10, keys: 1 },
+    penalties: { xp: 5, gold: 0, rankDrop: false },
+  };
+
+  it('writes the closed day down', () => {
+    const files = journalDay(createMemoryFiles(Date.now()), digest);
+    const summary = files.find((file) => file.path === 'quests/history-summary.md');
+    expect(summary?.body).toContain('2026-01-01');
+    expect(summary?.body).toContain('done 1');
+  });
+
+  it('records the dropped quests as a pattern', () => {
+    const files = journalDay(createMemoryFiles(Date.now()), digest);
+    const patterns = files.find((file) => file.path === 'user/patterns.md');
+    expect(patterns?.body).toContain('dropped Reading');
+  });
+
+  it('writes a note to self', () => {
+    const files = journalDay(createMemoryFiles(Date.now()), digest);
+    const notes = files.find((file) => file.path === 'scratch/notes-to-self.md');
+    expect(notes?.body).toContain('2026-01-01');
+  });
+
+  it('folds a weekly review into the files', () => {
+    const files = journalReview(createMemoryFiles(Date.now()), {
+      patterns: ['mornings are the reliable ones'],
+      summary: 'a quiet week',
+      handoff: 'push the mornings',
+    });
+    const patterns = files.find((file) => file.path === 'user/patterns.md');
+    expect(patterns?.body).toContain('mornings are the reliable ones');
+    const decisions = files.find((file) => file.path === 'ops/decisions-log.md');
+    expect(decisions?.body).toContain('a quiet week');
   });
 });

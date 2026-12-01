@@ -4,6 +4,9 @@
  * Source of truth: docs/design.md 15.13 (Question card) and docs/plan.md 7.4.
  * A bottom sheet over Space. One question, the answer controls under it and
  * a quiet Skip. One tap answers, dismisses and files the answer.
+ *
+ * The reason the card carries is hidden: it says where the answer is filed,
+ * not what the user is shown.
  */
 
 import { router, useLocalSearchParams } from 'expo-router';
@@ -14,6 +17,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { Input, Sheet } from '../src/components/Forms';
 import { Chip } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
+import { QUESTION_RULES } from '../src/engine/budgets';
 import type { QuestionCard } from '../src/engine/types';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
@@ -23,12 +27,12 @@ export default function QuestionScreen(): React.ReactElement {
   const { state, actions } = useStore();
   const [text, setText] = useState('');
   const [multi, setMulti] = useState<string[]>([]);
-  const [slider, setSlider] = useState(50);
+  const [slider, setSlider] = useState<number | undefined>(undefined);
   const [ranking, setRanking] = useState<string[]>([]);
 
   const card = useMemo(() => {
-    const dates = Object.keys(state.plans).sort();
-    for (const date of dates.reverse()) {
+    const dates = Object.keys(state.plans).sort().reverse();
+    for (const date of dates) {
       const plan = state.plans[date];
       const found = plan?.questionCards.find((entry) => entry.id === cardId);
       if (found) return found;
@@ -37,6 +41,16 @@ export default function QuestionScreen(): React.ReactElement {
     }
     return undefined;
   }, [state.plans, cardId]);
+
+  // The slider never leaves the bounds the card declares.
+  const bounds = useMemo(() => {
+    const min = card?.min ?? QUESTION_RULES.sliderMin;
+    const max = card?.max ?? QUESTION_RULES.sliderMax;
+    const step = card?.step && card.step > 0 ? card.step : 1;
+    return { min, max: Math.max(min, max), step };
+  }, [card]);
+
+  const sliderValue = slider ?? bounds.min;
 
   if (!card) {
     return (
@@ -53,11 +67,37 @@ export default function QuestionScreen(): React.ReactElement {
     router.back();
   };
 
+  const skip = () => {
+    actions.skipQuestion(card.id);
+    router.back();
+  };
+
+  const clampSlider = (value: number): number => {
+    const stepped = Math.round(value / bounds.step) * bounds.step;
+    const rounded = Math.round(stepped * 100) / 100;
+    return Math.min(bounds.max, Math.max(bounds.min, rounded));
+  };
+
+  const nudgeSlider = (direction: 1 | -1) => {
+    setSlider(clampSlider(sliderValue + direction * bounds.step));
+  };
+
+  const sliderPercent =
+    bounds.max === bounds.min ? 0 : ((sliderValue - bounds.min) / (bounds.max - bounds.min)) * 100;
+
+  const orderedOptions = card.options?.map((option) => option.id) ?? [];
+  const rankingOrder = [
+    ...ranking,
+    ...orderedOptions.filter((id) => !ranking.includes(id)),
+  ];
+
   return (
     <View style={styles.screen}>
-      <Sheet visible onClose={() => router.back()} title={card.reason.startsWith('learning') ? undefined : card.reason}>
+      <Sheet visible onClose={skip}>
         <Animated.View entering={FadeIn.duration(220)} style={styles.body}>
-          <Text variant="display-m">{card.prompt}</Text>
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.promptScroll}>
+            <Text variant="display-m">{card.prompt}</Text>
+          </ScrollView>
 
           <View style={styles.controls}>
             {(card.type === 'single-choice' || card.type === 'multi-select') &&
@@ -65,6 +105,7 @@ export default function QuestionScreen(): React.ReactElement {
                 <Pressable
                   key={option.id}
                   accessibilityRole="button"
+                  accessibilityState={{ selected: card.type === 'multi-select' ? multi.includes(option.id) : false }}
                   onPress={() => {
                     if (card.type === 'multi-select') {
                       const next = multi.includes(option.id)
@@ -82,7 +123,13 @@ export default function QuestionScreen(): React.ReactElement {
               ))}
 
             {card.type === 'multi-select' ? (
-              <Pressable accessibilityRole="button" onPress={() => answer(multi)} style={styles.option}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: multi.length === 0 }}
+                disabled={multi.length === 0}
+                onPress={() => answer(multi)}
+                style={styles.option}
+              >
                 <Text variant="label" color={colors.ember}>
                   Answer
                 </Text>
@@ -92,25 +139,35 @@ export default function QuestionScreen(): React.ReactElement {
             {card.type === 'slider' ? (
               <View style={styles.sliderBlock}>
                 <View style={styles.sliderTrack}>
-                  <View style={[styles.sliderFill, { width: `${slider}%` }]} />
+                  <View style={[styles.sliderFill, { width: `${Math.max(0, Math.min(100, sliderPercent))}%` }]} />
                 </View>
                 <View style={styles.sliderRow}>
-                  <Pressable accessibilityRole="button" onPress={() => setSlider(Math.max(0, slider - 10))}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Lower"
+                    disabled={sliderValue <= bounds.min}
+                    onPress={() => nudgeSlider(-1)}
+                  >
                     <Text variant="label" color={colors['text-2']}>
                       Lower
                     </Text>
                   </Pressable>
                   <Text variant="title">
-                    {slider}
+                    {sliderValue}
                     {card.unit ? ` ${card.unit}` : ''}
                   </Text>
-                  <Pressable accessibilityRole="button" onPress={() => setSlider(Math.min(100, slider + 10))}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Higher"
+                    disabled={sliderValue >= bounds.max}
+                    onPress={() => nudgeSlider(1)}
+                  >
                     <Text variant="label" color={colors['text-2']}>
                       Higher
                     </Text>
                   </Pressable>
                 </View>
-                <Pressable accessibilityRole="button" onPress={() => answer(slider)} style={styles.option}>
+                <Pressable accessibilityRole="button" onPress={() => answer(sliderValue)} style={styles.option}>
                   <Text variant="label" color={colors.ember}>
                     Answer
                   </Text>
@@ -120,19 +177,17 @@ export default function QuestionScreen(): React.ReactElement {
 
             {card.type === 'ranking' ? (
               <View style={styles.ranking}>
-                {(ranking.length > 0 ? ranking : card.options?.map((option) => option.id) ?? []).map(
-                  (id, index) => (
-                    <Chip
-                      key={id}
-                      label={`${index + 1}. ${card.options?.find((option) => option.id === id)?.label ?? id}`}
-                      onPress={() => {
-                        const list = ranking.length > 0 ? ranking : card.options?.map((option) => option.id) ?? [];
-                        setRanking(list.filter((entry) => entry !== id));
-                      }}
-                    />
-                  ),
-                )}
-                <Pressable accessibilityRole="button" onPress={() => answer(ranking)} style={styles.option}>
+                {rankingOrder.map((id, index) => (
+                  <Chip
+                    key={id}
+                    label={`${index + 1}. ${card.options?.find((option) => option.id === id)?.label ?? id}`}
+                    onPress={() => setRanking([id, ...ranking.filter((entry) => entry !== id)])}
+                  />
+                ))}
+                <Text variant="caption" color={colors['text-3']}>
+                  Tap an item to move it to the top.
+                </Text>
+                <Pressable accessibilityRole="button" onPress={() => answer(rankingOrder)} style={styles.option}>
                   <Text variant="label" color={colors.ember}>
                     Answer
                   </Text>
@@ -143,7 +198,13 @@ export default function QuestionScreen(): React.ReactElement {
             {card.type === 'short-text' ? (
               <View style={styles.textBlock}>
                 <Input label="Your answer" value={text} onChangeText={setText} />
-                <Pressable accessibilityRole="button" onPress={() => answer(text)} style={styles.option}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: text.trim().length === 0 }}
+                  disabled={text.trim().length === 0}
+                  onPress={() => answer(text.trim())}
+                  style={styles.option}
+                >
                   <Text variant="label" color={colors.ember}>
                     Answer
                   </Text>
@@ -152,7 +213,7 @@ export default function QuestionScreen(): React.ReactElement {
             ) : null}
           </View>
 
-          <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.skip}>
+          <Pressable accessibilityRole="button" onPress={skip} style={styles.skip}>
             <Text variant="label" color={colors['text-2']} align="center">
               Skip
             </Text>
@@ -170,6 +231,9 @@ const styles = StyleSheet.create({
   },
   body: {
     gap: spacing.x6,
+  },
+  promptScroll: {
+    paddingRight: spacing.x2,
   },
   controls: {
     gap: spacing.x3,

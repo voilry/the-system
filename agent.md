@@ -97,6 +97,7 @@ Every file, with a one-line purpose.
 | `docs/plan.md` | The behaviour source of truth: the idea, the engine, the economy, the data. |
 | `docs/design.md` | The visual source of truth: colour, type, motion, components, screens. |
 | `docs/build-status.md` | The APK pipeline: the three CI runs, the open log-visibility issue, the likely Kotlin failures, the fix order. |
+| `docs/bugs.md` | The living bug log. Every finding from the audit, with the symptom, the root cause, the fix and the verification. |
 
 ### `app/` — routes (Expo Router)
 
@@ -140,7 +141,8 @@ Every file, with a one-line purpose.
 | `src/engine/economy.ts` | XP curve, levels, ranks, rolls, rewards, penalties, streak. |
 | `src/engine/stateMachines.ts` | Quest, dungeon, day and plan transition tables. |
 | `src/engine/timers.ts` | Clock helpers, local date keys, quiet hours, expiry, date and week keys. |
-| `src/engine/gates.ts` | Rarity odds, pity, duplicates to shards. |
+| `src/engine/gates.ts` | Rarity odds, pity, duplicates to shards, the guaranteed shard-exchange pull. |
+| `src/engine/gatePool.ts` | The starter Gate pool, the merge with the AI's pool, and the codex sets the pool implies. |
 | `src/engine/market.ts` | Prices, purchases and market effects. |
 | `src/engine/digest.ts` | The day digest compiled for the planner. |
 | `src/engine/starterPlan.ts` | The locally authored plan used when no model is reachable. |
@@ -163,6 +165,7 @@ Every file, with a one-line purpose.
 | `src/memory/files.ts` | File model, size budgets, section reads, patch writes, the seed folder. |
 | `src/memory/map.ts` | The regenerated MAP and the tiny state snapshot. |
 | `src/memory/tools.ts` | The tool layer with permission tiers, budgets and read-before-write. |
+| `src/memory/journal.ts` | Folds a closed day and a weekly review into the memory files. |
 | `src/memory/embeddings.ts` | The embedder, the cosine index and the rebuildable sidecar. |
 
 ### `src/state/` — app state and persistence
@@ -226,10 +229,10 @@ Every file, with a one-line purpose.
 | `tests/validator.test.ts` | Schema, bounds, budgets, safety floor, anti-repetition, fallback. |
 | `tests/economy.test.ts` | Level curve, ranks, rolls, reward payouts, penalty caps, streak. |
 | `tests/stateMachines.test.ts` | Legal and illegal transitions for every machine. |
-| `tests/world.test.ts` | The day loop, the return flow and sealed events. |
-| `tests/gates.test.ts` | Odds, pity, duplicates, market purchases and price bounds. |
+| `tests/world.test.ts` | The day loop, the return flow, sealed events, the question queue, the floor lock, the Gate, the market and the weekly review. |
+| `tests/gates.test.ts` | Odds, pity, duplicates, the rarity fallback, the guaranteed pull, the pool merge, market purchases and price bounds. |
 | `tests/timers.test.ts` | Quiet hours, expiry, date and week keys, the digest. |
-| `tests/memory.test.ts` | Files, the map, the tool tiers, embeddings and the pre-digest. |
+| `tests/memory.test.ts` | Files, the map, the tool tiers, embeddings, the pre-digest and the journal. |
 | `tests/starterPlan.test.ts` | The starter plan always passes the validator. |
 
 ### CI
@@ -255,7 +258,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 5.1 The loop | done | `activatePlan` → play → `closeDay` → plan → `activatePlan`. |
 | 5.2 What Complete Day means | done | `closeDay` seals the day; the tally is per quest; the debrief is optional free text. |
 | 5.3 Day states | done | `planned → active → closed`, plus `missed` in `stateMachines.ts`. |
-| 5.4 Auto-run and notifications | done | The daily notices are scheduled; the background task closes and plans the night; the battery exemption is offered in Settings. Best effort by design. |
+| 5.4 Auto-run and notifications | done | The daily notices are scheduled; the background task closes the day at or after the auto-run time, journals it and plans the next one, falling back to the starter plan if the provider is unreachable; the battery exemption is offered in Settings. Best effort by design. |
 | 5.5 Missed days and return flow | done | `markMissedDays`, `app/return.tsx`, one planning call with `days_missed`. |
 | 6.1 What a plan contains | done | Every field is in `src/engine/types.ts` and the zod schema. |
 | 6.2 Plan length | done | `settings.planLengthDays` is a user setting (one or two days). |
@@ -264,24 +267,24 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 6.4 Mid-day AI wakes | done | `WakeTrigger` types and the tool-layer budget. |
 | 6.5 Random-time behaviour | done | Sealed events carry a window; code rolls the exact moment inside it. |
 | 7.1 Quests | done | Full anatomy, eight states, two timer kinds, quiet-hour pausing, three verification methods. |
-| 7.2 Dungeons | done | 2–5 floors, boss last, one active dungeon, collapse and reopen. |
+| 7.2 Dungeons | done | 2–5 floors, boss last, one active dungeon, collapse and reopen. The floor lock lives in the engine, so a locked floor cannot be accepted or started by any path. |
 | 7.3 Hidden, event and interrupt quests | done | Sealed events, contingencies, interrupt cap, decline cooldown, quiet hours, native overlay delivery. |
-| 7.4 Question cards | done | Five input types, hidden learning reason, daily cap. |
+| 7.4 Question cards | done | Five input types, hidden learning reason, daily cap, a real delivery path: the plan's cards are queued on activation, the Space shows them over the top, and a skipped card is never asked again. |
 | 7.5 Stats, ranks, classes and titles | done | Ranks from the code curve; stat evidence is declared; at most one stat per week is enforced by the cap. |
 | 7.6 Personas and voice | done | The System, Sarcastic and Cute; style guides in `core/personas/`. |
 | 8. Intensity modes | done | Three modes, seven-day lock-in when lowering, percentage losses with weekly caps, streak shields. |
 | 9.1 The five reward layers | done | Instant roll, visible stats, Gate loot, access unlocks, insight line on close. |
 | 9.2 Gacha aimed at effort | done | Keys only from completed quests; the roll lands after the work. |
-| 9.3 Gates | done | Code-owned odds, visible pity, duplicates to shards, no real money. |
-| 9.4 Collectibles and the codex | done | Sets, locked silhouettes, hints, rarity tiers. |
-| 9.5 The market | done | Stock, price bounds, shard sink, light utilities only. |
+| 9.3 Gates | done | Code-owned odds, visible pity, duplicates to shards, no real money. A pull falls back *down* the rarity ladder, never above the drawn rarity. |
+| 9.4 Collectibles and the codex | done | Sets, locked silhouettes, hints, rarity tiers. A code-owned starter pool is the floor so the Gate is never dead; the AI's pool is merged over it. **Deviation** — logged in section 5. |
+| 9.5 The market | done | Stock, price bounds, shard sink, light utilities only. Every sold item is actually delivered by code: streak shield, quest reroll, rest-day pass, xp boost, cooldown lift and the shard exchange. `access-unlock` is rejected because nothing can deliver it. |
 | 9.6 The taper | done | World phases and the game-layer frequency multiplier in `budgets.ts`. |
 | 10.1 Onboarding: the Awakening | done | Seven scenes, the letter, mode, persona, permission unlocks. |
 | 10.2 What the System learns from | done | Letter, answers, completions, timings, debrief, usage, health, predictions. |
-| 10.3 What it writes down | done | The `user/`, `world/` and `ops/` folders with per-file budgets. |
+| 10.3 What it writes down | done | The `user/`, `world/` and `ops/` folders with per-file budgets. The closed day is written down by `src/memory/journal.ts`, so the next plan reads the history back. |
 | 10.4 The needs map | done | Weighted areas with confidence and evidence. |
 | 10.5 Prediction versus actual | done | Per-quest and per-day predictions are scored in the digest. |
-| 10.6 The weekly review | done | `runWeeklyReview` in `src/ai/planner.ts`. |
+| 10.6 The weekly review | done | `runWeeklyReview` in `src/ai/planner.ts`, wired into the store: it runs once a week, `applyWeeklyReview` owns the limits and `journalReview` writes the result down. |
 | 10.7 World phases | done | `worldPhaseFor` and the taper multipliers. |
 | 11. The self-improvement foundation | done | Goals plus feedback, self-monitoring, cues, two-minute versions, identity votes, calibrated difficulty. |
 | 12. The brain: memory and files | done | Folders, file budgets, MAP, section reads, patch writes, handoff notes, read-before-write, read-only `core/`. |
@@ -382,6 +385,14 @@ Choices the documents did not specify, or where a lean was needed.
 | 28 | `Profile.onboarded` records that the Awakening finished. | The first-run check used "the letter is empty", but the letter can be cleared later in Settings, which sent the user back to onboarding. A flag separates "has never been through the Awakening" from "has no letter". |
 | 29 | The Kotlin package extends `BaseReactPackage`, not `ReactPackage`. | React Native 0.88 in bridgeless mode only calls `createNativeModules` when legacy interop is enabled. A plain `ReactPackage` is never asked for its modules, so the bridge would resolve to null at runtime. `BaseReactPackage.getModule` is the lazy path the New Architecture uses. |
 | 30 | Reduced motion is a global setting, not a per-screen one. | `ReducedMotionConfig` with `ReduceMotion.System` sits in the root layout, so every Reanimated animation in the app respects the system setting. The Core keeps its own check because Skia draws outside Reanimated. |
+| 31 | The Gate pool has a code-owned floor under the AI's pool. | plan.md 9.3 gives the loot to the AI, but an AI-written pool means the Gate and the Codex are dead on day one and after every provider failure. `STARTER_GATE_POOL` (twelve items, two sets of six) is merged under the AI's items, and the AI wins on a shared id. **Deviation.** |
+| 32 | A pull falls back down the rarity ladder, never above the draw. | The obvious fallback — take any item from the pool — would hand out a legendary at common odds. The rarity reported is the rarity that was actually won, so the reveal and the pity counter stay honest. |
+| 33 | `access-unlock` is rejected by the validator and never sold. | It is a listed market type with no implementation: buying it would take the currency and change nothing. The validator now checks that the code can deliver every effect it accepts. |
+| 34 | The store keeps a synchronous mirror of the world. | An action must act on what the user can see right now, not on the last rendered state. The mirror is advanced inside `update` rather than in an effect, so two actions in one tick compose and an action can read its own result. |
+| 35 | The floor lock, the reveal path and the market effects all live in the engine. | A rule that only the UI enforces is a rule the user can break. The UI reads the engine's answer so the two can never disagree. |
+| 36 | A skipped question card is remembered for the day. | Only the answer was recorded, so a sealed event later in the day queued the same card again. `WorldState.questionSkips` clears when the next plan goes live. |
+| 37 | The auto-run worker respects `settings.autoRunTime` and falls back to the starter plan. | The worker used to close the day the first time the system woke the app, and it left the next day dark when the provider was unreachable. Both are fixed; Complete Day remains the manual fallback. |
+| 38 | The plan is generated at close and revealed at the morning wake time. | The stated lean in plan.md 22.1, already implemented as `settings.revealPlanAt`. Kept as a decision because it shapes the whole night flow. |
 
 ---
 
@@ -418,8 +429,8 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. |
-| Engine | `npm test` | 107 tests, 8 files, all passing. |
-| Bundle | `npx expo export --platform android` | Bundles, 2270 modules. |
+| Engine | `npm test` | 136 tests, 8 files, all passing. |
+| Bundle | `npx expo export --platform android` | Bundles, 2270 modules. (Last run before the audit pass; re-run pending.) |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
 | Kotlin compile | GitHub Actions | **Ran and failed.** The `apk` job reaches `assembleDebug` and fails on the first Kotlin compile. The compiler output is not readable from this machine — see `docs/build-status.md`. |
@@ -434,12 +445,17 @@ Choices the documents did not specify, or where a lean was needed.
    log-visibility problem, the six most likely Kotlin failures, and the order
    to fix them in. The `::error::` annotation syntax is already corrected in
    the workflow; the log branch and the job summary are not.
-2. On the device, once an APK exists: grant Usage Access, grant Health
+2. **The audit pass continues.** The engine, the store, the AI layer, the
+   memory layer, the services and every screen have been read and fixed.
+   `docs/bugs.md` holds the full list. What is left is a second reading of
+   the screens for copy and layout against design.md §16 and §21, and the
+   on-device pass.
+3. On the device, once an APK exists: grant Usage Access, grant Health
    Connect, allow the overlay, then play one full day — awaken, plan,
    complete, return.
-3. Run the pre-ship checklist (design.md 21) on every screen on a mid-range
+4. Run the pre-ship checklist (design.md 21) on every screen on a mid-range
    Android at 360×800 and 412×915, with the system font scale at 100% and
    130%, and with reduced motion on.
-4. Configure a provider endpoint and play three days end to end, then tune
+5. Configure a provider endpoint and play three days end to end, then tune
    the numbers in `src/engine/budgets.ts`.
-5. Sign and publish the release APK with a real keystore.
+6. Sign and publish the release APK with a real keystore.

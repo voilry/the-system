@@ -19,7 +19,7 @@ import { Chip, Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { currentPlan } from '../src/domain/selectors';
 import { formatClock, remainingMinutes } from '../src/engine/timers';
-import { planQuests } from '../src/engine/world';
+import { isFloorLocked, planQuests } from '../src/engine/world';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 
@@ -59,13 +59,25 @@ export default function QuestScreen(): React.ReactElement {
 
   const running = runtime?.state === 'in-progress';
   const done = runtime?.state === 'completed' || runtime?.state === 'partial';
+  const closed = runtime?.state === 'declined' || runtime?.state === 'expired';
+  const locked = isFloorLocked(state, quest);
   const remaining = runtime ? remainingMinutes(runtime, now) : quest.timer.minutes;
   const progress = running && runtime?.expiresAt ? 1 - remaining / quest.timer.minutes : 0;
 
-  const primaryLabel = done ? 'Done' : running ? 'Done' : runtime?.state === 'accepted' ? 'Start' : 'Accept';
+  // One step at a time. Accepting and starting in the same tap started the
+  // timer before the user had read the quest.
+  const primaryLabel = done
+    ? 'Done'
+    : closed
+      ? 'Done'
+      : running
+        ? 'Done'
+        : runtime?.state === 'accepted'
+          ? 'Start'
+          : 'Accept';
 
   const handlePrimary = () => {
-    if (done) {
+    if (done || closed) {
       router.back();
       return;
     }
@@ -79,7 +91,6 @@ export default function QuestScreen(): React.ReactElement {
       return;
     }
     actions.acceptQuest(quest.id);
-    actions.startQuest(quest.id);
   };
 
   return (
@@ -145,8 +156,18 @@ export default function QuestScreen(): React.ReactElement {
       </Animated.View>
 
       <View style={styles.actions}>
-        <Button label={primaryLabel} onPress={handlePrimary} variant="primary" />
-        {!running && !done ? (
+        {locked && !running && !done ? (
+          <Text variant="caption" color={colors['text-3']} align="center">
+            The floor above has to be cleared first.
+          </Text>
+        ) : null}
+        <Button
+          label={primaryLabel}
+          onPress={handlePrimary}
+          disabled={locked && !running && !done}
+          variant="primary"
+        />
+        {!running && !done && !closed ? (
           <Pressable
             accessibilityRole="button"
             onPress={() => actions.useTwoMinuteVersion(quest.id)}

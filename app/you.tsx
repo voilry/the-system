@@ -69,7 +69,13 @@ export default function YouScreen(): React.ReactElement {
               </Pressable>
             ))}
           </View>
-        ) : null}
+        ) : (
+          // No stats yet. The line says what the System is waiting for, so
+          // the gap reads as pending rather than broken.
+          <Text variant="body" color={colors['text-2']}>
+            Stats appear once there is evidence behind them.
+          </Text>
+        )}
 
         {state.titles.length > 0 ? (
           <View style={styles.titles}>

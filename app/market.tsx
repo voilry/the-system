@@ -23,6 +23,7 @@ export default function MarketScreen(): React.ReactElement {
   const { state, actions } = useStore();
   const [tab, setTab] = useState<'gates' | 'shop'>('shop');
   const [buying, setBuying] = useState<MarketStockItem | undefined>(undefined);
+  const [notice, setNotice] = useState<string | undefined>(undefined);
 
   const stock = useMemo(() => state.marketStock, [state.marketStock]);
 
@@ -30,6 +31,17 @@ export default function MarketScreen(): React.ReactElement {
     if (item.currency === 'gold') return state.economy.gold >= item.price;
     if (item.currency === 'keys') return state.economy.keys >= item.price;
     return state.economy.shards >= item.price;
+  };
+
+  const buy = () => {
+    if (!buying) return;
+    const result = actions.buyMarketItem(buying.id);
+    setBuying(undefined);
+    if (!result.ok) {
+      setNotice(result.error ?? 'The purchase did not go through.');
+      return;
+    }
+    setNotice(undefined);
   };
 
   return (
@@ -47,10 +59,22 @@ export default function MarketScreen(): React.ReactElement {
         <Text variant="title">Market</Text>
       </View>
 
-      <View style={styles.tabs}>
+      <View style={styles.tabs} accessibilityRole="tablist">
         <Tab label="Gates" selected={tab === 'gates'} onPress={() => setTab('gates')} />
         <Tab label="Shop" selected={tab === 'shop'} onPress={() => setTab('shop')} />
       </View>
+
+      {notice ? (
+        <Text variant="caption" color={colors.clay} style={styles.notice}>
+          {notice}
+        </Text>
+      ) : null}
+
+      {tab === 'shop' && stock.length === 0 ? (
+        <Text variant="body" color={colors['text-2']} style={styles.notice}>
+          The shelf is empty. The market restocks with the next plan.
+        </Text>
+      ) : null}
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
         {tab === 'gates' ? (
@@ -97,6 +121,7 @@ export default function MarketScreen(): React.ReactElement {
 
       <Sheet visible={Boolean(buying)} onClose={() => setBuying(undefined)} title={buying?.name}>
         <Text variant="body-l">{buying?.description}</Text>
+        {buying ? <Text variant="caption" color={colors['text-2']}>{effectLine(buying)}</Text> : null}
         <View style={styles.sheetPrice}>
           <Glyph
             name={buying?.currency === 'gold' ? 'gold' : buying?.currency === 'keys' ? 'key' : 'shard'}
@@ -109,16 +134,40 @@ export default function MarketScreen(): React.ReactElement {
         </View>
         <Button
           label="Buy"
-          onPress={() => {
-            if (buying) actions.buyMarketItem(buying.id);
-            setBuying(undefined);
-          }}
+          onPress={buy}
+          disabled={buying ? !canAfford(buying) : true}
           variant="primary"
         />
         <View style={styles.sheetSpacer} />
       </Sheet>
     </View>
   );
+}
+
+/**
+ * What the item does, in one line. The user buys an effect, not a name, so
+ * the sheet says exactly what changes.
+ */
+function effectLine(item: MarketStockItem): string {
+  switch (item.type) {
+    case 'streak-shield':
+      return 'Absorbs one missed day.';
+    case 'quest-reroll':
+      return 'Swaps one open quest for its two-minute version.';
+    case 'rest-day-pass':
+      return 'Withdraws the unfinished quests. No stakes.';
+    case 'xp-boost':
+      return `Multiplies xp by ${item.effect?.type === 'xp-boost' ? item.effect.multiplier : 1} for ${
+        item.effect?.type === 'xp-boost' ? item.effect.minutes : 0
+      } minutes.`;
+    case 'cooldown-lift':
+      return `Lifts the interrupt cooldown by ${item.effect?.type === 'lift-cooldown' ? item.effect.minutes : 0} minutes.`;
+    case 'shard-exchange':
+      return 'Trades shards for one rare or better collectible.';
+    case 'access-unlock':
+    default:
+      return 'Not available yet.';
+  }
 }
 
 function Tab({
@@ -166,6 +215,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.x2,
     marginBottom: spacing.x6,
+  },
+  notice: {
+    marginBottom: spacing.x4,
   },
   tab: {
     paddingHorizontal: spacing.x4,

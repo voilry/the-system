@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { GATE_ODDS, PITY_THRESHOLD } from '../src/engine/budgets';
 import { mulberry32 } from '../src/engine/economy';
-import { duplicateToShards, drawRarity, performPull, pityProgress } from '../src/engine/gates';
+import { duplicateToShards, drawRarity, guaranteedPull, performPull, pityProgress } from '../src/engine/gates';
 import { purchase } from '../src/engine/market';
 import { createEconomy } from '../src/engine/economy';
+import { mergeGatePool, poolRarities, setsFromPool, STARTER_GATE_POOL } from '../src/engine/gatePool';
 import type { GatePoolItem } from '../src/engine/gates';
 
 const pool: GatePoolItem[] = [
@@ -64,6 +65,64 @@ describe('gates', () => {
   it('exposes the odds that the user sees', () => {
     const total = Object.values(GATE_ODDS).reduce((sum, value) => sum + value, 0);
     expect(Math.round(total * 100) / 100).toBe(1);
+  });
+
+  it('falls back down when the pool has nothing at the drawn rarity', () => {
+    // The pool holds only commons, so a legendary draw cannot be paid out.
+    const commons = pool.filter((item) => item.rarity === 'common');
+    const result = performPull(commons, 0, () => 0);
+    expect(result).not.toBeNull();
+    expect(result?.rarity).toBe('common');
+    expect(result?.item.rarity).toBe('common');
+  });
+
+  it('never falls back above the drawn rarity', () => {
+    // The pool has a common and a legendary but nothing in between. A rare
+    // draw must not hand out the legendary.
+    const gapped = pool.filter((item) => item.rarity === 'common' || item.rarity === 'legendary');
+    const rolls = [0.8, 0.5];
+    const result = performPull(gapped, 0, () => rolls.shift() ?? 0.5);
+    expect(result?.rarity).toBe('common');
+  });
+
+  it('pulls nothing from an empty pool', () => {
+    expect(performPull([], 0, () => 0.5)).toBeNull();
+    expect(guaranteedPull([], () => 0.5)).toBeNull();
+  });
+
+  it('guarantees a rich item through the shard exchange', () => {
+    const result = guaranteedPull(pool, () => 0);
+    expect(result).not.toBeNull();
+    expect(['rare', 'epic', 'legendary']).toContain(result?.rarity);
+  });
+});
+
+describe('the gate pool', () => {
+  it('never leaves the Gate empty', () => {
+    expect(STARTER_GATE_POOL.length).toBeGreaterThanOrEqual(6);
+    expect(poolRarities(STARTER_GATE_POOL)).toContain('legendary');
+  });
+
+  it('lets the planner win on a shared id', () => {
+    const merged = mergeGatePool(STARTER_GATE_POOL, [
+      { id: 'hall:ledger', name: 'Rewritten ledger', description: 'New text.', rarity: 'rare', glyph: 'today' },
+    ]);
+    const entry = merged.find((item) => item.id === 'hall:ledger');
+    expect(entry?.name).toBe('Rewritten ledger');
+    expect(merged.length).toBe(STARTER_GATE_POOL.length);
+  });
+
+  it('adds new entries on top of the starter pool', () => {
+    const merged = mergeGatePool(STARTER_GATE_POOL, [
+      { id: 'night:lamp', name: 'Night lamp', description: 'It burns at 3am.', rarity: 'epic', glyph: 'flame' },
+    ]);
+    expect(merged.length).toBe(STARTER_GATE_POOL.length + 1);
+  });
+
+  it('groups the pool into sets', () => {
+    const sets = setsFromPool(STARTER_GATE_POOL);
+    expect(sets.length).toBe(2);
+    expect(sets.every((set) => set.size === 6)).toBe(true);
   });
 });
 

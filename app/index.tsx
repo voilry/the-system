@@ -17,6 +17,7 @@ import { Core, useReduceMotion } from '../src/components/core/Core';
 import { Dock, Screen } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
 import { currentPlan, spaceView } from '../src/domain/selectors';
+import { dateKey } from '../src/engine/timers';
 import { useAppLifecycle } from '../src/hooks/useAppLifecycle';
 import { useStore } from '../src/state/store';
 import { colors, spacing } from '../src/theme/tokens';
@@ -26,7 +27,10 @@ export default function SpaceScreen(): React.ReactElement {
   const { width } = useWindowDimensions();
   const reducedMotion = useReduceMotion();
   const [context, setContext] = useState<string | undefined>(undefined);
-  const requestedRef = useRef(false);
+  // The date the plan was last asked for. One attempt per day.
+  const attemptedRef = useRef<string | undefined>(undefined);
+  // The question card that was already shown, so it is never shown twice.
+  const presentedRef = useRef<string | undefined>(undefined);
 
   useAppLifecycle();
 
@@ -41,12 +45,32 @@ export default function SpaceScreen(): React.ReactElement {
       router.replace('/awakening');
       return;
     }
-    // The plan is asked for once. A second call would be a second model
-    // request for the same day.
-    if (requestedRef.current) return;
-    requestedRef.current = true;
+    // The plan is asked for once per day. A second call would be a second
+    // model request for the same day.
+    const today = dateKey(new Date());
+    if (attemptedRef.current === today) return;
+    attemptedRef.current = today;
     void actions.ensureTodayPlan();
   }, [ready, state.profile.onboarded, state.plans, actions]);
+
+  // A question card waits in the queue and is shown over Space. It never
+  // covers a running quest.
+  const queuedQuestion = state.questionQueue[0];
+  const questRunning = useMemo(
+    () =>
+      Object.values(state.questRuntimes).some(
+        (runtime) => runtime.state === 'accepted' || runtime.state === 'in-progress',
+      ),
+    [state.questRuntimes],
+  );
+
+  useEffect(() => {
+    if (!queuedQuestion) return;
+    if (questRunning) return;
+    if (presentedRef.current === queuedQuestion) return;
+    presentedRef.current = queuedQuestion;
+    router.push({ pathname: '/question', params: { cardId: queuedQuestion } });
+  }, [queuedQuestion, questRunning]);
 
   const coreSize = Math.round(width * 0.38);
 

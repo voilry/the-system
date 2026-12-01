@@ -116,6 +116,16 @@ One JSON object matching the plan schema. No prose. No markdown fence.
     }
   },
   "gateTheme": "string",
+  "gatePool": [
+    {
+      "id": "set id:entry id",
+      "name": "the collectible name",
+      "description": "one line about what it is",
+      "rarity": "common | rare | epic | legendary",
+      "glyph": "space | today | vault | you | xp | gold | key | shard | flame",
+      "hint": "the cryptic hint shown while it is locked"
+    }
+  ],
   "marketStock": [
     {
       "id": "string",
@@ -144,6 +154,7 @@ One JSON object matching the plan schema. No prose. No markdown fence.
 - Every quest needs a measurable target, a timer inside the bounds, a verification method, a cue, a two-minute version, an identity vote and a need tag.
 - Every quest needs a set of reply lines.
 - The day prediction must match the average of the quest predictions.
+- The Gate pool holds six to twelve collectibles in themed sets. The id prefix names the set. The rarity is one of common, rare, epic, legendary. Code owns the odds and the pity counter.
 
 # Rules for the content
 
