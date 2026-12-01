@@ -23,7 +23,7 @@ import { Text } from '../src/components/Text';
 import { useCountUp } from '../src/hooks/useCountUp';
 import { lastOpenDate } from '../src/domain/selectors';
 import { addDaysKey, dateKey } from '../src/engine/timers';
-import { dayRewards } from '../src/engine/world';
+import { dayQuests, dayRewards } from '../src/engine/world';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 
@@ -39,7 +39,6 @@ export default function CompleteDayScreen(): React.ReactElement {
   const [note, setNote] = useState('');
   const [closedDate, setClosedDate] = useState<string | undefined>(undefined);
   const [nextDate, setNextDate] = useState<string | undefined>(undefined);
-  const [daysMissed, setDaysMissed] = useState(0);
   const navigated = useRef(false);
 
   const now = Date.now();
@@ -47,7 +46,10 @@ export default function CompleteDayScreen(): React.ReactElement {
   // return flow that is not today.
   const date = lastOpenDate(state) ?? dateKey(new Date(now));
   const plan = state.plans[date];
-  const quests = plan ? [...(plan.dungeons.flatMap((dungeon) => dungeon.floors)), ...plan.quests] : [];
+  // The day held the plan's quests and every sealed quest that was
+  // revealed. The engine owns the list, so the tally and the ceremony
+  // always count the same quests.
+  const quests = plan ? dayQuests(state, plan) : [];
 
   const done = quests.filter((quest) => {
     const runtime = state.questRuntimes[quest.id];
@@ -92,6 +94,10 @@ export default function CompleteDayScreen(): React.ReactElement {
     router.replace('/');
   }, [phase, nextDate, state.plans, state.settings.revealPlanAt]);
 
+  // The plan never arrived. The day is closed and the user is not stuck
+  // here: the next day can be written from the Space.
+  const stranded = phase === 'planning' && !planning && !state.plans[nextDate ?? ''];
+
   const handleClose = async () => {
     const debrief =
       mood || note.trim()
@@ -102,7 +108,6 @@ export default function CompleteDayScreen(): React.ReactElement {
     const next = addDaysKey(date, 1);
     setClosedDate(date);
     setNextDate(next);
-    setDaysMissed(missed);
     setPhase('planning');
     // The close triggers the planning call. The Core pulses until it lands.
     void actions.requestPlan(next, missed);
@@ -187,7 +192,7 @@ export default function CompleteDayScreen(): React.ReactElement {
                   accessibilityLabel="Planning the next day"
                 />
                 <Text variant="caption" color={colors['text-3']} align="center">
-                  {planning ? 'Writing the next day.' : 'Ready.'}
+                  {planning ? 'Writing the next day.' : stranded ? 'No plan yet.' : 'Ready.'}
                 </Text>
               </Animated.View>
             ) : null}
@@ -198,6 +203,9 @@ export default function CompleteDayScreen(): React.ReactElement {
       <View style={styles.actions}>
         {phase === 'debrief' ? (
           <Button label="Close the day" onPress={() => void handleClose()} variant="primary" />
+        ) : null}
+        {stranded ? (
+          <Button label="Continue" onPress={() => router.replace('/')} variant="primary" />
         ) : null}
       </View>
     </KeyboardAvoidingView>

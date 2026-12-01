@@ -35,11 +35,15 @@ export interface DigestInput {
 }
 
 export function buildDayDigest(input: DigestInput): DayDigest {
+  // The lookup covers the sealed content too. A revealed interrupt is a
+  // quest the day held, so the digest has to be able to name it — the raw
+  // id would tell the planner nothing.
   const questById = new Map(
-    [...input.plan.dungeons.flatMap((dungeon) => dungeon.floors), ...input.plan.quests].map((quest) => [
-      quest.id,
-      quest,
-    ]),
+    [
+      ...input.plan.dungeons.flatMap((dungeon) => dungeon.floors),
+      ...input.plan.quests,
+      ...input.plan.sealed.flatMap((event) => (event.quest ? [event.quest] : [])),
+    ].map((quest) => [quest.id, quest]),
   );
 
   const quests = input.quests.map((runtime) => {

@@ -45,6 +45,16 @@ export function addDaysKey(key: string, days: number): string {
   return dateKey(new Date(year, month - 1, day + days));
 }
 
+/**
+ * plan.md 6.2 — the days one planning call covers.
+ *
+ * One day by default, two when the user asks for a longer plan.
+ */
+export function dateWindow(start: string, count: number): string[] {
+  const length = Math.max(1, Math.min(2, Math.floor(count)));
+  return Array.from({ length }, (_, index) => addDaysKey(start, index));
+}
+
 /** ISO week key used for weekly caps and the weekly review. */
 export function weekKey(date: Date): string {
   const target = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
@@ -131,6 +141,33 @@ export function remainingMinutes(runtime: QuestRuntime, now: number): number {
   return Math.ceil(remainingMs / MINUTE_MS);
 }
 
+/**
+ * What the timer says on the screen. A finish-by quest is about a clock
+ * time, not a length: "By 18:00". A start-within quest is about a window:
+ * "45 min".
+ */
+export function questTimerLabel(quest: Quest): string {
+  if (quest.timer.kind === 'finish-by' && quest.timer.deadline) return `By ${quest.timer.deadline}`;
+  return `${quest.timer.minutes} min`;
+}
+
+/**
+ * How much of the quest's window is gone. The window is measured from the
+ * moment the quest was accepted, so a finish-by quest fills the ring between
+ * the acceptance and the deadline instead of standing still.
+ */
+export function questProgress(runtime: QuestRuntime, quest: Quest, now: number): number {
+  if (!runtime.expiresAt) return 0;
+  const total = runtime.acceptedAt
+    ? runtime.expiresAt - runtime.acceptedAt
+    : quest.timer.minutes * MINUTE_MS;
+  if (total <= 0) return 0;
+  const left = runtime.expiresAt - now;
+  const fraction = 1 - left / total;
+  if (!Number.isFinite(fraction)) return 0;
+  return Math.max(0, Math.min(1, fraction));
+}
+
 /** Has the quest run out of time? */
 export function isExpired(runtime: QuestRuntime, now: number): boolean {
   if (runtime.state === 'completed' || runtime.state === 'partial') return false;
@@ -172,4 +209,32 @@ export function dateRange(fromKey: string, toKey: string): string[] {
     guard += 1;
   }
   return out;
+}
+
+const MONTH_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/**
+ * A date key as the user would say it: "Jan 5". The year is added only when
+ * it is not the current one, so a recent day stays short.
+ */
+export function formatDayKey(key: string, now: Date = new Date()): string {
+  const date = new Date(`${key}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return key;
+  const month = MONTH_NAMES[date.getMonth()] ?? '';
+  const label = `${month} ${date.getDate()}`;
+  if (date.getFullYear() !== now.getFullYear()) return `${label}, ${date.getFullYear()}`;
+  return label;
 }

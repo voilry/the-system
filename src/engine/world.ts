@@ -8,13 +8,19 @@
  */
 
 import {
+  budgetLeft,
+  DAY_BUDGET_LIMITS,
   DAY_RULES,
   INTERRUPT_RULES,
   MODE_RULES,
+  NO_BUDGET_USE,
   PLAN_LIMITS,
   SAFETY_FLOOR,
   TAPER,
   TWO_MINUTE_TARGET_MINUTES,
+  spendBudget,
+  type BudgetKind,
+  type BudgetUse,
 } from './budgets';
 import { buildDayDigest, dayLabel } from './digest';
 import {
@@ -30,6 +36,8 @@ import {
 } from './economy';
 import { performPull, toCodexEntry, duplicateToShards, guaranteedPull, type GatePoolItem, type GatePullResult } from './gates';
 import { mergeGatePool, setsFromPool, STARTER_GATE_POOL } from './gatePool';
+import { overrideRules } from './overrides';
+import { bookIds, uniquePlanIds } from './planIds';
 import { purchase } from './market';
 import { canTransitionDay, canTransitionDungeon, canTransitionQuest, transitionDay, transitionDungeon, transitionQuest } from './stateMachines';
 import {
@@ -40,9 +48,11 @@ import {
   dateRange,
   daysBetween,
   isQuietTime,
+  MINUTE_MS,
   weekKey,
 } from './timers';
 import type {
+  AwakeningOutput,
   CodexEntry,
   CodexSet,
   DayDigest,
@@ -61,6 +71,7 @@ import type {
   QuestRuntime,
   QuestState,
   Rank,
+  SealedEvent,
   Signal,
   SignalType,
   StatEntry,
@@ -90,6 +101,15 @@ export interface Profile {
   baseline: string;
   schedule: string;
   failures: string;
+  /**
+   * plan.md 10.3 — "A profile on the user, written slowly and used
+   * constantly: goals, constraints, patterns, what works, what fails, what
+   * to avoid."
+   */
+  constraints: string[];
+  works: string[];
+  fails: string[];
+  avoid: string[];
   needsMap: NeedArea[];
   observations: string[];
   persona: PersonaId;
@@ -99,6 +119,12 @@ export interface Profile {
   worldPhase: WorldPhase;
   /** True once the Awakening has been completed. */
   onboarded: boolean;
+  /**
+   * plan.md 10.1 — "The AI distills it into the profile and archives the
+   * original." Set when the letter has been distilled. A rewritten letter
+   * clears it, and the letter is distilled again.
+   */
+  distilledAt?: number;
   createdAt: string;
 }
 
@@ -111,6 +137,11 @@ export interface Settings {
   sharedUsage: boolean;
   sharedHealth: boolean;
   haptics: boolean;
+  /**
+   * design.md 9: sound is optional and off by default in v1. The preference
+   * is kept so a later version can honour it, but the app ships silent and
+   * there is no sound toggle on the Settings screen.
+   */
   sound: boolean;
   notifications: boolean;
   override?: UserOverride;
@@ -155,14 +186,18 @@ export interface WorldState {
   lastPlan?: Plan;
   /** Set while a planning call is in flight. */
   planning: boolean;
-  /** Set when the last planning call failed and the fallback is running. */
-  usingFallback: boolean;
+  /** Mid-day AI wakes used today. plan.md 14.3: they are rare. */
+  midDayWakes: number;
+  /** The wake triggers that already fired today. */
+  wakeTriggersFired: string[];
   /** The most recent Gate pull, used by the reveal moment. */
   lastPull?: GatePullResult;
   /** The missed days and what they cost, shown on the Return screen. */
   missedTally?: MissedTally;
   /** Date key of the last weekly review. */
   lastReviewAt?: string;
+  /** What the live day has spent of its budgets. */
+  budget?: DayBudget;
 }
 
 /** plan.md 5.5 — the facts of the gap, so the Return screen can state them. */
@@ -171,6 +206,22 @@ export interface MissedTally {
   xpLost: number;
   goldLost: number;
   rankDrop: boolean;
+}
+
+/**
+ * plan.md 14.3 — what the day has spent of its budgets.
+ *
+ * The plan is checked when it is written, but the day also spends things
+ * while it runs: an interrupt the System fires, a question card it asks, a
+ * hidden quest it springs, a rewrite it asks for. The ledger is what the
+ * day has actually spent, and it is the last word: a budget that is spent
+ * stays spent, whatever the plan asked for.
+ */
+export interface DayBudget {
+  /** The date the ledger belongs to. */
+  date: string;
+  /** What the day has spent. */
+  used: BudgetUse;
 }
 
 /* ------------------------------------------------------------------ *
@@ -185,6 +236,10 @@ export function defaultProfile(now: number): Profile {
     baseline: '',
     schedule: '',
     failures: '',
+    constraints: [],
+    works: [],
+    fails: [],
+    avoid: [],
     needsMap: [],
     observations: [],
     persona: 'system',
@@ -233,7 +288,9 @@ export function createWorld(now: number = Date.now()): WorldState {
     signals: [],
     history: [],
     planning: false,
-    usingFallback: false,
+    midDayWakes: 0,
+    wakeTriggersFired: [],
+    budget: undefined,
   };
 }
 
@@ -245,13 +302,81 @@ export function activePlan(state: WorldState): Plan | undefined {
   return state.activePlanDate ? state.plans[state.activePlanDate] : undefined;
 }
 
+/**
+ * What the live day has spent of its budgets.
+ *
+ * A day with no ledger has spent nothing. The ledger belongs to one day:
+ * a new day starts with a full set of budgets.
+ */
+export function budgetUsed(state: WorldState): BudgetUse {
+  return state.budget?.used ?? NO_BUDGET_USE;
+}
+
+/** How much of one budget the day has left. */
+export function dayBudgetLeft(state: WorldState, kind: BudgetKind): number {
+  return budgetLeft(budgetUsed(state), kind);
+}
+
+/**
+ * The question cards the user actually saw today.
+ *
+ * A card that is still waiting in the queue has not been seen yet, so it is
+ * not counted here: it is counted as pending instead. The answers of earlier
+ * days are left out, because the day they belong to is over.
+ */
+export function shownQuestions(state: WorldState, date: string): number {
+  const openedAt = state.days[date]?.openedAt ?? 0;
+  const answered = state.questionAnswers.filter((answer) => answer.at >= openedAt).length;
+  return answered + state.questionSkips.length;
+}
+
+/**
+ * Spend one unit of a budget.
+ *
+ * A budget that is spent stays spent: the call returns the world unchanged
+ * when there is nothing left, so the caller can refuse the action.
+ */
+export function spendDayBudget(state: WorldState, kind: BudgetKind, amount = 1): WorldState {
+  const used = budgetUsed(state);
+  if (budgetLeft(used, kind) <= 0) return state;
+  const date = state.activePlanDate ?? dateKey(new Date());
+  return {
+    ...state,
+    budget: { date, used: spendBudget(used, kind, amount) },
+  };
+}
+
 export function planQuests(plan: Plan): Quest[] {
   return [...plan.dungeons.flatMap((dungeon) => dungeon.floors), ...plan.quests];
 }
 
+/**
+ * The quests carried by sealed events. They stay invisible until the event
+ * fires, but they are real quests once they do: they can be accepted, run,
+ * completed and paid like any other.
+ */
+export function sealedQuests(plan: Plan): Quest[] {
+  return plan.sealed
+    .map((event) => event.quest)
+    .filter((quest): quest is Quest => Boolean(quest));
+}
+
+/**
+ * Every quest the day actually held: the plan's own quests and the sealed
+ * quests that were revealed. A sealed quest nobody ever saw is not part of
+ * the day, so it is not in the tally and it carries no stakes.
+ */
+export function dayQuests(state: WorldState, plan: Plan): Quest[] {
+  const revealed = sealedQuests(plan).filter((quest) => state.questRuntimes[quest.id]);
+  return [...planQuests(plan), ...revealed];
+}
+
 export function findQuest(plan: Plan | undefined, questId: string): Quest | undefined {
   if (!plan) return undefined;
-  return planQuests(plan).find((quest) => quest.id === questId);
+  const own = planQuests(plan).find((quest) => quest.id === questId);
+  if (own) return own;
+  // A sealed quest is a quest like any other once it has been revealed.
+  return sealedQuests(plan).find((quest) => quest.id === questId);
 }
 
 export function findDungeon(plan: Plan | undefined, dungeonId: string): Dungeon | undefined {
@@ -270,14 +395,46 @@ function emit(state: WorldState, type: SignalType, reason: string, payload?: Rec
 /**
  * Put a validated plan on the stage. Quests start as `offered`, the day
  * starts as `active`, and the first dungeon is discovered.
+ *
+ * Two days can sit in the plan book side by side, and the model is free to
+ * write the same quest id in both. The world keeps one runtime table, so a
+ * day that goes on the stage takes its ids with it.
  */
-export function activatePlan(state: WorldState, plan: Plan, now: number): WorldState {
+export function activatePlan(state: WorldState, rawPlan: Plan, now: number): WorldState {
+  const plan = uniquePlanIds(rawPlan, bookIds(state.plans, rawPlan.date));
+  const own = planQuests(plan);
+  const ownIds = new Set(own.map((quest) => quest.id));
+
+  // The runtimes of the day being activated start fresh. The runtimes of
+  // another day that is still open are kept: a staged second day can go
+  // live while the first day was never closed, and the work the user did in
+  // that day must not disappear. Settled runtimes are dropped — the digest
+  // already holds them.
   const questRuntimes: Record<string, QuestRuntime> = {};
-  for (const quest of planQuests(plan)) {
+  for (const [id, runtime] of Object.entries(state.questRuntimes)) {
+    if (ownIds.has(id)) continue;
+    if (runtime.state === 'accepted' || runtime.state === 'in-progress') {
+      questRuntimes[id] = runtime;
+    }
+  }
+  for (const quest of own) {
     questRuntimes[quest.id] = { questId: quest.id, state: 'offered', pausedMinutes: 0 };
   }
 
+  const ownDungeonIds = new Set(plan.dungeons.map((dungeon) => dungeon.id));
   const dungeonRuntimes: Record<string, DungeonRuntime> = {};
+  for (const [id, runtime] of Object.entries(state.dungeonRuntimes)) {
+    if (ownDungeonIds.has(id)) continue;
+    if (
+      runtime.state === 'discovered' ||
+      runtime.state === 'open' ||
+      runtime.state === 'entered' ||
+      runtime.state === 'floor-cleared' ||
+      runtime.state === 'boss'
+    ) {
+      dungeonRuntimes[id] = runtime;
+    }
+  }
   for (const dungeon of plan.dungeons) {
     dungeonRuntimes[dungeon.id] = {
       dungeonId: dungeon.id,
@@ -314,7 +471,16 @@ export function activatePlan(state: WorldState, plan: Plan, now: number): WorldS
     marketStock: plan.marketStock.length > 0 ? plan.marketStock : state.marketStock,
     questionQueue: plan.questionCards.map((card) => card.id),
     questionSkips: [],
-    usingFallback: false,
+    // A new day starts with a fresh mid-day wake budget.
+    midDayWakes: 0,
+    wakeTriggersFired: [],
+    // A new day starts with a fresh set of budgets. The plan's own question
+    // cards are on the stage from the first moment, so they are spent from
+    // the first moment too.
+    budget: {
+      date: plan.date,
+      used: { ...NO_BUDGET_USE, questions: plan.questionCards.length },
+    },
   };
 
   next = emit(next, 'schedule_trigger_fired', 'plan live', { date: plan.date });
@@ -473,7 +639,8 @@ export function declineQuest(state: WorldState, questId: string, now: number): W
 
   const quest = findQuest(activePlan(state), questId);
   let economy = state.economy;
-  if (quest?.stakes) {
+  // An override voids the stakes. Declining is not a failure today.
+  if (quest?.stakes && !overrideRules(state.settings.override).voidStakes) {
     const penalty = questStakesPenalty(
       economy,
       quest.stakes,
@@ -494,15 +661,35 @@ export function declineQuest(state: WorldState, questId: string, now: number): W
   return emit(updated, 'quest_declined', 'quest declined', { questId });
 }
 
-/** Use the two-minute version of a quest. */
+/**
+ * Use the two-minute version of a quest.
+ *
+ * The two-minute version is a smaller quest with its own clock: two minutes,
+ * not the hour the plan asked for. It goes through the same door as every
+ * other quest — accepted, then running — so the state machine still holds.
+ */
 export function useTwoMinuteVersion(state: WorldState, questId: string, now: number): WorldState {
   const runtime = state.questRuntimes[questId];
   if (!runtime) return state;
+
+  const accepted = transitionQuest(runtime.state, 'accepted');
+  if (!accepted.ok) return state;
+  const started = transitionQuest(accepted.state, 'in-progress');
+  if (!started.ok) return state;
+
+  const expiresAt = now + TWO_MINUTE_TARGET_MINUTES * MINUTE_MS;
   return {
     ...state,
     questRuntimes: {
       ...state.questRuntimes,
-      [questId]: { ...runtime, usedTwoMinute: true, startedAt: now, state: 'in-progress' },
+      [questId]: {
+        ...runtime,
+        state: started.state,
+        usedTwoMinute: true,
+        acceptedAt: runtime.acceptedAt ?? now,
+        startedAt: now,
+        expiresAt,
+      },
     },
   };
 }
@@ -613,7 +800,7 @@ export function expireQuests(state: WorldState, now: number): WorldState {
   const questRuntimes = { ...state.questRuntimes };
   let changed = false;
 
-  for (const quest of planQuests(plan)) {
+  for (const quest of dayQuests(state, plan)) {
     const runtime = questRuntimes[quest.id];
     if (!runtime) continue;
     if (runtime.state === 'completed' || runtime.state === 'partial') continue;
@@ -627,7 +814,9 @@ export function expireQuests(state: WorldState, now: number): WorldState {
     questRuntimes[quest.id] = { ...runtime, state: transition.state };
     changed = true;
 
-    if (quest.stakes) {
+    // An override voids the stakes. The user is not punished for being sick,
+    // traveling or in exams.
+    if (quest.stakes && !overrideRules(state.settings.override).voidStakes) {
       const penalty = questStakesPenalty(
         economy,
         quest.stakes,
@@ -658,6 +847,50 @@ export interface EventContext {
 }
 
 /**
+ * Evaluate one plan condition.
+ *
+ * The same conditions drive the contingency rules and the wake triggers, so
+ * they are evaluated in one place. Code owns this: the AI writes the
+ * condition, the phone decides whether it holds.
+ */
+export function conditionHolds(
+  condition: Plan['contingencies'][number]['condition'],
+  plan: Plan,
+  questRuntimes: Record<string, QuestRuntime>,
+  currentMinutes: number,
+  context: { scrollMinutes: number; completions: number; streak: number },
+): boolean {
+  switch (condition.type) {
+    case 'always':
+      return true;
+    case 'time-after':
+      return currentMinutes >= clockToMinutes(condition.time);
+    case 'time-before':
+      return currentMinutes < clockToMinutes(condition.time);
+    case 'all-quests-done-by': {
+      const quests = planQuests(plan);
+      const allDone = quests.every((quest) => {
+        const runtime = questRuntimes[quest.id];
+        return runtime && (runtime.state === 'completed' || runtime.state === 'partial');
+      });
+      return allDone && currentMinutes <= clockToMinutes(condition.time);
+    }
+    case 'quest-completed': {
+      const runtime = questRuntimes[condition.questId];
+      return runtime?.state === 'completed';
+    }
+    case 'scroll-minutes-after':
+      return context.scrollMinutes >= condition.minutes && currentMinutes >= clockToMinutes(condition.after);
+    case 'completion-count':
+      return context.completions >= condition.count && currentMinutes <= clockToMinutes(condition.before);
+    case 'streak-at-least':
+      return context.streak >= condition.days;
+    default:
+      return false;
+  }
+}
+
+/**
  * Evaluate contingencies and reveal sealed content. Hidden quests are not
  * shown until they trigger.
  */
@@ -669,6 +902,23 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
   const local = new Date(now);
   const currentMinutes = local.getHours() * 60 + local.getMinutes();
   const quiet = isQuietTime(local);
+  // plan.md 14.2: the System respects the user's override.
+  const override = overrideRules(state.settings.override);
+
+  /** An interrupt may fire only if the override allows it. */
+  const interruptsAllowed = (kind: string): boolean => {
+    if (override.suppressInterrupts) return false;
+    if (override.interruptNotBefore !== undefined && currentMinutes < override.interruptNotBefore) {
+      return false;
+    }
+    return true;
+  };
+
+  /** A sealed bonus quest may only be revealed if the override allows it. */
+  const hiddenQuestsAllowed = (): boolean => !override.suppressHiddenQuests;
+
+  /** A question card may only be asked if the override allows it. */
+  const questionsAllowed = (): boolean => !override.suppressQuestions;
 
   let next = state;
   const questRuntimes = { ...state.questRuntimes };
@@ -677,36 +927,24 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
   const questionQueue = [...state.questionQueue];
   const revealed = new Set<string>();
 
-  const conditionHolds = (condition: Plan['contingencies'][number]['condition']): boolean => {
-    switch (condition.type) {
-      case 'always':
-        return true;
-      case 'time-after':
-        return currentMinutes >= clockToMinutes(condition.time);
-      case 'time-before':
-        return currentMinutes < clockToMinutes(condition.time);
-      case 'all-quests-done-by': {
-        const quests = planQuests(plan);
-        const allDone = quests.every((quest) => {
-          const runtime = questRuntimes[quest.id];
-          return runtime && (runtime.state === 'completed' || runtime.state === 'partial');
-        });
-        return allDone && currentMinutes <= clockToMinutes(condition.time);
-      }
-      case 'quest-completed': {
-        const runtime = questRuntimes[condition.questId];
-        return runtime?.state === 'completed';
-      }
-      case 'scroll-minutes-after':
-        return context.scrollMinutes >= condition.minutes && currentMinutes >= clockToMinutes(condition.after);
-      case 'completion-count':
-        return context.completions >= condition.count && currentMinutes <= clockToMinutes(condition.before);
-      case 'streak-at-least':
-        return context.streak >= condition.days;
-      default:
-        return false;
-    }
+  /**
+   * What the day has spent of its budgets (plan.md 14.3).
+   *
+   * The ledger belongs to the live day. A ledger from another day is a
+   * leftover, and the new day starts with a full set of budgets.
+   */
+  const budget = state.budget?.date === plan.date ? { ...state.budget.used } : { ...NO_BUDGET_USE };
+  let spent = false;
+  const spend = (kind: BudgetKind): boolean => {
+    if (budgetLeft(budget, kind) <= 0) return false;
+    budget[kind] += 1;
+    spent = true;
+    return true;
   };
+
+  const conditionHoldsNow = (
+    condition: Plan['contingencies'][number]['condition'],
+  ): boolean => conditionHolds(condition, plan, questRuntimes, currentMinutes, context);
 
   const inWindow = (event: Plan['sealed'][number]): boolean => {
     const start = clockToMinutes(event.window.start);
@@ -719,7 +957,7 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
   const firedRules = new Set<string>();
   for (const rule of plan.contingencies) {
     if (rule.fired) continue;
-    if (!conditionHolds(rule.condition)) continue;
+    if (!conditionHoldsNow(rule.condition)) continue;
 
     const event = plan.sealed.find((entry) => entry.id === rule.effect.refId);
     // A rule that points at nothing never fires. It stays armed so a later
@@ -732,27 +970,53 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
     let fired = false;
 
     if (rule.effect.type === 'fire-interrupt' || rule.effect.type === 'reveal') {
-      if (event.quest) {
-        questRuntimes[event.quest.id] = {
-          questId: event.quest.id,
-          state: 'offered',
-          pausedMinutes: 0,
-          sealed: true,
-        };
-        fired = true;
-        const index = interrupts.findIndex((interrupt) => interrupt.id === event.id);
-        const current = index >= 0 ? interrupts[index] : undefined;
-        if (index >= 0 && current) interrupts[index] = { ...current, state: 'armed' };
+      // An interrupt is the System speaking out of turn. A sealed bonus
+      // quest is content the plan already promised. The override knows the
+      // difference.
+      const blocked =
+        event.kind === 'interrupt' ? !interruptsAllowed(event.kind) : !hiddenQuestsAllowed();
+      if (event.quest && !blocked) {
+        // The day spends its budget when the content is really delivered.
+        // An interrupt spends the interrupt budget, a hidden quest the nudge
+        // budget. A budget that is spent stays spent.
+        const charged = event.kind === 'interrupt' ? spend('interrupts') : spend('nudges');
+        if (charged) {
+          // A quest that is already on the stage keeps its place. A rule
+          // must never throw away the work the user has already done.
+          if (!questRuntimes[event.quest.id]) {
+            questRuntimes[event.quest.id] = {
+              questId: event.quest.id,
+              state: 'offered',
+              pausedMinutes: 0,
+              sealed: true,
+            };
+          }
+          fired = true;
+          const index = interrupts.findIndex((interrupt) => interrupt.id === event.id);
+          const current = index >= 0 ? interrupts[index] : undefined;
+          if (index >= 0 && current) {
+            // A rule that fires the interrupt shows it now: the condition was
+            // met, so the System speaks. A rule that only reveals the content
+            // leaves the interrupt armed for its own window.
+            interrupts[index] =
+              rule.effect.type === 'fire-interrupt'
+                ? { ...current, state: 'shown', firedAt: now }
+                : { ...current, state: 'armed' };
+          }
+        }
       }
     }
 
     if (rule.effect.type === 'fire-question' || rule.effect.type === 'reveal') {
-      if (event.question && !questionAnswers.some((answer) => answer.cardId === event.question?.id)) {
+      if (event.question && questionsAllowed() && !questionAnswers.some((answer) => answer.cardId === event.question?.id)) {
         // A card the user skipped is not asked again.
         if (!state.questionSkips.includes(event.question.id) && !questionQueue.includes(event.question.id)) {
-          questionQueue.push(event.question.id);
+          // The card is only asked while the day has the budget for it.
+          if (spend('questions')) {
+            questionQueue.push(event.question.id);
+            fired = true;
+          }
         }
-        fired = true;
       }
     }
 
@@ -768,16 +1032,43 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
     if (revealed.has(event.id)) continue;
     if (!inWindow(event)) continue;
     if (quiet && event.kind === 'interrupt') continue;
-    if (event.condition && !conditionHolds(event.condition)) continue;
+    if (event.condition && !conditionHoldsNow(event.condition)) continue;
 
     if (event.kind === 'interrupt' && event.quest) {
-      const index = interrupts.findIndex((interrupt) => interrupt.id === event.id);
-      if (index >= 0 && interrupts[index]?.state === 'armed') {
-        interrupts[index] = { ...interrupts[index], state: 'shown', firedAt: now };
+      // The check is nested, not an early exit: an event may carry a
+      // question as well, and the question has its own rule.
+      if (interruptsAllowed(event.kind)) {
+        const index = interrupts.findIndex((interrupt) => interrupt.id === event.id);
+        if (index >= 0 && interrupts[index]?.state === 'armed' && spend('interrupts')) {
+          interrupts[index] = { ...interrupts[index], state: 'shown', firedAt: now };
+          // A quest that is already on the stage keeps its place: the work
+          // the user has done on it is never thrown away.
+          if (!questRuntimes[event.quest.id]) {
+            questRuntimes[event.quest.id] = {
+              questId: event.quest.id,
+              state: 'offered',
+              pausedMinutes: 0,
+              sealed: true,
+            };
+          }
+          revealed.add(event.id);
+        }
+      }
+    }
+
+    // A hidden quest joins the day when its window opens. It is not an
+    // interrupt: nothing is said, the quest simply appears.
+    if (event.kind === 'hidden-quest' && event.quest) {
+      // A quest that is already on the stage has spent its budget. The
+      // event is looked at again on every tick, and the day must not pay
+      // for the same quest twice.
+      const known = Boolean(questRuntimes[event.quest.id]);
+      if (!known && hiddenQuestsAllowed() && spend('nudges')) {
         questRuntimes[event.quest.id] = {
           questId: event.quest.id,
           state: 'offered',
           pausedMinutes: 0,
+          sealed: true,
         };
         revealed.add(event.id);
       }
@@ -785,11 +1076,13 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
 
     // A sealed question waits in the queue and is shown over Space.
     if (event.kind === 'question' && event.question) {
-      const answered = questionAnswers.some((answer) => answer.cardId === event.question?.id);
-      const skipped = state.questionSkips.includes(event.question.id);
-      if (!answered && !skipped && !questionQueue.includes(event.question.id)) {
-        questionQueue.push(event.question.id);
-        revealed.add(event.id);
+      if (questionsAllowed()) {
+        const answered = questionAnswers.some((answer) => answer.cardId === event.question?.id);
+        const skipped = state.questionSkips.includes(event.question.id);
+        if (!answered && !skipped && !questionQueue.includes(event.question.id) && spend('questions')) {
+          questionQueue.push(event.question.id);
+          revealed.add(event.id);
+        }
       }
     }
   }
@@ -810,7 +1103,242 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
       },
     },
   };
+  // The ledger only moves when the day spends something. A tick that changes
+  // nothing must not write a new world, or the app would save on every tick.
+  if (spent) {
+    updated.budget = { date: plan.date, used: budget };
+  }
   return updated;
+}
+
+/**
+ * The Plan reveal has played for this day.
+ *
+ * design.md 15.7: the reveal plays once, when the plan goes live. The mark
+ * lives on the day, so a tick, a return to the Space or a restart cannot
+ * put the user back in front of it.
+ */
+export function markRevealShown(state: WorldState, date: string, now: number): WorldState {
+  const day = state.days[date];
+  if (!day || day.revealShownAt !== undefined) return state;
+  return {
+    ...state,
+    days: { ...state.days, [date]: { ...day, revealShownAt: now } },
+  };
+}
+
+/**
+ * plan.md 6.4 — a mid-day wake.
+ *
+ * The plan may declare the rare conditions under which the System is allowed
+ * to call the model again while the day is running. Code evaluates the
+ * condition and the budget; the AI only writes the condition.
+ */
+export function wakeTriggerFiring(
+  state: WorldState,
+  context: EventContext,
+): Plan['wakeTriggers'][number] | undefined {
+  const plan = activePlan(state);
+  if (!plan) return undefined;
+  if (state.midDayWakes >= PLAN_LIMITS.maxMidDayWakesPerDay) return undefined;
+  // The ledger is the last word on the budget.
+  if (dayBudgetLeft(state, 'midDayWakes') <= 0) return undefined;
+
+  const local = new Date(context.now);
+  const currentMinutes = local.getHours() * 60 + local.getMinutes();
+  return plan.wakeTriggers.find((trigger) => {
+    if (state.wakeTriggersFired.includes(trigger.id)) return false;
+    if (!trigger.condition) return false;
+    return conditionHolds(trigger.condition, plan, state.questRuntimes, currentMinutes, context);
+  });
+}
+
+/**
+ * The sealed content of an amended day.
+ *
+ * The day keeps the sealed events it already has: a fired interrupt never
+ * fires twice, and a question the user already answered stays answered. The
+ * rewrite may add new ones, but only while the day's budget allows — the
+ * budgets are frozen and code-owned (plan.md 13).
+ *
+ * A new sealed event is skipped when its quest is one the day already runs.
+ * The runtime table is keyed by quest id, so two live quests cannot share
+ * one.
+ *
+ * `questionRoom` is how many question cards the day may still take. It is
+ * what the day has left after the cards the user has already seen and the
+ * ones still waiting in the queue, so a rewrite can never push the day over
+ * the cap.
+ */
+function mergeSealedForDay(
+  current: Plan,
+  next: Plan,
+  liveIds: ReadonlySet<string> = new Set(),
+  questionRoom: number = PLAN_LIMITS.maxQuestionCardsPerDay,
+): SealedEvent[] {
+  const known = new Set(current.sealed.map((event) => event.id));
+  const merged: SealedEvent[] = [];
+
+  // The rewrite's own question cards take part in the day's question budget.
+  let interrupts = 0;
+  let questions = 0;
+
+  const take = (event: SealedEvent): boolean => {
+    if (event.kind === 'interrupt') {
+      if (interrupts >= PLAN_LIMITS.maxInterruptEventsPerDay) return false;
+      interrupts += 1;
+      return true;
+    }
+    if (event.kind === 'question' && event.question) {
+      if (questions >= questionRoom) return false;
+      questions += 1;
+      return true;
+    }
+    return true;
+  };
+
+  for (const event of current.sealed) {
+    if (take(event)) merged.push(event);
+  }
+  for (const event of next.sealed) {
+    if (known.has(event.id)) continue;
+    if (event.quest && liveIds.has(event.quest.id)) continue;
+    if (take(event)) merged.push(event);
+  }
+  return merged;
+}
+
+/**
+ * Rewrite the rest of the day.
+ *
+ * The quests that are live or settled stay exactly where they are. The ones
+ * that were never taken up come off the table, and the new plan takes their
+ * place. The plan becomes `amended` (plan.md 14.2): the day is still the
+ * same day, with new content.
+ */
+export function amendPlan(state: WorldState, next: Plan, now: number): WorldState {
+  const current = activePlan(state);
+  if (!current) return state;
+
+  const questRuntimes = { ...state.questRuntimes };
+  const carried: Quest[] = [];
+
+  for (const quest of planQuests(current)) {
+    const runtime = questRuntimes[quest.id];
+    if (!runtime) continue;
+    if (runtime.state === 'offered') {
+      // Taken off the table. No stakes: the System rewrote the day.
+      questRuntimes[quest.id] = { ...runtime, state: 'expired' };
+      continue;
+    }
+    // The quest is live or settled. It stays, and it keeps its place in the
+    // plan so the tally and the digest stay honest.
+    carried.push({ ...quest, floorId: undefined });
+  }
+
+  const carriedIds = new Set(carried.map((quest) => quest.id));
+
+  // A revealed sealed quest is live too. Its id must not be taken by the
+  // rewrite: the runtime table is keyed by quest id, so a second quest with
+  // the same id would overwrite the work already done on the first one.
+  const liveIds = new Set(carriedIds);
+  for (const quest of sealedQuests(current)) {
+    if (questRuntimes[quest.id]) liveIds.add(quest.id);
+  }
+
+  const dungeons = next.dungeons.map((dungeon) => ({
+    ...dungeon,
+    floors: dungeon.floors.filter((floor) => !liveIds.has(floor.id)),
+  }));
+  const incoming = planQuests({ ...next, dungeons, quests: next.quests }).filter(
+    (quest) => !liveIds.has(quest.id),
+  );
+
+  // The sealed content of an amended day.
+  //
+  // The day keeps what it already has: a fired interrupt never fires twice
+  // and a question the user already answered stays answered. The rewrite may
+  // add new sealed content, but only while the day's budget allows.
+  //
+  // The question cards the day already put in front of the user are spent.
+  // A card still waiting in the queue is kept: the user is going to see it,
+  // and the rewrite is not allowed to take it away.
+  const shown = shownQuestions(state, current.date);
+  const keptQueue = state.questionQueue.filter((id) =>
+    current.sealed.some((event) => event.question?.id === id),
+  );
+  const room = Math.max(0, DAY_BUDGET_LIMITS.questions - shown - keptQueue.length);
+  const cards = next.questionCards.slice(0, room);
+
+  const merged = mergeSealedForDay(current, next, liveIds, room - cards.length);
+
+  for (const quest of incoming) {
+    questRuntimes[quest.id] = { questId: quest.id, state: 'offered', pausedMinutes: 0 };
+  }
+
+  const dungeonRuntimes = { ...state.dungeonRuntimes };
+  for (const dungeon of dungeons) {
+    dungeonRuntimes[dungeon.id] = {
+      dungeonId: dungeon.id,
+      state: 'discovered',
+      currentFloorIndex: 0,
+    };
+  }
+
+  const interrupts: InterruptRuntime[] = merged
+    .filter((event) => event.kind === 'interrupt')
+    .map((event) => {
+      // An interrupt the day already knows keeps its state. A declined
+      // interrupt never fires a second time.
+      const prior = state.interrupts.find((entry) => entry.id === event.id);
+      return prior
+        ? { ...prior, questId: event.quest?.id ?? prior.questId }
+        : { id: event.id, questId: event.quest?.id ?? event.id, state: 'armed' };
+    });
+
+  const amended: Plan = {
+    ...next,
+    date: current.date,
+    dungeons,
+    quests: [...carried, ...next.quests.filter((quest) => !liveIds.has(quest.id))],
+    state: 'amended',
+    // The sealed content of the day stands: what already fired stays fired,
+    // and the rewrite may only add to it while the budget allows.
+    sealed: merged,
+    // The cards the rewrite brought, within the day's question budget.
+    questionCards: cards,
+    // The old rules are spent. The new plan brings its own.
+    contingencies: next.contingencies,
+  };
+
+  const gatePool = mergeGatePool(
+    state.gatePool.length > 0 ? state.gatePool : STARTER_GATE_POOL,
+    next.gatePool,
+  );
+
+  const updated: WorldState = {
+    ...state,
+    plans: { ...state.plans, [current.date]: amended },
+    questRuntimes,
+    dungeonRuntimes,
+    interrupts,
+    // A card that was already waiting stays waiting.
+    questionQueue: [...keptQueue, ...cards.map((card) => card.id)],
+    gatePool,
+    codexSets: setsFromPool(gatePool),
+    marketStock: next.marketStock.length > 0 ? next.marketStock : state.marketStock,
+    midDayWakes: state.midDayWakes + 1,
+    // The rewrite itself is a spend: the day asked the model to speak again.
+    budget: {
+      date: current.date,
+      used: {
+        ...budgetUsed(state),
+        questions: shown + keptQueue.length + cards.length,
+        midDayWakes: state.midDayWakes + 1,
+      },
+    },
+  };
+  return emit(updated, 'day_amended', 'the day was rewritten', { date: current.date });
 }
 
 /** Accept an interrupt. The bonus draw may roll. */
@@ -931,7 +1459,7 @@ export function closeDay(
   const transition = transitionDay(day.state, 'closed');
   if (!transition.ok) return { state, digest: emptyDigest(date), tally: { done: 0, total: 0 } };
 
-  const quests = planQuests(plan);
+  const quests = dayQuests(state, plan);
   const runtimes = state.questRuntimes;
   let economy = state.economy;
 
@@ -954,7 +1482,7 @@ export function closeDay(
     if (questTransition.ok) {
       questRuntimes[quest.id] = { ...runtime, state: questTransition.state };
     }
-    if (quest.stakes) {
+    if (quest.stakes && !overrideRules(state.settings.override).voidStakes) {
       const penalty = questStakesPenalty(
         economy,
         quest.stakes,
@@ -992,7 +1520,11 @@ export function closeDay(
   const digest = buildDayDigest({
     plan,
     day,
-    quests: Object.values(questRuntimes),
+    // Only the quests the day held. A quest that a rewrite took off the
+    // table is not in the day's list, so it does not belong in the digest.
+    quests: quests
+      .map((quest) => questRuntimes[quest.id])
+      .filter((runtime): runtime is QuestRuntime => Boolean(runtime)),
     dungeons: Object.values(state.dungeonRuntimes),
     ...(debrief ? { debrief } : {}),
     ...(options.usage ? { usage: options.usage } : {}),
@@ -1015,6 +1547,11 @@ export function closeDay(
     // The gap has been reconciled by closing this day. The Return screen
     // must not keep asking for the same cost.
     missedTally: undefined,
+    // An override covers the day it was set on. The next day is a new day
+    // with the usual rules, unless the user sets it again.
+    settings: { ...state.settings, override: undefined },
+    // The day is sealed. Its budgets are spent and its ledger is done.
+    budget: undefined,
   };
 
   const withSignal = emit(updated, 'day_closed', 'day closed', { date, done, total: quests.length });
@@ -1123,6 +1660,141 @@ export function markMissedDays(state: WorldState, today: string, now: number): M
 }
 
 /**
+ * Apply the Awakening distillation (plan.md 10.1).
+ *
+ * The model reads the letter and writes down what it learned: the profile,
+ * the needs map, the first stats and the first titles. Code owns the limits
+ * and never trusts the numbers: a stat has to name the evidence that moves
+ * it, and a needs area has to carry its evidence.
+ */
+export function applyAwakening(
+  state: WorldState,
+  output: AwakeningOutput,
+  now: number,
+): WorldState {
+  let next = state;
+
+  if (output.profile) {
+    const distilled = output.profile;
+    // The user's own words are the source. The model may add to them, never
+    // replace them with nothing.
+    const mergeLines = (existing: string[], added: string[] | undefined): string[] | undefined => {
+      if (!added || added.length === 0) return undefined;
+      const lines = added.map((line) => line.trim()).filter(Boolean);
+      if (lines.length === 0) return undefined;
+      return [...new Set([...existing, ...lines])];
+    };
+
+    const goals = mergeLines(next.profile.goals, distilled.goals);
+    const constraints = mergeLines(next.profile.constraints, distilled.constraints);
+    const works = mergeLines(next.profile.works, distilled.works);
+    const fails = mergeLines(next.profile.fails, distilled.fails);
+    const avoid = mergeLines(next.profile.avoid, distilled.avoid);
+    const observations = mergeLines(next.profile.observations, distilled.observations);
+
+    next = {
+      ...next,
+      profile: {
+        ...next.profile,
+        ...(goals ? { goals } : {}),
+        ...(constraints ? { constraints } : {}),
+        ...(works ? { works } : {}),
+        ...(fails ? { fails } : {}),
+        ...(avoid ? { avoid } : {}),
+        ...(observations ? { observations } : {}),
+        ...(distilled.baseline && distilled.baseline.trim().length > 0
+          ? { baseline: distilled.baseline.trim() }
+          : {}),
+        ...(distilled.schedule && distilled.schedule.trim().length > 0
+          ? { schedule: distilled.schedule.trim() }
+          : {}),
+      },
+    };
+  }
+
+  // plan.md 10.4 — the needs map is a lens, not a rulebook. Confidence
+  // starts low and the area names belong to the model.
+  if (output.needsMap && output.needsMap.length > 0) {
+    const areas = output.needsMap
+      .filter((area) => area.name.trim().length > 0)
+      .map((area) => ({
+        id: area.id.trim() || area.name.trim().toLowerCase().replace(/\s+/g, '-'),
+        name: area.name.trim(),
+        weight: clamp(area.weight, 0, 1),
+        confidence: clamp(area.confidence, 0, 1),
+        evidence: area.evidence.filter((line) => line.trim().length > 0),
+      }))
+      .slice(0, PLAN_LIMITS.maxStats);
+    if (areas.length > 0) {
+      next = { ...next, profile: { ...next.profile, needsMap: areas } };
+    }
+  }
+
+  // plan.md 7.5 — every stat declares what real evidence moves it. A stat
+  // with no evidence is a number the System never measured.
+  if (output.stats && output.stats.length > 0) {
+    const stats = [...next.stats];
+    for (const stat of output.stats) {
+      if (stat.name.trim().length === 0) continue;
+      if (stat.evidence.trim().length === 0) continue;
+      const entry: StatEntry = {
+        id: stat.id.trim() || stat.name.trim().toLowerCase().replace(/\s+/g, '-'),
+        name: stat.name.trim(),
+        value: stat.value,
+        evidence: stat.evidence.trim(),
+        delta: 0,
+        history: [stat.value],
+      };
+      const index = stats.findIndex((existing) => existing.id === entry.id);
+      const existing = index >= 0 ? stats[index] : undefined;
+      if (existing) {
+        // The stat already exists. Its history is earned and is kept.
+        stats[index] = {
+          ...entry,
+          delta: existing.delta,
+          history: existing.history.length > 0 ? existing.history : [entry.value],
+        };
+      } else {
+        stats.push(entry);
+      }
+    }
+    next = { ...next, stats: stats.slice(0, PLAN_LIMITS.maxStats) };
+  }
+
+  if (output.titles && output.titles.length > 0) {
+    const titles = [...next.titles];
+    for (const title of output.titles) {
+      if (title.name.trim().length === 0) continue;
+      if (titles.some((existing) => existing.id === title.id)) continue;
+      titles.push({
+        id: title.id.trim() || title.name.trim().toLowerCase().replace(/\s+/g, '-'),
+        name: title.name.trim(),
+        description: title.description.trim(),
+        earnedAt: dateKey(new Date(now)),
+      });
+    }
+    next = { ...next, titles };
+  }
+
+  if (output.sets && output.sets.length > 0) {
+    const sets = [...next.codexSets];
+    for (const set of output.sets) {
+      const index = sets.findIndex((existing) => existing.id === set.id);
+      if (index >= 0) sets[index] = set;
+      else sets.push(set);
+    }
+    next = { ...next, codexSets: sets };
+  }
+
+  // The distillation happened. The original letter stays archived in the
+  // profile so it can be re-read.
+  return {
+    ...next,
+    profile: { ...next.profile, distilledAt: now },
+  };
+}
+
+/**
  * Apply a weekly review (plan.md 10.6). The model rewrites the patterns and
  * the needs map; code owns the limits and writes the result down.
  */
@@ -1178,6 +1850,12 @@ export function applyWeeklyReview(
   }
 
   return { ...next, lastReviewAt: today };
+}
+
+/** Keep a number inside its range. The model does not get to leave it. */
+function clamp(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.max(min, Math.min(max, value));
 }
 
 /* ------------------------------------------------------------------ *
@@ -1412,6 +2090,34 @@ export function setMode(state: WorldState, mode: IntensityMode, today: string): 
 
 export function setPersona(state: WorldState, persona: PersonaId): WorldState {
   return { ...state, profile: { ...state.profile, persona } };
+}
+
+/**
+ * plan.md 14.2 — the user overrides the rules of the day.
+ *
+ * The override is set by the user and lasts until the day closes. While it is
+ * on, the engine voids the stakes, holds back the interrupts and the
+ * questions, and the planner writes a lighter day.
+ */
+export function setOverride(
+  state: WorldState,
+  override: UserOverride | undefined,
+): WorldState {
+  const rules = overrideRules(override);
+  const next: WorldState = {
+    ...state,
+    settings: { ...state.settings, override },
+  };
+  // Questions that are already waiting are dropped when the System is told
+  // to hold its tongue. They are not lost: the rule that queued them stays
+  // armed, so they can still arrive once the override is lifted.
+  const questionQueue = rules.suppressQuestions ? [] : state.questionQueue;
+  return emit(
+    { ...next, questionQueue },
+    'user_override_set',
+    override ? `override: ${override}` : 'override cleared',
+    override ? { override } : undefined,
+  );
 }
 
 export function updateSettings(state: WorldState, patch: Partial<Settings>): WorldState {

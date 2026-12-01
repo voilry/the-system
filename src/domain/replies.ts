@@ -1,0 +1,119 @@
+/**
+ * THE SYSTEM — the reply lines.
+ *
+ * Source of truth: docs/plan.md 7.6 ("Replies on quest completion are
+ * pre-written by the nightly plan: variants for on-time, late, partial,
+ * streak, personal best and dodged. Code picks the matching one. It costs
+ * nothing at runtime but feels personal.").
+ *
+ * The AI writes six lines for every quest. Code decides which one the user
+ * sees. The choice is a pure function of the world, so the same moment
+ * always produces the same words.
+ */
+
+import type { Plan, Quest, QuestRuntime, ReplyLineSet } from '../engine/types';
+import type { WorldState } from '../engine/world';
+
+/** The six moments a quest can end in. */
+export type ReplyMoment =
+  | 'onTime'
+  | 'late'
+  | 'partial'
+  | 'streak'
+  | 'personalBest'
+  | 'dodged';
+
+export interface ReplyContext {
+  /** The runtime of the quest, if it has one. */
+  runtime?: QuestRuntime;
+  /** The plan the quest belongs to. */
+  plan?: Plan;
+  /** The quest itself. */
+  quest?: Quest;
+  /** The world, for the streak and the best time. */
+  state?: WorldState;
+  /** The moment that just happened. */
+  moment: ReplyMoment;
+}
+
+/**
+ * The fastest a quest of this kind was ever cleared, in milliseconds.
+ *
+ * The personal best is about the same kind of work, not the same quest id:
+ * a plan writes new quest ids every night, so the id never repeats. The
+ * title is what repeats.
+ */
+export function personalBestMs(state: WorldState | undefined, quest: Quest | undefined): number | undefined {
+  if (!state || !quest) return undefined;
+  let best: number | undefined;
+  for (const digest of state.history) {
+    for (const entry of digest.quests) {
+      if (entry.title !== quest.title) continue;
+      if (entry.state !== 'completed') continue;
+      if (entry.startedAt === undefined || entry.completedAt === undefined) continue;
+      const took = entry.completedAt - entry.startedAt;
+      if (took <= 0) continue;
+      if (best === undefined || took < best) best = took;
+    }
+  }
+  return best;
+}
+
+/**
+ * The line the System says.
+ *
+ * The order matters: the specific moments win over the general ones. A
+ * quest cleared faster than ever is a personal best first and a streak
+ * second — the bigger news is the bigger news.
+ */
+export function replyLine(context: ReplyContext): string | undefined {
+  const { quest, plan, runtime, state, moment } = context;
+  if (!quest) return undefined;
+  const lines: ReplyLineSet | undefined = plan?.replyLines[quest.id];
+  if (!lines) return undefined;
+
+  if (moment === 'dodged') return lines.dodged;
+
+  if (moment === 'partial') return lines.partial;
+
+  if (moment === 'late') return lines.late;
+
+  // A personal best beats the streak, and the streak beats the plain line.
+  if (moment === 'onTime' || moment === 'streak' || moment === 'personalBest') {
+    if (runtime?.startedAt !== undefined && runtime.completedAt !== undefined) {
+      const took = runtime.completedAt - runtime.startedAt;
+      const best = personalBestMs(state, quest);
+      // The first clear of a kind has no best to beat, so it is not a
+      // personal best — there is nothing to have beaten.
+      if (best !== undefined && took > 0 && took < best) return lines.personalBest;
+    }
+    if (state && state.economy.streak > 1) return lines.streak;
+    return lines.onTime;
+  }
+
+  return lines.onTime;
+}
+
+/**
+ * The moment a quest ended in, from the world.
+ *
+ * The engine decides, not the screen: the same state always yields the
+ * same line. A quest that has not ended has no line yet, so the answer is
+ * nothing.
+ */
+export function replyMomentFor(
+  state: WorldState,
+  quest: Quest,
+  runtime: QuestRuntime | undefined,
+  now: number,
+): ReplyMoment | undefined {
+  if (!runtime) return undefined;
+  if (runtime.state === 'declined' || runtime.state === 'expired') return 'dodged';
+  if (runtime.state === 'partial') return 'partial';
+  if (runtime.state !== 'completed') return undefined;
+  // Late means it was cleared after the clock ran out. The expiry is the
+  // deadline the plan asked for.
+  if (runtime.expiresAt !== undefined && now > runtime.expiresAt) return 'late';
+  if (state.economy.streak > 1) return 'streak';
+  return 'onTime';
+}

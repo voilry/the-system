@@ -12,6 +12,7 @@
  */
 
 import type { DayDigest, Plan } from '../engine/types';
+import { overrideRules } from '../engine/overrides';
 import { scaleDownPlan, validatePlan, type ValidationContext } from '../engine/validator';
 import { consecutiveNonRestDays, type WorldState } from '../engine/world';
 import { HashedEmbeddingModel, EmbeddingIndex } from '../memory/embeddings';
@@ -28,6 +29,11 @@ export interface PlannerInput {
   settings: ProviderSettings;
   /** The date being planned, "YYYY-MM-DD". */
   date: string;
+  /**
+   * plan.md 6.2 — the days this call covers. One or two, according to the
+   * user's plan length setting.
+   */
+  dates?: string[];
   daysMissed: number;
   /** The digest of the day that was just closed. */
   digest?: DayDigest;
@@ -35,17 +41,39 @@ export interface PlannerInput {
   memory?: { files: Parameters<typeof generateMap>[0]; notes: string[] };
   /** Past notes for retrieval, with their file paths. */
   pastNotes?: Array<{ path: string; text: string }>;
+  /**
+   * plan.md 6.4 — a mid-day wake. The day is being rewritten, not written
+   * for the first time.
+   */
+  rewrite?: boolean;
   signal?: AbortSignal;
 }
 
 export interface PlannerResult {
   ok: boolean;
+  /** The first day of the plan. */
   plan?: Plan;
+  /** Every day the call produced, in order. */
+  plans?: Plan[];
   issues: string[];
   error?: string;
   usedFallback: boolean;
   usage?: CompletionResult['usage'];
   attempts: number;
+}
+
+/**
+ * The notes the retrieval may draw from.
+ *
+ * The memory files are the user's own words: the letter, the patterns, the
+ * notes to self. They are what the pre-digest searches when the day needs
+ * context. `core/` is left out: the frozen prompt is already in the system
+ * message, and the rules are not the user's history.
+ */
+export function notesFromFiles(files: Parameters<typeof generateMap>[0]): Array<{ path: string; text: string }> {
+  return files
+    .filter((file) => !file.path.startsWith('core/') && file.body.trim().length > 0)
+    .map((file) => ({ path: file.path, text: file.body }));
 }
 
 /**
@@ -122,6 +150,19 @@ function buildValidationContext(state: WorldState, digest?: DayDigest): Validati
 }
 
 /**
+ * The model may answer with one plan, with a list of plans, or with a
+ * wrapper object. All three shapes are read the same way.
+ */
+export function planCandidates(parsed: unknown): unknown[] {
+  if (Array.isArray(parsed)) return parsed;
+  if (parsed && typeof parsed === 'object') {
+    const plans = (parsed as { plans?: unknown }).plans;
+    if (Array.isArray(plans)) return plans;
+  }
+  return [parsed];
+}
+
+/**
  * Run the nightly planning call. Returns a validated plan or the scaled-down
  * fallback.
  */
@@ -129,6 +170,8 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
   const { state, settings, date, daysMissed } = input;
   const context = buildValidationContext(state, input.digest);
   const guide = personaGuide(state.profile.persona);
+  // plan.md 6.2 — one or two days per plan.
+  const dates = input.dates && input.dates.length > 0 ? input.dates : [date];
 
   const map = input.memory ? generateMap(input.memory.files).rendered : '';
   const snapshot = renderSnapshot({
@@ -140,9 +183,10 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     ).length,
     whyThisRun: daysMissed > 0 ? `${daysMissed} days missed` : 'daily plan',
     time: new Date().toISOString(),
+    ...(state.settings.override ? { override: state.settings.override } : {}),
   });
 
-  const pre = preDigest(input.pastNotes ?? [], input.digest);
+  const pre = preDigest(input.pastNotes ?? notesFromFiles(input.memory?.files ?? []), input.digest);
   const recentTitles = state.history.flatMap((entry) => entry.quests.map((quest) => quest.title));
 
   const task = nightlyPlanningPrompt({
@@ -154,7 +198,13 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
       : {}),
     daysMissed,
     recentQuestTitles: recentTitles,
-    maxDailyEffortMinutes: 180,
+    // An override makes the day lighter: the ceiling moves with it.
+    maxDailyEffortMinutes: Math.round(
+      180 * overrideRules(state.settings.override).effortFactor,
+    ),
+    ...(state.settings.override ? { override: state.settings.override } : {}),
+    dates,
+    ...(input.rewrite ? { rewrite: true } : {}),
   });
 
   const system = [
@@ -214,6 +264,7 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
           ],
         },
         input.signal,
+        dates.length,
       );
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);
@@ -228,29 +279,55 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
       continue;
     }
 
-    const result = validatePlan(parsed, context);
-    if (result.ok && result.plan) {
+    // The answer is one plan, or a list of them when the plan is two days
+    // long. Both shapes are read the same way.
+    const candidates = planCandidates(parsed);
+    const validated: Plan[] = [];
+    let failed = false;
+
+    for (const [index, candidate] of candidates.entries()) {
+      const expectedDate = dates[index];
+      const result = validatePlan(candidate, context);
+      if (!result.ok || !result.plan) {
+        failed = true;
+        issues.push(...result.issues.map((issue) => `${issue.path}: ${issue.message}`));
+        continue;
+      }
+      if (expectedDate && result.plan.date !== expectedDate) {
+        failed = true;
+        issues.push(`date: the plan is for ${result.plan.date}, not ${expectedDate}`);
+        continue;
+      }
+      validated.push(result.plan);
+    }
+
+    if (!failed && validated.length > 0) {
       return {
         ok: true,
-        plan: result.plan,
-        issues: result.issues.map((issue) => `${issue.path}: ${issue.message}`),
+        plan: validated[0],
+        plans: validated,
+        issues: issues.map((issue) => `${issue}`),
         usedFallback: false,
         usage: completion.usage,
         attempts,
       };
     }
-
-    issues.push(...result.issues.map((issue) => `${issue.path}: ${issue.message}`));
   }
 
   // plan.md 6.3b — a scaled-down version of the previous plan keeps the day running.
-  if (state.lastPlan) {
+  // A rewrite has no fallback: if the model cannot rewrite the day, the day
+  // simply stays as it is.
+  if (state.lastPlan && !input.rewrite) {
     const fallback = scaleDownPlan(state.lastPlan, state.profile.mode);
     const validated = validatePlan(fallback, context);
     if (validated.ok && validated.plan) {
+      // The fallback covers the first day only. The second day is planned by
+      // the next call, or by the starter plan.
+      const fallbackPlan = { ...validated.plan, date: dates[0] ?? date, fallback: true };
       return {
         ok: true,
-        plan: validated.plan,
+        plan: fallbackPlan,
+        plans: [fallbackPlan],
         issues,
         error: lastError,
         usedFallback: true,
@@ -279,14 +356,21 @@ export async function runWeeklyReview(input: {
   state: WorldState;
   settings: ProviderSettings;
   daysSinceReview: number;
+  /** The memory files, so the review can compact and merge them. */
+  memory?: Array<{ path: string; body: string }>;
   signal?: AbortSignal;
 }): Promise<WeeklyReviewResult> {
   const guide = personaGuide(input.state.profile.persona);
   const system = [FROZEN_SYSTEM_PROMPT, `# Persona style guide: ${guide.name}`, guide.voice].join('\n');
+  // The digests of the days under review. The review is meant to look at
+  // which quest types and timings worked, so it has to see them.
+  const digests = input.state.history.slice(-7);
   const user = weeklyReviewPrompt({
     mode: input.state.profile.mode,
     persona: input.state.profile.persona,
     daysSinceReview: input.daysSinceReview,
+    digests,
+    ...(input.memory ? { memory: input.memory } : {}),
   });
 
   try {

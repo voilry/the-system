@@ -8,7 +8,6 @@
  */
 
 import { router, useLocalSearchParams } from 'expo-router';
-import * as Haptics from 'expo-haptics';
 import React, { useEffect, useMemo } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
@@ -23,6 +22,8 @@ import { Button } from '../src/components/Button';
 import { Core } from '../src/components/core/Core';
 import { Chip } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
+import { planForSealedEvent } from '../src/domain/selectors';
+import { haptics } from '../src/services/haptics';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 
@@ -35,21 +36,19 @@ export default function InterruptScreen(): React.ReactElement {
     () => state.interrupts.find((entry) => entry.id === interruptId),
     [state.interrupts, interruptId],
   );
-  const plan = useMemo(() => {
-    const dates = Object.keys(state.plans).sort();
-    const latest = dates[dates.length - 1];
-    return latest ? state.plans[latest] : undefined;
-  }, [state.plans]);
-  const event = useMemo(
-    () => plan?.sealed.find((entry) => entry.id === interruptId),
-    [plan, interruptId],
-  );
+  // The interrupt belongs to a day. With a two-day plan book, the newest
+  // plan is not necessarily the one that fired it, so the event is looked
+  // for in every plan the world holds.
+  const event = useMemo(() => {
+    const plan = planForSealedEvent(state, interruptId);
+    return plan?.sealed.find((entry) => entry.id === interruptId);
+  }, [state, interruptId]);
   const quest = event?.quest;
 
   const ripple = useSharedValue(0);
 
   useEffect(() => {
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    haptics.notification('warning');
     ripple.value = withTiming(1, { duration: 900, easing: Easing.out(Easing.quad) });
   }, [ripple]);
 

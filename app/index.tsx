@@ -16,14 +16,23 @@ import { Button } from '../src/components/Button';
 import { Core, useReduceMotion } from '../src/components/core/Core';
 import { Dock, Screen } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
-import { currentPlan, spaceView } from '../src/domain/selectors';
+import { currentPlan, isLivePlan, spaceView } from '../src/domain/selectors';
 import { dateKey } from '../src/engine/timers';
+import { markRevealShown } from '../src/engine/world';
 import { useAppLifecycle } from '../src/hooks/useAppLifecycle';
 import { useStore } from '../src/state/store';
 import { colors, spacing } from '../src/theme/tokens';
 
+/**
+ * How long after the day opens the Plan reveal still plays.
+ *
+ * The reveal belongs to the moment the plan goes live. It is not replayed
+ * every time the app is opened, so a short window is enough.
+ */
+const REVEAL_WINDOW_MS = 10 * 60_000;
+
 export default function SpaceScreen(): React.ReactElement {
-  const { state, actions, ready } = useStore();
+  const { state, actions, ready, update } = useStore();
   const { width } = useWindowDimensions();
   const reducedMotion = useReduceMotion();
   const [context, setContext] = useState<string | undefined>(undefined);
@@ -52,6 +61,27 @@ export default function SpaceScreen(): React.ReactElement {
     attemptedRef.current = today;
     void actions.ensureTodayPlan();
   }, [ready, state.profile.onboarded, state.plans, actions]);
+
+  // The plan reveal waits for morning, then plays once, when the day opens.
+  //
+  // design.md 15.5: "The Core pulses while the plan is generated. When
+  // ready, the Plan reveal plays or waits for morning according to the
+  // setting."
+  useEffect(() => {
+    if (!ready) return;
+    if (state.settings.revealPlanAt !== 'morning') return;
+    const key = dateKey(new Date());
+    const day = state.days[key];
+    const plan = state.plans[key];
+    if (!day || !plan || !isLivePlan(plan)) return;
+    if (day.openedAt === undefined) return;
+    // The reveal plays once. The mark is on the day, so a tick, a return to
+    // the Space or a restart cannot put the user back in front of it.
+    if (day.revealShownAt !== undefined) return;
+    if (Date.now() - day.openedAt > REVEAL_WINDOW_MS) return;
+    update((previous) => markRevealShown(previous, key, Date.now()));
+    router.replace('/plan-reveal');
+  }, [ready, state.days, state.plans, state.settings.revealPlanAt, update]);
 
   // A question card waits in the queue and is shown over Space. It never
   // covers a running quest.

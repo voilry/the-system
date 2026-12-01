@@ -7,13 +7,17 @@ import {
   computeExpiry,
   dateKey,
   dateRange,
+  dateWindow,
   daysBetween,
   effectiveElapsedMinutes,
+  formatDayKey,
   isQuietTime,
   minutesToClock,
+  questProgress,
+  questTimerLabel,
   weekKey,
 } from '../src/engine/timers';
-import { validPlan } from './fixtures';
+import { quest, validPlan } from './fixtures';
 
 describe('clock helpers', () => {
   it('converts between clock strings and minutes', () => {
@@ -39,8 +43,54 @@ describe('clock helpers', () => {
     expect(addDaysKey('2026-01-01', 0)).toBe('2026-01-01');
   });
 
+  it('builds the window one planning call covers', () => {
+    expect(dateWindow('2026-01-01', 1)).toEqual(['2026-01-01']);
+    expect(dateWindow('2026-01-01', 2)).toEqual(['2026-01-01', '2026-01-02']);
+    // The plan is one or two days, never zero and never three.
+    expect(dateWindow('2026-01-01', 0)).toEqual(['2026-01-01']);
+    expect(dateWindow('2026-01-01', 7)).toEqual(['2026-01-01', '2026-01-02']);
+    expect(dateWindow('2026-12-31', 2)).toEqual(['2026-12-31', '2027-01-01']);
+  });
+
+  it('says a date the way a person would', () => {
+    const now = new Date(2026, 0, 5);
+    expect(formatDayKey('2026-01-05', now)).toBe('Jan 5');
+    expect(formatDayKey('2026-12-31', now)).toBe('Dec 31');
+    // A date from another year keeps the year.
+    expect(formatDayKey('2025-12-31', now)).toBe('Dec 31, 2025');
+    // A broken key is shown as it came in, never as "Invalid Date".
+    expect(formatDayKey('nonsense', now)).toBe('nonsense');
+  });
+
   it('shifts across a leap day', () => {
     expect(addDaysKey('2028-02-28', 1)).toBe('2028-02-29');
+  });
+
+  it('names the timer the way the quest means it', () => {
+    const start = quest({ timer: { kind: 'start-within', minutes: 45 } });
+    const finish = quest({ timer: { kind: 'finish-by', minutes: 45, deadline: '21:00' } });
+    // A finish-by quest is about a clock time, not a length.
+    expect(questTimerLabel(start)).toBe('45 min');
+    expect(questTimerLabel(finish)).toBe('By 21:00');
+  });
+
+  it('fills the ring between the acceptance and the deadline', () => {
+    const finish = quest({ timer: { kind: 'finish-by', minutes: 45, deadline: '21:00' } });
+    const accepted = Date.UTC(2026, 0, 1, 20, 0);
+    const runtime = {
+      questId: finish.id,
+      state: 'in-progress' as const,
+      pausedMinutes: 0,
+      acceptedAt: accepted,
+      expiresAt: accepted + 60 * 60_000,
+    };
+    expect(questProgress(runtime, finish, accepted)).toBe(0);
+    expect(questProgress(runtime, finish, accepted + 30 * 60_000)).toBeCloseTo(0.5);
+    expect(questProgress(runtime, finish, accepted + 60 * 60_000)).toBe(1);
+    // A quest with no timer never fills the ring.
+    expect(
+      questProgress({ questId: finish.id, state: 'accepted', pausedMinutes: 0 }, finish, accepted),
+    ).toBe(0);
   });
 
   it('builds an inclusive date range', () => {

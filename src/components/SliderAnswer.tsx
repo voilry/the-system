@@ -1,0 +1,210 @@
+/**
+ * THE SYSTEM — the slider answer.
+ *
+ * Source of truth: docs/design.md 13.6 ("Slider answers use a thick pill
+ * track with a `bone` thumb and an `ember` fill") and 21 (touch targets).
+ *
+ * The thumb is dragged. The value snaps to the step the card declares and
+ * never leaves the bounds. The stepper beside it is the same answer without
+ * a drag, so the card is usable with a screen reader and with one thumb.
+ */
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+
+import { haptics } from '../services/haptics';
+import { spring } from '../theme/springs';
+import { colors, radii, spacing } from '../theme/tokens';
+import { Text } from './Text';
+
+/** design.md 13.6 — a thick pill track. */
+const TRACK_HEIGHT = 12;
+const THUMB = 28;
+/** design.md 21 — 48dp minimum touch target. */
+const TOUCH_HEIGHT = 48;
+
+export interface SliderAnswerProps {
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  unit?: string;
+  onChange: (value: number) => void;
+}
+
+export function SliderAnswer({
+  min,
+  max,
+  step,
+  value,
+  unit,
+  onChange,
+}: SliderAnswerProps): React.ReactElement {
+  const [width, setWidth] = useState(0);
+  const bounds = useMemo(
+    () => ({ min, max: Math.max(min, max), step: step > 0 ? step : 1 }),
+    [min, max, step],
+  );
+
+  /** The value never leaves the bounds and always sits on a step. */
+  const clamp = useCallback(
+    (raw: number): number => {
+      const stepped = Math.round(raw / bounds.step) * bounds.step;
+      const rounded = Math.round(stepped * 100) / 100;
+      return Math.min(bounds.max, Math.max(bounds.min, rounded));
+    },
+    [bounds],
+  );
+
+  const percent =
+    bounds.max === bounds.min ? 0 : (clamp(value) - bounds.min) / (bounds.max - bounds.min);
+
+  // The thumb springs to its place. Every state change is a spring
+  // (design.md 10), and the reduced motion setting is honoured by
+  // Reanimated itself.
+  const position = useSharedValue(percent);
+  useEffect(() => {
+    position.value = withSpring(percent, spring('spatial-fast'));
+  }, [percent, position]);
+
+  const apply = useCallback(
+    (raw: number) => {
+      const next = clamp(raw);
+      if (next !== value) onChange(next);
+    },
+    [clamp, onChange, value],
+  );
+
+  /** A touch on the track sets the value where the finger landed. */
+  const applyX = useCallback(
+    (x: number) => {
+      if (width <= 0) return;
+      const ratio = Math.max(0, Math.min(1, x / width));
+      apply(bounds.min + ratio * (bounds.max - bounds.min));
+    },
+    [apply, bounds.max, bounds.min, width],
+  );
+
+  const gesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .minDistance(0)
+        .onBegin((event) => {
+          runOnJS(applyX)(event.x);
+        })
+        .onUpdate((event) => {
+          runOnJS(applyX)(event.x);
+        }),
+    [applyX],
+  );
+
+  const nudge = (direction: 1 | -1) => {
+    const next = clamp(value + direction * bounds.step);
+    if (next !== value) {
+      onChange(next);
+      haptics.selection();
+    }
+  };
+
+  const thumbStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: position.value * Math.max(0, width) - THUMB / 2 }],
+  }));
+
+  const handleLayout = (event: LayoutChangeEvent) => {
+    setWidth(event.nativeEvent.layout.width);
+  };
+
+  return (
+    <View style={styles.block}>
+      <GestureDetector gesture={gesture}>
+        <View
+          style={styles.touchArea}
+          onLayout={handleLayout}
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel={unit ? `${value} ${unit}` : String(value)}
+          accessibilityValue={{ min: bounds.min, max: bounds.max, now: clamp(value) }}
+          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+          onAccessibilityAction={(event) => {
+            if (event.nativeEvent.actionName === 'increment') nudge(1);
+            if (event.nativeEvent.actionName === 'decrement') nudge(-1);
+          }}
+        >
+          <View style={styles.track}>
+            <View style={[styles.fill, { width: `${Math.max(0, Math.min(1, percent)) * 100}%` }]} />
+          </View>
+          <Animated.View style={[styles.thumb, thumbStyle]} pointerEvents="none" />
+        </View>
+      </GestureDetector>
+
+      <View style={styles.row}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Lower"
+          disabled={clamp(value) <= bounds.min}
+          onPress={() => nudge(-1)}
+          style={styles.stepper}
+        >
+          <Text variant="label" color={colors['text-2']}>
+            Lower
+          </Text>
+        </Pressable>
+        <Text variant="title">
+          {clamp(value)}
+          {unit ? ` ${unit}` : ''}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Higher"
+          disabled={clamp(value) >= bounds.max}
+          onPress={() => nudge(1)}
+          style={styles.stepper}
+        >
+          <Text variant="label" color={colors['text-2']}>
+            Higher
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  block: {
+    gap: spacing.x4,
+  },
+  touchArea: {
+    height: TOUCH_HEIGHT,
+    justifyContent: 'center',
+  },
+  track: {
+    height: TRACK_HEIGHT,
+    borderRadius: radii['r-full'],
+    backgroundColor: colors['surface-3'],
+    overflow: 'hidden',
+  },
+  fill: {
+    height: '100%',
+    backgroundColor: colors.ember,
+  },
+  thumb: {
+    position: 'absolute',
+    left: 0,
+    width: THUMB,
+    height: THUMB,
+    borderRadius: THUMB / 2,
+    backgroundColor: colors.bone,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  stepper: {
+    minHeight: 48,
+    minWidth: 72,
+    justifyContent: 'center',
+  },
+});

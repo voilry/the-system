@@ -29,12 +29,14 @@ export default function ReturnScreen(): React.ReactElement {
 
   // Marking is idempotent: the lifecycle may have done it already. The
   // tally is kept in the world so the facts survive the navigation.
+  //
+  // The updater runs against the live world, not against the state this
+  // render closed over: the lifecycle marks the days as soon as the app
+  // opens, and a stale copy would undo whatever landed in between.
   useEffect(() => {
-    const result = markMissedDays(state, today, Date.now());
-    if (result.missed.length > 0) update(() => result.state);
+    update((previous) => markMissedDays(previous, today, Date.now()).state);
     setReady(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [today]);
+  }, [today, update]);
 
   const tally = state.missedTally;
   const missedCount = tally?.dates.length ?? 0;

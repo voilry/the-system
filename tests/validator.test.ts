@@ -48,6 +48,49 @@ describe('validatePlan', () => {
     expect(result.issues.some((issue) => issue.path === 'dungeons')).toBe(true);
   });
 
+  it('rejects a wake trigger that would fire at once', () => {
+    const plan = validPlan();
+    plan.wakeTriggers.push({ id: 'w1', reason: 'plan-authored', condition: { type: 'always' } });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'wakeTriggers.w1.condition')).toBe(true);
+  });
+
+  it('rejects a wake trigger with no condition', () => {
+    const plan = validPlan();
+    plan.wakeTriggers.push({ id: 'w2', reason: 'plan-authored' });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'wakeTriggers.w2.condition')).toBe(true);
+  });
+
+  it('accepts a wake trigger that waits for its moment', () => {
+    const plan = validPlan();
+    plan.wakeTriggers.push({
+      id: 'w3',
+      reason: 'schedule-change',
+      condition: { type: 'time-after', time: '18:00' },
+    });
+    const result = validatePlan(plan, context);
+    expect(result.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
+  });
+
+  it('warns when the plan carries no reason', () => {
+    const plan = validPlan();
+    const result = validatePlan(plan, context);
+    const issue = result.issues.find((entry) => entry.path === 'decision');
+    expect(issue?.severity).toBe('warning');
+    // A warning does not block the day.
+    expect(result.ok).toBe(true);
+  });
+
+  it('keeps the reason the plan gave', () => {
+    const plan = validPlan({ decision: 'The morning run carries the day.' });
+    const result = validatePlan(plan, context);
+    expect(result.plan?.decision).toBe('The morning run carries the day.');
+    expect(result.issues.some((entry) => entry.path === 'decision')).toBe(false);
+  });
+
   it('rejects a boss floor that is not last', () => {
     const plan = validPlan();
     plan.dungeons[0]!.floors[0]!.isBoss = true;

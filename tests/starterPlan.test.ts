@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildStarterPlan } from '../src/engine/starterPlan';
-import { validatePlan } from '../src/engine/validator';
+import { scaleDownPlan, validatePlan } from '../src/engine/validator';
+import { validPlan } from './fixtures';
 
 describe('starter plans', () => {
   it('passes the validator in every mode', () => {
@@ -16,6 +17,20 @@ describe('starter plans', () => {
       expect(result.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
       expect(result.ok).toBe(true);
     }
+  });
+
+  it('says that it is a fallback, so the day can say what it is', () => {
+    const plan = buildStarterPlan({
+      date: '2026-01-01',
+      goals: [],
+      persona: 'system',
+      mode: 'standard',
+    });
+    expect(plan.fallback).toBe(true);
+  });
+
+  it('leaves a plan the model wrote unmarked', () => {
+    expect(validPlan().fallback).toBeUndefined();
   });
 
   it('uses the persona voice in the reply lines', () => {
@@ -42,5 +57,11 @@ describe('starter plans', () => {
     });
     const floors = plan.dungeons[0]!.floors;
     expect(floors[floors.length - 1]?.isBoss).toBe(true);
+  });
+
+  it('keeps a lighter version of the last plan marked as a fallback', () => {
+    const lighter = scaleDownPlan(validPlan(), 'standard');
+    expect(lighter.fallback).toBe(true);
+    expect(lighter.state).toBe('validated');
   });
 });

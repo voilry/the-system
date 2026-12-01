@@ -18,6 +18,7 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import { spring } from '../theme/springs';
@@ -118,7 +119,10 @@ export interface SheetProps {
 export function Sheet({ visible, onClose, children, onBack, title }: SheetProps): React.ReactElement {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <View style={styles.backdrop}>
+      {/* The gesture root lives inside the modal as well. A sheet that
+          holds a drag needs its own root, or the gesture never sees the
+          touch. */}
+      <GestureHandlerRootView style={styles.backdrop}>
         <Pressable style={styles.backdropFill} onPress={onClose} accessibilityLabel="Close" />
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -157,7 +161,7 @@ export function Sheet({ visible, onClose, children, onBack, title }: SheetProps)
             {children}
           </View>
         </KeyboardAvoidingView>
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

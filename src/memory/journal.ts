@@ -13,16 +13,39 @@
  * Pure: the files go in, the files come out.
  */
 
-import type { DayDigest } from '../engine/types';
+import type { LiveBudget } from '../engine/budgets';
+import type { DayDigest, Plan, Signal } from '../engine/types';
 import type { MemoryFile } from './files';
-import { MemoryTools } from './tools';
+import { MemoryTools, TOOL_LIMITS } from './tools';
 
-const LIMITS = {
-  maxNudges: 8,
-  maxInterrupts: 2,
-  maxQuestions: 3,
-  maxMidDayWakes: 2,
-};
+/**
+ * The tool budgets are the engine's budgets.
+ *
+ * plan.md 13: the budgets are frozen and code-owned. They live in one place,
+ * `DAY_BUDGET_LIMITS`, so the tool layer and the engine can never disagree
+ * about how many interrupts a day is allowed.
+ */
+const LIMITS = TOOL_LIMITS;
+
+/** The plan's own reason, for the decision log. */
+function decisionLine(digest: DayDigest, decision?: string): string | undefined {
+  if (!decision || decision.trim().length === 0) return undefined;
+  return `- ${digest.date}: ${decision.trim()}`;
+}
+
+/**
+ * plan.md 14.1 — the event log of the signals the System saw.
+ *
+ * The signals are the reason a run happened. They are kept in the world
+ * state, and they are written down here so the next night the planner can
+ * read what the day actually looked like.
+ */
+function eventLines(signals: Signal[], date: string): string {
+  if (signals.length === 0) return '';
+  return signals
+    .map((signal) => `- ${date} · ${signal.type} · ${signal.reason}`)
+    .join('\n');
+}
 
 /** One line per quest, for the archive. */
 function archiveLines(digest: DayDigest): string {
@@ -75,12 +98,84 @@ function patternLines(digest: DayDigest): string {
 }
 
 /**
+ * Fold the live world into the memory files.
+ *
+ * plan.md 12.2 gives the folders two files that describe what is happening
+ * right now: `ops/schedule.md` and `quests/active.md`. They were seeded and
+ * never written, so the planner read two empty files.
+ *
+ * Both are rewritten, not appended: they hold the current truth, not a
+ * history.
+ */
+export function journalWorld(
+  files: MemoryFile[],
+  input: {
+    settings: {
+      completeDayTime: string;
+      wakeTime: string;
+      planLengthDays: number;
+      autoRun: boolean;
+      autoRunTime: string;
+      revealPlanAt: string;
+    };
+    mode: string;
+    plan?: Plan;
+    /**
+     * The live day, when the journal runs inside a live session.
+     *
+     * The tool layer then spends the same ledger the engine spends, so the
+     * two can never disagree about what the day has left.
+     */
+    live?: LiveBudget;
+  },
+): MemoryFile[] {
+  const tools = new MemoryTools({
+    files,
+    budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
+    limits: LIMITS,
+    readPaths: new Set<string>(),
+    interruptCooldowns: {},
+    ...(input.live ? { live: input.live } : {}),
+  });
+
+  const schedule = [
+    '## schedule',
+    '',
+    `- Complete Day: ${input.settings.completeDayTime}`,
+    `- Wake time: ${input.settings.wakeTime}`,
+    `- Plan length: ${input.settings.planLengthDays} day(s)`,
+    `- Auto-run: ${input.settings.autoRun ? `on, at ${input.settings.autoRunTime}` : 'off'}`,
+    `- Reveal: ${input.settings.revealPlanAt === 'morning' ? 'in the morning' : 'at the close'}`,
+    `- Mode: ${input.mode}`,
+  ].join('\n');
+  tools.patchMemory('ops/schedule.md', 'schedule', schedule);
+
+  if (input.plan) {
+    const quests = [...input.plan.dungeons.flatMap((dungeon) => dungeon.floors), ...input.plan.quests];
+    const active = [
+      '## active',
+      '',
+      ...(quests.length > 0
+        ? quests.map((quest) => `- ${quest.title} · ${quest.timer.minutes} min`)
+        : ['- nothing on the stage']),
+    ].join('\n');
+    tools.patchMemory('quests/active.md', 'active', active);
+  }
+
+  return tools.state.files;
+}
+
+/**
  * Fold a closed day into the memory files.
  *
  * The tool layer enforces the budgets, so a long history compacts into the
  * summary file instead of growing forever.
  */
-export function journalDay(files: MemoryFile[], digest: DayDigest): MemoryFile[] {
+export function journalDay(
+  files: MemoryFile[],
+  digest: DayDigest,
+  options: { decision?: string; signals?: Signal[] } = {},
+): MemoryFile[] {
   const tools = new MemoryTools({
     files,
     budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
@@ -99,6 +194,16 @@ export function journalDay(files: MemoryFile[], digest: DayDigest): MemoryFile[]
     ? `- ${digest.date}: the user wrote "${digest.debrief.note}"`
     : `- ${digest.date}: closed with ${digest.quests.filter((quest) => quest.state === 'completed').length} done`;
   tools.writeNote('scratch/notes-to-self.md', note);
+
+  // plan.md 6.3 step 8 and 12.3 — the decision log. The plan's own reason
+  // for what it planned, in one line.
+  const decision = decisionLine(digest, options.decision);
+  if (decision) tools.writeNote('ops/decisions-log.md', decision);
+
+  // plan.md 14.1 — the event log. What the System saw, and why each run
+  // happened.
+  const events = eventLines(options.signals ?? [], digest.date);
+  if (events) tools.writeNote('ops/events.md', events);
 
   return tools.state.files;
 }

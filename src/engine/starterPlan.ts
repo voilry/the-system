@@ -248,6 +248,8 @@ export function buildStarterPlan(input: StarterPlanInput): Plan {
     ],
     wakeTriggers: [],
     predictions: { dayCompletion: 0.75 },
+    // plan.md 18 — pre-generated content. The day says what it is.
+    fallback: true,
     state: 'validated',
   };
 

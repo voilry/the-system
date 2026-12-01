@@ -6,8 +6,9 @@
  * step dots. The Core slowly forming is the progress.
  *
  * The scenes: the opening, the cryptic assessment prompts, the letter, the
- * mode choice, the persona choice, the permission unlocks and the Complete
- * Day time.
+ * mode choice, the persona choice, the permission unlocks and the daily
+ * rhythm — the Complete Day time, the plan length and whether auto-run is
+ * on, which plan.md 10.1 asks for in the same breath.
  */
 
 import { router } from 'expo-router';
@@ -47,6 +48,12 @@ const PERSONAS: Array<{ id: PersonaId; name: string; detail: string }> = [
 
 const CLOSE_TIMES = ['20:00', '21:00', '22:00', '23:00'];
 
+/** plan.md 6.2 — one or two days per plan. */
+const PLAN_LENGTHS: Array<{ days: 1 | 2; name: string; detail: string }> = [
+  { days: 1, name: 'One day', detail: 'I rewrite tomorrow every night.' },
+  { days: 2, name: 'Two days', detail: 'Fewer calls. The second day waits for its date.' },
+];
+
 export default function AwakeningScreen(): React.ReactElement {
   const { state, actions } = useStore();
   const { width } = useWindowDimensions();
@@ -54,11 +61,14 @@ export default function AwakeningScreen(): React.ReactElement {
   const [sceneIndex, setSceneIndex] = useState(0);
   const [goals, setGoals] = useState('');
   const [baseline, setBaseline] = useState('');
+  const [schedule, setSchedule] = useState('');
   const [failures, setFailures] = useState('');
   const [letter, setLetter] = useState('');
   const [mode, setMode] = useState<IntensityMode>('standard');
   const [persona, setPersona] = useState<PersonaId>('system');
   const [closeTime, setCloseTime] = useState('22:00');
+  const [planLength, setPlanLength] = useState<1 | 2>(1);
+  const [autoRun, setAutoRun] = useState(false);
 
   const scene = SCENES[sceneIndex] ?? 'opening';
   const coreSize = Math.round(width * (0.24 + sceneIndex * 0.02));
@@ -79,12 +89,20 @@ export default function AwakeningScreen(): React.ReactElement {
         .map((goal) => goal.trim())
         .filter(Boolean),
       baseline,
+      schedule,
       failures,
       persona,
       mode,
       onboarded: true,
     });
-    actions.updateSettings({ completeDayTime: closeTime });
+    actions.updateSettings({
+      completeDayTime: closeTime,
+      planLengthDays: planLength,
+      autoRun,
+      // The auto-run closes the day, so it belongs at the close time and not
+      // before it.
+      autoRunTime: closeTime,
+    });
     router.replace('/');
   };
 
@@ -120,7 +138,7 @@ export default function AwakeningScreen(): React.ReactElement {
 
         {scene === 'assessment' ? (
           <Animated.View entering={FadeInDown.duration(280)} style={styles.pane}>
-            <Text variant="display-m">Three questions.</Text>
+            <Text variant="display-m">Four questions.</Text>
             <Input
               label="What are you trying to change?"
               value={goals}
@@ -131,6 +149,12 @@ export default function AwakeningScreen(): React.ReactElement {
               label="Where are you now?"
               value={baseline}
               onChangeText={setBaseline}
+              style={styles.field}
+            />
+            <Input
+              label="What does your day look like?"
+              value={schedule}
+              onChangeText={setSchedule}
               style={styles.field}
             />
             <Input
@@ -214,7 +238,10 @@ export default function AwakeningScreen(): React.ReactElement {
 
         {scene === 'close-time' ? (
           <Animated.View entering={FadeInDown.duration(280)} style={styles.pane}>
-            <Text variant="display-m">When does the day end?</Text>
+            <Text variant="display-m">How the day runs.</Text>
+            <Text variant="body" color={colors['text-2']}>
+              When does the day end?
+            </Text>
             <View style={styles.times}>
               {CLOSE_TIMES.map((time) => (
                 <SelectableShape
@@ -225,6 +252,37 @@ export default function AwakeningScreen(): React.ReactElement {
                   onPress={() => setCloseTime(time)}
                 />
               ))}
+            </View>
+            <Text variant="body" color={colors['text-2']}>
+              How far ahead do I plan?
+            </Text>
+            <View style={styles.times}>
+              {PLAN_LENGTHS.map((option) => (
+                <SelectableShape
+                  key={option.days}
+                  title={option.name}
+                  detail={option.detail}
+                  selected={planLength === option.days}
+                  onPress={() => setPlanLength(option.days)}
+                />
+              ))}
+            </View>
+            <Text variant="body" color={colors['text-2']}>
+              Should I close the day myself?
+            </Text>
+            <View style={styles.times}>
+              <SelectableShape
+                title="Yes"
+                detail="I close it at the hour you chose and write the next day."
+                selected={autoRun}
+                onPress={() => setAutoRun(true)}
+              />
+              <SelectableShape
+                title="No"
+                detail="You close it. I wait for you."
+                selected={!autoRun}
+                onPress={() => setAutoRun(false)}
+              />
             </View>
           </Animated.View>
         ) : null}

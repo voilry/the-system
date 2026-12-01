@@ -18,8 +18,10 @@ import * as TaskManager from 'expo-task-manager';
 
 import { planNextDay } from '../ai/planner';
 import { buildStarterPlan } from '../engine/starterPlan';
-import { addDaysKey, clockToMinutes, dateKey } from '../engine/timers';
-import { activatePlan, closeDay, markMissedDays } from '../engine/world';
+import { stagePlans } from '../engine/planBook';
+import { addDaysKey, clockToMinutes, dateKey, dateWindow } from '../engine/timers';
+import type { Plan } from '../engine/types';
+import { closeDay, markMissedDays } from '../engine/world';
 import { journalDay } from '../memory/journal';
 import { loadProviderSettings, loadWorld, saveWorld } from '../state/persistence';
 
@@ -63,34 +65,57 @@ try {
       );
 
       if (openDay) {
+        const closedPlan = world.plans[today];
         const result = closeDay(world, today, undefined, now, { daysMissed: missed.missed.length });
         world = result.state;
         // The closed day is written down, so the next plan reads the memory.
-        memory = journalDay(memory, result.digest);
+        // The plan's own reason and the day's signals go down with it.
+        memory = journalDay(memory, result.digest, {
+          ...(closedPlan?.decision ? { decision: closedPlan.decision } : {}),
+          signals: world.signals.filter((signal) => dateKey(new Date(signal.at)) === today),
+        });
 
         const nextDate = addDaysKey(today, 1);
         const provider = await loadProviderSettings();
-        let plan = undefined;
+        let plans: Plan[] = [];
+
+        // plan.md 6.2 — one or two days per plan, according to the setting.
+        const dates = dateWindow(nextDate, world.settings.planLengthDays);
 
         if (provider.apiKey) {
           const planned = await planNextDay({
             state: world,
             settings: provider,
             date: nextDate,
+            dates,
             daysMissed: missed.missed.length,
             digest: result.digest,
+            // The background plan reads the memory too. A plan written
+            // without the user's own words is a stranger's plan.
+            memory: { files: memory, notes: [] },
           });
-          plan = planned.plan;
+          plans = planned.plans ?? (planned.plan ? [planned.plan] : []);
         }
 
         // The world never goes dark. Without a plan, the starter plan runs.
-        const next = plan ?? buildStarterPlan({
-          date: nextDate,
-          goals: world.profile.goals,
-          persona: world.profile.persona,
-          mode: world.profile.mode,
-        });
-        world = activatePlan(world, next, now);
+        if (plans.length === 0) {
+          plans = dates.map((date) =>
+            buildStarterPlan({
+              date,
+              goals: world.profile.goals,
+              persona: world.profile.persona,
+              mode: world.profile.mode,
+            }),
+          );
+        }
+
+        const [first, ...rest] = plans;
+        // The plan is for tomorrow. It waits in the book for its date: the
+        // day opens when the user comes back for it. Opening it the night
+        // before would make the day look lived in before it was touched.
+        // Their ids are checked against the book too: two days can sit side
+        // by side and the world keeps one runtime table.
+        world = { ...world, plans: stagePlans(world.plans, [first as Plan, ...rest]) };
       }
 
       await saveWorld(world, memory);

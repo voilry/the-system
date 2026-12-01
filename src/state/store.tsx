@@ -28,14 +28,21 @@ import type { ProviderSettings } from '../ai/client';
 import { planNextDay, runWeeklyReview, type PlannerResult } from '../ai/planner';
 import type { DebriefInput, Plan, Quest, WeeklyReviewOutput } from '../engine/types';
 import type { Rng } from '../engine/economy';
+import { DAY_BUDGET_LIMITS, PLAN_LIMITS, type LiveBudget } from '../engine/budgets';
+import { runAwakening } from '../ai/awakening';
+import { MemoryTools, TOOL_LIMITS } from '../memory/tools';
 import {
   acceptInterrupt,
   activatePlan,
+  amendPlan,
   answerQuestion,
+  applyAwakening,
   applyWeeklyReview,
+  budgetUsed,
   closeDay,
   completeQuest,
   createWorld,
+  dayBudgetLeft,
   declineInterrupt,
   declineQuest,
   evaluateSealedEvents,
@@ -46,18 +53,24 @@ import {
   buyMarketItem,
   acceptQuest,
   skipQuestion,
+  spendDayBudget,
   startQuest,
   useTwoMinuteVersion,
   setMode,
   setPersona,
+  setOverride,
   updateProfile,
   updateSettings,
   type MarketPurchaseResult,
   type WorldState,
 } from '../engine/world';
 import { buildStarterPlan } from '../engine/starterPlan';
-import { dateKey, daysBetween } from '../engine/timers';
-import { journalDay, journalReview } from '../memory/journal';
+import { stagePlans } from '../engine/planBook';
+import { addDaysKey, dateKey, dateWindow, daysBetween } from '../engine/timers';
+import { staleOpenDate, morningMinutes } from '../domain/selectors';
+import { journalDay, journalReview, journalWorld } from '../memory/journal';
+import { setHapticsEnabled } from '../services/haptics';
+import { notifyPlanReady } from '../services/notifications';
 import { collectHealthDigest, collectUsageDigest } from '../services/signals';
 import { createMemoryFiles, type MemoryFile } from '../memory/files';
 import {
@@ -95,12 +108,21 @@ export interface StoreValue {
     buyMarketItem: (itemId: string) => MarketPurchaseResult;
     setMode: (mode: WorldState['profile']['mode']) => void;
     setPersona: (persona: WorldState['profile']['persona']) => void;
+    /** plan.md 14.2 — the user overrides the rules of the day. */
+    setOverride: (override: WorldState['settings']['override']) => void;
     updateSettings: (patch: Partial<WorldState['settings']>) => void;
     updateProfile: (patch: Partial<WorldState['profile']>) => void;
     activatePlan: (plan: Plan) => void;
     requestPlan: (date: string, daysMissed?: number) => Promise<void>;
     /** Make sure today has a plan. Falls back to the starter plan. */
     ensureTodayPlan: () => Promise<void>;
+    /** plan.md 6.4 — a mid-day wake. The day is rewritten. */
+    requestReplan: (date: string, reason: string) => Promise<void>;
+    /**
+     * plan.md 10.1 — "The AI distills it into the profile and archives the
+     * original." One call, after the Awakening.
+     */
+    runAwakening: () => Promise<void>;
     /** Expire quests whose timer ran out. */
     expireOverdue: () => void;
   };
@@ -108,12 +130,27 @@ export interface StoreValue {
 
 const StoreContext = createContext<StoreValue | null>(null);
 
+/**
+ * plan.md 6.2 — the days one planning call covers.
+ *
+ * The window starts at the day that needs a plan and runs for the user's
+ * plan length. Days that already have a plan are left alone, so a day that
+ * was written ahead of time is never rewritten.
+ */
+function planWindow(state: WorldState, date: string): string[] {
+  return dateWindow(date, state.settings.planLengthDays);
+}
+
 export function StoreProvider({ children }: { children: React.ReactNode }): React.ReactElement {
   const [state, setState] = useState<WorldState>(() => createWorld());
   const [memory, setMemoryState] = useState<MemoryFile[]>(() => createMemoryFiles(Date.now()));
   const [provider, setProviderState] = useState<ProviderSettings>(DEFAULT_PROVIDER);
   const [ready, setReady] = useState(false);
   const [planning, setPlanning] = useState(false);
+  // How many model calls are in flight. A flag would be cleared by whichever
+  // call finished first, and the app would stop showing the planning state
+  // while another call was still running.
+  const planningCountRef = useRef(0);
   const [lastPlanResult, setLastPlanResult] = useState<PlannerResult | undefined>();
   const hydrated = useRef(false);
 
@@ -127,6 +164,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
   const providerRef = useRef(provider);
   // The single in-flight planning call.
   const planRequestRef = useRef<Promise<void> | null>(null);
+  // The in-flight mid-day rewrites. They are chained, so a wake that arrives
+  // while another one is running waits its turn instead of being swallowed.
+  const replanRef = useRef<Promise<void> | null>(null);
+  // The awakening distillation runs once. The flag keeps two callers from
+  // starting two calls.
+  const awakeningRef = useRef(false);
   // How many digests are already written down.
   const journaledRef = useRef(0);
   // The weekly review runs once at a time.
@@ -184,6 +227,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
   }, []);
 
   /**
+   * The planning state is a count, not a flag. Two calls can be in flight —
+   * the nightly plan and a mid-day rewrite — and the state stays true until
+   * the last one finishes.
+   */
+  const beginPlanning = useCallback(() => {
+    planningCountRef.current += 1;
+    setPlanning(true);
+    update((previous) => ({ ...previous, planning: true }));
+  }, [update]);
+
+  const endPlanning = useCallback(() => {
+    planningCountRef.current = Math.max(0, planningCountRef.current - 1);
+    if (planningCountRef.current > 0) return;
+    setPlanning(false);
+    update((previous) => ({ ...previous, planning: false }));
+  }, [update]);
+
+  /**
    * Apply an updater to the memory files. The mirror is advanced
    * synchronously so a planning call that follows in the same tick reads the
    * notes that were just written.
@@ -194,21 +255,74 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
     setMemoryState(next);
   }, []);
 
+  /**
+   * The live day, seen through the tool contract.
+   *
+   * plan.md 14.4: the gated tier spends against the day's budgets. The tool
+   * layer and the stage share one ledger, so a gated call can never approve
+   * something the engine would refuse. The store owns the write-back, so the
+   * engine stays pure.
+   */
+  const liveBudget = useCallback(
+    (): LiveBudget => ({
+      spent: () => budgetUsed(stateRef.current),
+      limits: () => DAY_BUDGET_LIMITS,
+      spend: (kind) => {
+        if (dayBudgetLeft(stateRef.current, kind) <= 0) return false;
+        update((previous) => spendDayBudget(previous, kind));
+        return true;
+      },
+      cooldownUntil: (id) =>
+        stateRef.current.interrupts.find((entry) => entry.id === id)?.cooldownUntil,
+    }),
+    [update],
+  );
+
   const setProvider = useCallback((settings: ProviderSettings) => {
     providerRef.current = settings;
     setProviderState(settings);
     void saveProviderSettings(settings);
   }, []);
 
+  // The haptic setting is global: the components are decoupled from the
+  // store, so the preference is mirrored into the haptic service.
+  useEffect(() => {
+    setHapticsEnabled(state.settings.haptics);
+  }, [state.settings.haptics]);
+
   // The world writes down what it saw, so the planner reads it back.
+  //
+  // The plan's own reason goes into the decision log and the day's signals
+  // go into the event log (plan.md 6.3 step 8, 12.3 and 14.1).
   useEffect(() => {
     if (!ready) return;
     const latest = state.history[state.history.length - 1];
     if (!latest) return;
     if (journaledRef.current >= state.history.length) return;
     journaledRef.current = state.history.length;
-    setMemory((files) => journalDay(files, latest));
-  }, [state.history, ready]);
+    const decision = state.plans[latest.date]?.decision;
+    const signals = state.signals.filter(
+      (signal) => dateKey(new Date(signal.at)) === latest.date,
+    );
+    setMemory((files) => journalDay(files, latest, { decision, signals }));
+  }, [state.history, state.plans, state.signals, ready]);
+
+  // The memory mirrors the live world: the schedule the user keeps and the
+  // quests that are on the stage (plan.md 12.2).
+  useEffect(() => {
+    if (!ready) return;
+    const plan = state.activePlanDate ? state.plans[state.activePlanDate] : undefined;
+    setMemory((files) =>
+      journalWorld(files, {
+        settings: state.settings,
+        mode: state.profile.mode,
+        // The tool layer runs against the live day, so a gated call spends
+        // the same ledger the engine spends.
+        live: liveBudget(),
+        ...(plan ? { plan } : {}),
+      }),
+    );
+  }, [ready, state.settings, state.profile.mode, state.activePlanDate, state.plans, liveBudget]);
 
   // The weekly review (plan.md 10.6). A longer model session that rewrites
   // the patterns and the needs map.
@@ -231,6 +345,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           state: stateRef.current,
           settings: providerRef.current,
           daysSinceReview,
+          // The review compacts memory, so it reads the memory.
+          memory: memoryRef.current.map((file) => ({ path: file.path, body: file.body })),
         });
         if (result.ok && result.output) {
           const output = result.output as unknown as WeeklyReviewOutput;
@@ -251,12 +367,78 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
     const now = () => Date.now();
 
     /**
+     * plan.md 6.4 — a mid-day wake.
+     *
+     * The day is rewritten when something changes: the user is ill, the
+     * schedule moved, or the plan itself asked for it. It is rare, it is
+     * budgeted, and if the model cannot do it the day simply stays as it
+     * is.
+     */
+    const requestReplan = async (date: string, reason: string): Promise<void> => {
+      const current = stateRef.current;
+      // Without a model there is no rewrite. The day stays as it is.
+      if (!providerRef.current.apiKey) return;
+      // The budget is the point: mid-day wakes are the exception.
+      if (current.midDayWakes >= PLAN_LIMITS.maxMidDayWakesPerDay) return;
+      // The wake is for the day that is running.
+      if (current.activePlanDate !== date) return;
+      // The rewrites are chained. A wake that arrives while another one is
+      // running waits its turn instead of being swallowed: a swallowed wake
+      // would leave the day shaped for a situation the user has already left.
+      const run = async (): Promise<void> => {
+        // The budget is checked again here: the previous rewrite may have
+        // spent it while this one was waiting its turn.
+        if (stateRef.current.midDayWakes >= PLAN_LIMITS.maxMidDayWakesPerDay) return;
+        if (stateRef.current.activePlanDate !== date) return;
+        beginPlanning();
+        try {
+          const result = await planNextDay({
+            state: stateRef.current,
+            settings: providerRef.current,
+            date,
+            dates: [date],
+            daysMissed: 0,
+            rewrite: true,
+            memory: { files: memoryRef.current, notes: [] },
+          });
+          if (!result.plan) return;
+          // The engine namespaces the rewrite by the same date, so its quests
+          // cannot collide with the ones the day already holds.
+          update((previous) => amendPlan(previous, result.plan as Plan, now()));
+        } catch {
+          // The day stays as it is. Nothing is lost.
+        } finally {
+          endPlanning();
+        }
+      };
+
+      const previous = replanRef.current ?? Promise.resolve();
+      const next = previous.then(run, run);
+      replanRef.current = next;
+      try {
+        await next;
+      } finally {
+        if (replanRef.current === next) replanRef.current = null;
+      }
+      void reason;
+    };
+
+    /**
      * Ask the model for a plan. One call at a time: a second caller waits
      * for the first and shares its result.
+     *
+     * plan.md 6.2 — the call covers one or two days, according to the user's
+     * plan length. The extra day is written down and waits for its date.
      */
     const requestPlan = async (date: string, daysMissed = 0): Promise<void> => {
-      // A plan for that day already exists. One model call per day.
+      // A plan for that day already exists. One model call per window.
       if (stateRef.current.plans[date]) return;
+      const today = dateKey(new Date(now()));
+      // An earlier day that is still open comes first. The return flow
+      // closes it. Two live days at once would share one quest-runtime
+      // table, and the work of the first day would be lost. A plan for a
+      // later day only waits in the book, so it is never blocked by this.
+      if (date <= today && staleOpenDate(stateRef.current, now())) return;
 
       const inFlight = planRequestRef.current;
       if (inFlight) {
@@ -265,56 +447,95 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       }
 
       const run = (async () => {
-        setPlanning(true);
-        update((previous) => ({ ...previous, planning: true }));
+        beginPlanning();
         try {
           // The world as it is right now, not as it was when this action
           // list was built.
           const current = stateRef.current;
+          const dates = planWindow(current, date);
           const result = await planNextDay({
             state: current,
             settings: providerRef.current,
             date,
+            dates,
             daysMissed,
             digest: current.history[current.history.length - 1],
             memory: { files: memoryRef.current, notes: [] },
           });
           setLastPlanResult(result);
 
-          let plan = result.plan;
-          if (!plan) {
+          let plans = result.plans ?? (result.plan ? [result.plan] : []);
+          if (plans.length === 0) {
             // The model is unreachable. The world never goes dark: the
             // starter plan runs the day.
-            plan = buildStarterPlan({
-              date,
-              goals: current.profile.goals,
-              persona: current.profile.persona,
-              mode: current.profile.mode,
-            });
+            plans = dates.map((day) =>
+              buildStarterPlan({
+                date: day,
+                goals: current.profile.goals,
+                persona: current.profile.persona,
+                mode: current.profile.mode,
+              }),
+            );
           }
 
           update((previous) => {
             // A plan that already landed for the day is never overwritten.
-            if (previous.plans[date]) return { ...previous, planning: false };
-            const activated = activatePlan(previous, plan as Plan, now());
-            return { ...activated, usingFallback: !result.plan };
+            if (previous.plans[date]) return previous;
+            const [first, ...rest] = plans;
+            const today = dateKey(new Date(now()));
+            if (date > today) {
+              // A plan for a later day waits for its date. The day opens
+              // when it arrives: opening it the night before would make the
+              // day look lived in before the user has touched it, and the
+              // missed-day count would be wrong.
+              return {
+                ...previous,
+                plans: stagePlans(previous.plans, [first as Plan, ...rest]),
+              };
+            }
+            // The engine gives the day ids that no other day in the book
+            // uses, so two days can sit side by side without sharing one
+            // quest-runtime table.
+            const activated = activatePlan(previous, first as Plan, now());
+            // The days after the first are written down and wait for their
+            // date. They are not active yet.
+            return {
+              ...activated,
+              plans: stagePlans(activated.plans, rest),
+            };
           });
+
+          // The plan is written but held for the morning. The user gets one
+          // quiet nudge so the morning is not a blank surprise.
+          if (current.settings.revealPlanAt === 'morning' && result.plan) {
+            void notifyPlanReady(result.plan.focus);
+          }
         } catch {
           // The provider threw. The starter plan keeps the day running.
           const current = stateRef.current;
-          const starter = buildStarterPlan({
-            date,
-            goals: current.profile.goals,
-            persona: current.profile.persona,
-            mode: current.profile.mode,
-          });
-          update((previous) =>
-            previous.plans[date]
-              ? { ...previous, planning: false }
-              : { ...activatePlan(previous, starter, now()), planning: false, usingFallback: true },
+          const dates = planWindow(current, date);
+          const starters = dates.map((day) =>
+            buildStarterPlan({
+              date: day,
+              goals: current.profile.goals,
+              persona: current.profile.persona,
+              mode: current.profile.mode,
+            }),
           );
+          const [first, ...rest] = starters;
+          update((previous) => {
+            if (previous.plans[date]) return previous;
+            // The starter plan is activated first, and the days after it are
+            // staged from the activated book — not from the old one. Staging
+            // from the old book would drop the day that was just activated.
+            const activated = activatePlan(previous, first as Plan, now());
+            return {
+              ...activated,
+              plans: stagePlans(activated.plans, rest),
+            };
+          });
         } finally {
-          setPlanning(false);
+          endPlanning();
         }
       })();
 
@@ -370,19 +591,103 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           return setMode(previous, mode, key);
         }),
       setPersona: (persona) => update((previous) => setPersona(previous, persona)),
+      setOverride: (override) => {
+        update((previous) => setOverride(previous, override));
+        // plan.md 6.4 — the user reporting illness, travel or a schedule
+        // change is a valid reason for a mid-day wake. The System rewrites
+        // the rest of the day around it.
+        if (!override) return;
+        const today = dateKey(new Date(now()));
+        void requestReplan(today, `override: ${override}`);
+      },
+      /**
+       * plan.md 6.4 — a mid-day wake.
+       *
+       * The day is rewritten when something changes: the user is ill, the
+       * schedule moved, or the plan itself asked for it. It is rare, it is
+       * budgeted, and if the model cannot do it the day simply stays as it
+       * is.
+       */
+      requestReplan,
+      /**
+       * plan.md 10.1 — the letter is distilled into the profile.
+       *
+       * One call. The model reads the letter and the answers and writes
+       * down what it learned; code owns the limits. A failed distillation
+       * changes nothing: the raw profile is already usable.
+       */
+      runAwakening: async () => {
+        const current = stateRef.current;
+        // Without a model there is no distillation.
+        if (!providerRef.current.apiKey) return;
+        // The Awakening has to have happened first.
+        if (!current.profile.onboarded) return;
+        // One distillation per letter. A rewritten letter clears the mark
+        // and the letter is read again.
+        if (current.profile.distilledAt) return;
+        if (awakeningRef.current) return;
+        awakeningRef.current = true;
+        try {
+          const result = await runAwakening({
+            state: current,
+            settings: providerRef.current,
+          });
+          if (!result.ok || !result.output) return;
+          const output = result.output;
+          update((previous) => applyAwakening(previous, output, now()));
+          // The handoff note goes into notes to self, so the next run starts
+          // with context.
+          setMemory((files) => {
+            if (!output.handoff) return files;
+            const tools = new MemoryTools({
+              files,
+              budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
+              limits: TOOL_LIMITS,
+              readPaths: new Set<string>(),
+              interruptCooldowns: {},
+              live: liveBudget(),
+            });
+            tools.writeNote('scratch/notes-to-self.md', `- awakening: ${output.handoff}`);
+            return tools.state.files;
+          });
+        } catch {
+          // The profile stays as the user wrote it.
+        } finally {
+          awakeningRef.current = false;
+        }
+      },
       updateSettings: (patch) => update((previous) => updateSettings(previous, patch)),
       updateProfile: (patch) => update((previous) => updateProfile(previous, patch)),
       activatePlan: (plan) => update((previous) => activatePlan(previous, plan, now())),
       requestPlan,
       ensureTodayPlan: async () => {
         const today = dateKey(new Date(now()));
-        if (stateRef.current.plans[today]) return;
+        const current = stateRef.current;
+        const existing = current.plans[today];
+        if (existing) {
+          // A plan written ahead of time waits for its day. When the day
+          // comes, it goes live: the quests are offered and the day opens.
+          //
+          // But not while an earlier day is still open. Two live days at
+          // once would share one quest-runtime table, and the work of the
+          // first day would be lost. The return flow closes it first.
+          if (existing.state !== 'validated') return;
+          if (staleOpenDate(current, now())) return;
+          // The plan waits for the user's wake time when the reveal is
+          // held for morning. The day opens when the user is there for it.
+          if (current.settings.revealPlanAt === 'morning') {
+            const local = new Date(now());
+            const minutesNow = local.getHours() * 60 + local.getMinutes();
+            if (minutesNow < morningMinutes(current)) return;
+          }
+          update((previous) => activatePlan(previous, existing, now()));
+          return;
+        }
         if (providerRef.current.apiKey) {
           await requestPlan(today);
           return;
         }
         // No provider configured: the starter plan keeps the day running.
-        const current = stateRef.current;
         const starter = buildStarterPlan({
           date: today,
           goals: current.profile.goals,
@@ -393,7 +698,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       },
       expireOverdue: () => update((previous) => expireQuests(previous, now())),
     };
-  }, [update]);
+  }, [update, beginPlanning, endPlanning]);
+
+  // plan.md 10.1 — "The AI distills it into the profile and archives the
+  // original." The distillation runs as soon as there is a model to read the
+  // letter with. A rewritten letter clears the mark, and the letter is read
+  // again.
+  useEffect(() => {
+    if (!ready) return;
+    if (!provider.apiKey) return;
+    if (!state.profile.onboarded) return;
+    if (state.profile.distilledAt) return;
+    void actions.runAwakening();
+  }, [ready, provider.apiKey, state.profile.onboarded, state.profile.distilledAt, actions]);
 
   const value = useMemo<StoreValue>(
     () => ({ state, memory, ready, provider, planning, lastPlanResult, update, setMemory, setProvider, actions }),

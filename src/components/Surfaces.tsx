@@ -8,7 +8,6 @@
  * Fills, not frames. No borders anywhere.
  */
 
-import * as Haptics from 'expo-haptics';
 import React, { useEffect } from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
@@ -18,6 +17,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { haptics } from '../services/haptics';
 import { pressScale, spring } from '../theme/springs';
 import { colors, radii, sizes, spacing } from '../theme/tokens';
 import { Glyph, type GlyphName } from './Glyph';
@@ -62,8 +62,11 @@ export function Chip({
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
+      // The chip is a small pill, but a tap target is never smaller than
+      // 48dp (design.md 17). The hit area grows; the pill does not.
+      hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
       onPress={() => {
-        void Haptics.selectionAsync();
+        haptics.selection();
         onPress();
       }}
     >
@@ -238,8 +241,10 @@ export function Switch({ value, onChange, accessibilityLabel }: SwitchProps): Re
       accessibilityRole="switch"
       accessibilityState={{ checked: value }}
       accessibilityLabel={accessibilityLabel}
+      // The track is a small pill, but the tap target is not (design.md 17).
+      hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
       onPress={() => {
-        void Haptics.selectionAsync();
+        haptics.selection();
         onChange(!value);
       }}
     >
@@ -334,7 +339,7 @@ export function SelectableShape({
         scale.value = withSpring(1, spring('spatial-fast'));
       }}
       onPress={() => {
-        void Haptics.selectionAsync();
+        haptics.selection();
         onPress();
       }}
     >

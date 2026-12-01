@@ -10,6 +10,11 @@
  */
 
 import {
+  DAY_BUDGET_LIMITS,
+  type BudgetKind,
+  type LiveBudget,
+} from '../engine/budgets';
+import {
   appendToFile,
   budgetFor,
   byteSize,
@@ -46,6 +51,30 @@ export interface ToolLimits {
   maxMidDayWakes: number;
 }
 
+/** The caps, from the one place that holds them. */
+export const TOOL_LIMITS: ToolLimits = {
+  maxNudges: DAY_BUDGET_LIMITS.nudges,
+  maxInterrupts: DAY_BUDGET_LIMITS.interrupts,
+  maxQuestions: DAY_BUDGET_LIMITS.questions,
+  maxMidDayWakes: DAY_BUDGET_LIMITS.midDayWakes,
+};
+
+/** Which counter of the run each budget reads. */
+const BUDGET_COUNTER: Record<BudgetKind, keyof ToolBudgets> = {
+  nudges: 'nudgesUsed',
+  interrupts: 'interruptsUsed',
+  questions: 'questionsUsed',
+  midDayWakes: 'midDayWakesUsed',
+};
+
+/** Which limit of the run each budget reads. */
+const BUDGET_LIMIT: Record<BudgetKind, keyof ToolLimits> = {
+  nudges: 'maxNudges',
+  interrupts: 'maxInterrupts',
+  questions: 'maxQuestions',
+  midDayWakes: 'maxMidDayWakes',
+};
+
 export interface ToolState {
   files: MemoryFile[];
   budgets: ToolBudgets;
@@ -54,6 +83,15 @@ export interface ToolState {
   readPaths: Set<string>;
   /** Interrupt cooldowns, epoch ms. */
   interruptCooldowns: Record<string, number>;
+  /**
+   * The live day, when the tools act on it.
+   *
+   * plan.md 14.4: the gated tier spends against the day's budgets. With a
+   * live day the tool layer and the stage share one ledger, so a gated call
+   * can never approve something the engine would refuse. Without one the
+   * run keeps its own counters, which is what the journal does.
+   */
+  live?: LiveBudget;
 }
 
 export interface SearchHit {
@@ -149,41 +187,40 @@ export class MemoryTools {
 
   /** Fire an interrupt. Budgets and cooldowns apply. */
   fireInterrupt(interruptId: string, now: number): ToolResult {
-    if (this.state.budgets.interruptsUsed >= this.state.limits.maxInterrupts) {
-      return fail('Interrupt budget spent for today', 'budget');
-    }
-    const cooldownUntil = this.state.interruptCooldowns[interruptId];
+    const live = this.state.live;
+    const cooldownUntil = live
+      ? (live.cooldownUntil(interruptId) ?? this.state.interruptCooldowns[interruptId])
+      : this.state.interruptCooldowns[interruptId];
     if (cooldownUntil !== undefined && now < cooldownUntil) {
       return fail('This interrupt is still cooling down', 'cooldown');
     }
-    this.state.budgets.interruptsUsed += 1;
+    if (!this.spend('interrupts')) {
+      return fail('Interrupt budget spent for today', 'budget');
+    }
     return ok(`Interrupt ${interruptId} fired`);
   }
 
   /** Reveal a hidden quest. Counts against the nudge budget. */
   revealHiddenQuest(questId: string): ToolResult {
-    if (this.state.budgets.nudgesUsed >= this.state.limits.maxNudges) {
+    if (!this.spend('nudges')) {
       return fail('Nudge budget spent for today', 'budget');
     }
-    this.state.budgets.nudgesUsed += 1;
     return ok(`Hidden quest ${questId} revealed`);
   }
 
   /** Ask the user a question. Counts against the question cap. */
   askQuestion(cardId: string): ToolResult {
-    if (this.state.budgets.questionsUsed >= this.state.limits.maxQuestions) {
+    if (!this.spend('questions')) {
       return fail('Question card budget spent for today', 'budget');
     }
-    this.state.budgets.questionsUsed += 1;
     return ok(`Question card ${cardId} queued`);
   }
 
   /** A mid-day wake. Rare and budgeted. */
   requestMidDayWake(reason: string): ToolResult {
-    if (this.state.budgets.midDayWakesUsed >= this.state.limits.maxMidDayWakes) {
+    if (!this.spend('midDayWakes')) {
       return fail('Mid-day wake budget spent for today', 'budget');
     }
-    this.state.budgets.midDayWakesUsed += 1;
     return ok(`Mid-day wake: ${reason}`);
   }
 
@@ -198,6 +235,25 @@ export class MemoryTools {
   }
 
   /* ---------------- internals ---------------- */
+
+  /**
+   * Spend one unit of a gated budget.
+   *
+   * The live day is the truth when there is one: the tool layer and the
+   * stage share the ledger, so the two can never disagree about what the
+   * day has left. Without a live day the run keeps its own counters.
+   */
+  private spend(kind: BudgetKind): boolean {
+    const live = this.state.live;
+    if (live) {
+      if (live.spent()[kind] >= live.limits()[kind]) return false;
+      return live.spend(kind);
+    }
+    const counter = BUDGET_COUNTER[kind];
+    if (this.state.budgets[counter] >= this.state.limits[BUDGET_LIMIT[kind]]) return false;
+    this.state.budgets[counter] += 1;
+    return true;
+  }
 
   private replaceFile(path: string, body: string): void {
     this.state.files = this.state.files.map((file) =>

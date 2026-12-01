@@ -27,7 +27,8 @@ export type GlyphName =
   | 'lock'
   | 'settings'
   | 'shard'
-  | 'flame';
+  | 'flame'
+  | 'grip';
 
 export interface GlyphProps {
   name: GlyphName;
@@ -146,6 +147,18 @@ export function Glyph({ name, size = 24, color = colors['text-1'] }: GlyphProps)
             stroke={color}
             strokeWidth={0.5}
           />
+        </Svg>
+      );
+    case 'grip':
+      // Two rows of three dots. The drag handle.
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24">
+          <Rect x="6" y="7" width="3" height="3" rx="1.5" fill={color} />
+          <Rect x="10.5" y="7" width="3" height="3" rx="1.5" fill={color} />
+          <Rect x="15" y="7" width="3" height="3" rx="1.5" fill={color} />
+          <Rect x="6" y="14" width="3" height="3" rx="1.5" fill={color} />
+          <Rect x="10.5" y="14" width="3" height="3" rx="1.5" fill={color} />
+          <Rect x="15" y="14" width="3" height="3" rx="1.5" fill={color} />
         </Svg>
       );
     default:

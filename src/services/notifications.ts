@@ -12,8 +12,6 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
-import { clockToMinutes } from '../engine/timers';
-
 export const CHANNEL_SYSTEM = 'system';
 export const CHANNEL_INTERRUPT = 'interrupts';
 export const CHANNEL_REMINDER = 'reminders';
@@ -59,15 +57,6 @@ export async function requestNotificationPermission(): Promise<boolean> {
   if (current.granted) return true;
   const requested = await Notifications.requestPermissionsAsync();
   return requested.granted;
-}
-
-function nextClockTime(clock: string, offsetMinutes = 0): Date {
-  const now = new Date();
-  const target = new Date(now);
-  const minutes = (clockToMinutes(clock) + offsetMinutes) % 1440;
-  target.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
-  if (target.getTime() <= now.getTime()) target.setDate(target.getDate() + 1);
-  return target;
 }
 
 /** Cancel every scheduled notification that carries the given data key. */
@@ -138,7 +127,11 @@ export async function notifyInterrupt(payload: {
     content: {
       title: payload.systemLine,
       body: payload.questLine,
-      data: { destination: '/interrupt', interruptId: payload.interruptId },
+      data: {
+        destination: '/interrupt',
+        interruptId: payload.interruptId,
+        at: Date.now(),
+      },
     },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
@@ -155,7 +148,7 @@ export async function notifyPlanReady(body: string): Promise<void> {
     content: {
       title: 'Tomorrow is written',
       body,
-      data: { destination: '/' },
+      data: { destination: '/', at: Date.now() },
     },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
@@ -169,19 +162,56 @@ export async function cancelAll(): Promise<void> {
   await Notifications.cancelAllScheduledNotificationsAsync();
 }
 
+/** Where a tapped notification wants the user to go. */
+export interface NotificationTarget {
+  /** The route, with the query it needs. */
+  destination: string;
+  /** When the notification was posted. */
+  at?: number;
+}
+
+function targetOf(data: unknown): NotificationTarget | undefined {
+  if (!data || typeof data !== 'object') return undefined;
+  const record = data as Record<string, unknown>;
+  const base = typeof record.destination === 'string' ? record.destination : undefined;
+  if (!base) return undefined;
+  const interruptId = typeof record.interruptId === 'string' ? record.interruptId : undefined;
+  // An interrupt without its id opens a dead screen: there is nothing to
+  // accept or decline.
+  const destination = interruptId ? `${base}?interruptId=${interruptId}` : base;
+  return {
+    destination,
+    ...(typeof record.at === 'number' ? { at: record.at } : {}),
+  };
+}
+
 /**
  * A tapped notification takes the user back into the app at the right
  * place. The destination is set when the notification is scheduled.
  */
 export function subscribeToNotificationResponses(
-  onOpen: (destination: string) => void,
+  onOpen: (target: NotificationTarget) => void,
 ): () => void {
   const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-    const data = response.notification.request.content.data as
-      | { destination?: string }
-      | undefined;
-    if (!data?.destination) return;
-    onOpen(data.destination);
+    const target = targetOf(response.notification.request.content.data);
+    if (!target) return;
+    onOpen(target);
   });
   return () => subscription.remove();
+}
+
+/**
+ * The tap that started the app.
+ *
+ * A notification tapped while the app was dead opens the app cold, and the
+ * response listener never sees it. The last response is read instead.
+ */
+export async function lastNotificationTarget(): Promise<NotificationTarget | undefined> {
+  try {
+    const response = await Notifications.getLastNotificationResponseAsync();
+    if (!response) return undefined;
+    return targetOf(response.notification.request.content.data);
+  } catch {
+    return undefined;
+  }
 }

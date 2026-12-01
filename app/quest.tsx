@@ -18,8 +18,10 @@ import { Moment } from '../src/components/Moment';
 import { Chip, Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { currentPlan } from '../src/domain/selectors';
-import { formatClock, remainingMinutes } from '../src/engine/timers';
-import { isFloorLocked, planQuests } from '../src/engine/world';
+import { replyLine, replyMomentFor } from '../src/domain/replies';
+import { formatClock, questProgress, questTimerLabel, remainingMinutes } from '../src/engine/timers';
+import { findQuest, isFloorLocked } from '../src/engine/world';
+import { haptics } from '../src/services/haptics';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 
@@ -32,7 +34,7 @@ export default function QuestScreen(): React.ReactElement {
 
   const plan = useMemo(() => currentPlan(state, now), [state, now]);
   const quest = useMemo(
-    () => (plan ? planQuests(plan).find((entry) => entry.id === questId) : undefined),
+    () => findQuest(plan, questId),
     [plan, questId],
   );
   const dungeon = useMemo(
@@ -61,8 +63,26 @@ export default function QuestScreen(): React.ReactElement {
   const done = runtime?.state === 'completed' || runtime?.state === 'partial';
   const closed = runtime?.state === 'declined' || runtime?.state === 'expired';
   const locked = isFloorLocked(state, quest);
+  // plan.md 7.6 — the reply lines are pre-written by the plan and code picks
+  // the matching one. The line is shown when the quest ends.
+  const line = useMemo(() => {
+    const moment = replyMomentFor(state, quest, runtime, now);
+    if (!moment) return undefined;
+    return replyLine({
+      moment,
+      ...(runtime ? { runtime } : {}),
+      ...(plan ? { plan } : {}),
+      quest,
+      state,
+    });
+  }, [state, quest, runtime, plan, now]);
+  // The two-minute version is a smaller quest with its own title, target and
+  // clock. Once it is taken, the screen shows the smaller thing.
+  const small = runtime?.usedTwoMinute === true;
+  const title = small ? quest.twoMinute.title : quest.title;
+  const target = small ? quest.twoMinute.target : quest.target;
   const remaining = runtime ? remainingMinutes(runtime, now) : quest.timer.minutes;
-  const progress = running && runtime?.expiresAt ? 1 - remaining / quest.timer.minutes : 0;
+  const progress = running && runtime ? questProgress(runtime, quest, now) : 0;
 
   // One step at a time. Accepting and starting in the same tap started the
   // timer before the user had read the quest.
@@ -83,6 +103,8 @@ export default function QuestScreen(): React.ReactElement {
     }
     if (running) {
       actions.completeQuest(quest.id);
+      // A quest complete is a success notification.
+      haptics.notification('success');
       setCelebrate(true);
       return;
     }
@@ -91,6 +113,8 @@ export default function QuestScreen(): React.ReactElement {
       return;
     }
     actions.acceptQuest(quest.id);
+    // Accepting a quest is a medium impact.
+    haptics.impact('medium');
   };
 
   return (
@@ -112,7 +136,7 @@ export default function QuestScreen(): React.ReactElement {
 
       <Animated.View entering={FadeIn.duration(260)} style={styles.body}>
         <Text variant="display-m" align="center">
-          {quest.title}
+          {title}
         </Text>
 
         <View style={styles.hero}>
@@ -124,13 +148,13 @@ export default function QuestScreen(): React.ReactElement {
             accessibilityLabel={`Quest in progress, ${remaining} minutes left`}
           />
           <Numeral
-            value={quest.target.value}
-            unit={quest.target.unit}
+            value={target.value}
+            unit={target.unit}
             size="display-xl"
             align="center"
           />
           <Text variant="label" color={colors['text-2']} align="center">
-            {running ? formatClock(remaining * 60) : `${quest.timer.minutes} min`}
+            {running ? formatClock(remaining * 60) : small ? '2 min' : questTimerLabel(quest)}
           </Text>
         </View>
 
@@ -168,15 +192,11 @@ export default function QuestScreen(): React.ReactElement {
           variant="primary"
         />
         {!running && !done && !closed ? (
-          <Pressable
-            accessibilityRole="button"
+          <Button
+            label="Two-minute version"
             onPress={() => actions.useTwoMinuteVersion(quest.id)}
-            style={styles.twoMinute}
-          >
-            <Text variant="label" color={colors['text-2']} align="center">
-              Two-minute version
-            </Text>
-          </Pressable>
+            variant="secondary"
+          />
         ) : null}
       </View>
 
@@ -184,6 +204,7 @@ export default function QuestScreen(): React.ReactElement {
         visible={celebrate}
         importance="small"
         bloom={colors.sage}
+        haptic="success"
         onDone={() => {
           setCelebrate(false);
           router.back();
@@ -194,6 +215,11 @@ export default function QuestScreen(): React.ReactElement {
             Quest complete
           </Text>
           <Numeral value={quest.reward.xp} unit="xp" tone="reward" size="display-l" align="center" glyph="xp" />
+          {line ? (
+            <Text variant="body" align="center" color={colors['text-2']}>
+              {line}
+            </Text>
+          ) : null}
         </View>
       </Moment>
     </View>
@@ -236,10 +262,6 @@ const styles = StyleSheet.create({
   },
   actions: {
     gap: spacing.x2,
-  },
-  twoMinute: {
-    minHeight: 48,
-    justifyContent: 'center',
   },
   celebration: {
     alignItems: 'center',

@@ -9,7 +9,7 @@
  * call per day.
  */
 
-import { PlanSchema } from '../engine/planSchema';
+import { PlanSchema, PlanSetSchema } from '../engine/planSchema';
 
 export interface ProviderSettings {
   /** Base URL of an OpenAI-compatible endpoint. */
@@ -68,10 +68,26 @@ const PLAN_JSON_SCHEMA = (): { name: string; schema: Record<string, unknown>; st
   return { name: 'plan', schema, strict: false };
 };
 
+/** plan.md 6.2 — a plan may carry two days, so the answer is a list. */
+const PLAN_SET_JSON_SCHEMA = (): { name: string; schema: Record<string, unknown>; strict: boolean } => {
+  const schema = PlanSetSchema.toJSONSchema({
+    target: 'draft-2020-12',
+    io: 'input',
+  }) as unknown as Record<string, unknown>;
+  return { name: 'plan-set', schema, strict: false };
+};
+
+/** How long a single completion may take before it is given up on. */
+export const COMPLETION_TIMEOUT_MS = 90_000;
+
 /**
  * One completion against an OpenAI-compatible endpoint.
  * The frozen system prompt is sent unchanged on every call so the provider
  * can cache it.
+ *
+ * The request always has a deadline. A provider that accepts the connection
+ * and then goes quiet would otherwise leave the planning call pending
+ * forever, and the day would never start.
  */
 export async function complete(
   settings: ProviderSettings,
@@ -101,15 +117,31 @@ export async function complete(
     };
   }
 
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${settings.apiKey}`,
-    },
-    body: JSON.stringify(body),
-    ...(signal ? { signal } : {}),
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), COMPLETION_TIMEOUT_MS);
+  const forwardAbort = () => controller.abort();
+  signal?.addEventListener('abort', forwardAbort);
+
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${settings.apiKey}`,
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (controller.signal.aborted && !signal?.aborted) {
+      throw new AIError('The planner did not answer in time');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', forwardAbort);
+  }
 
   if (!response.ok) {
     const text = await response.text();
@@ -142,8 +174,10 @@ export async function completePlan(
   settings: ProviderSettings,
   request: Omit<CompletionRequest, 'jsonSchema'>,
   signal?: AbortSignal,
+  days = 1,
 ): Promise<CompletionResult> {
-  return complete(settings, { ...request, jsonSchema: PLAN_JSON_SCHEMA() }, signal);
+  const jsonSchema = days > 1 ? PLAN_SET_JSON_SCHEMA() : PLAN_JSON_SCHEMA();
+  return complete(settings, { ...request, jsonSchema }, signal);
 }
 
 /** Pull the JSON object out of a model answer. */

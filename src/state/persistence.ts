@@ -15,6 +15,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import { createMemoryFiles, type MemoryFile } from '../memory/files';
 import type { ProviderSettings } from '../ai/client';
+import { STARTER_GATE_POOL } from '../engine/gatePool';
 import { createWorld, type WorldState } from '../engine/world';
 
 const WORLD_KEY = 'the-system/world/v1';
@@ -70,7 +71,9 @@ export function migrate(world: WorldState): WorldState {
     titles: world.titles ?? [],
     codex: world.codex ?? [],
     codexSets: world.codexSets ?? [],
-    gatePool: world.gatePool ?? [],
+    // A world saved before the Gate had a pool gets the starter pool, so the
+    // Gate is never dead after an update.
+    gatePool: world.gatePool && world.gatePool.length > 0 ? world.gatePool : STARTER_GATE_POOL,
     marketStock: world.marketStock ?? [],
     plans: world.plans ?? {},
     days: world.days ?? {},
@@ -78,10 +81,17 @@ export function migrate(world: WorldState): WorldState {
     dungeonRuntimes: world.dungeonRuntimes ?? {},
     interrupts: world.interrupts ?? [],
     questionAnswers: world.questionAnswers ?? [],
+    questionSkips: world.questionSkips ?? [],
+    questionQueue: world.questionQueue ?? [],
     signals: world.signals ?? [],
     history: world.history ?? [],
-    planning: world.planning ?? false,
-    usingFallback: world.usingFallback ?? false,
+    // A planning call cannot outlive the process. A world saved while one
+    // was in flight comes back as "not planning", or the Space would wait
+    // for an answer that is never coming.
+    planning: false,
+    // A world saved before the mid-day wake budget existed gets the budget.
+    midDayWakes: world.midDayWakes ?? 0,
+    wakeTriggersFired: world.wakeTriggersFired ?? [],
   };
   return merged;
 }
@@ -113,7 +123,13 @@ export async function saveProviderSettings(settings: ProviderSettings): Promise<
   try {
     const { apiKey, ...rest } = settings;
     await AsyncStorage.setItem(PROVIDER_KEY, JSON.stringify(rest));
-    if (apiKey) await SecureStore.setItemAsync(API_KEY_NAME, apiKey);
+    if (apiKey) {
+      await SecureStore.setItemAsync(API_KEY_NAME, apiKey);
+    } else {
+      // The key was cleared. Leaving it in the secure store would keep a
+      // credential the user believes they removed.
+      await SecureStore.deleteItemAsync(API_KEY_NAME);
+    }
   } catch {
     // Best effort.
   }

@@ -20,6 +20,7 @@ import { colors, radii, spacing } from '../src/theme/tokens';
 
 export default function VaultScreen(): React.ReactElement {
   const { state } = useStore();
+  const canOpen = state.economy.keys > 0;
 
   return (
     <Screen>
@@ -34,11 +35,20 @@ export default function VaultScreen(): React.ReactElement {
             size="display-xl"
             glyph="key"
           />
-          <Button label="Open" onPress={() => router.push('/gate')} variant="system" />
+          <Text variant="caption" color={colors['text-2']}>
+            {canOpen ? 'One key opens the Gate.' : 'Keys arrive with the days.'}
+          </Text>
+          <Button
+            label="Open"
+            onPress={() => router.push('/gate')}
+            variant="system"
+            disabled={!canOpen}
+          />
         </Animated.View>
 
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={`Codex, ${state.codex.length} collected`}
           onPress={() => router.push('/codex')}
           style={styles.row}
         >
@@ -53,6 +63,7 @@ export default function VaultScreen(): React.ReactElement {
 
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={`Market, ${state.economy.shards} shards`}
           onPress={() => router.push('/market')}
           style={styles.row}
         >

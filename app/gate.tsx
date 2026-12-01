@@ -11,7 +11,6 @@
  */
 
 import { router } from 'expo-router';
-import * as Haptics from 'expo-haptics';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
@@ -27,6 +26,7 @@ import { Moment } from '../src/components/Moment';
 import { Text } from '../src/components/Text';
 import { GATE_ODDS, PITY_THRESHOLD } from '../src/engine/budgets';
 import { pityProgress } from '../src/engine/gates';
+import { haptics } from '../src/services/haptics';
 import { useStore } from '../src/state/store';
 import { colors, radii, rarityColors, spacing } from '../src/theme/tokens';
 
@@ -64,18 +64,19 @@ export default function GateScreen(): React.ReactElement {
     completed.current = false;
     setHolding(true);
     hold.value = 0;
-    hold.value = withTiming(1, { duration: HOLD_MS });
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    // The reduced-motion setting is honoured: the pill does not travel.
+    hold.value = reducedMotion ? 1 : withTiming(1, { duration: HOLD_MS });
+    haptics.impact();
     clearTimer();
     timer.current = setTimeout(() => {
       timer.current = null;
       completed.current = true;
       setHolding(false);
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      haptics.impact('medium');
       const pulled = actions.pullGate();
       if (pulled) setRevealed(true);
     }, HOLD_MS);
-  }, [actions, canPull, clearTimer, hold, revealed]);
+  }, [actions, canPull, clearTimer, hold, reducedMotion, revealed]);
 
   const cancelHold = useCallback(() => {
     clearTimer();
@@ -153,7 +154,13 @@ export default function GateScreen(): React.ReactElement {
           <Text variant="caption" color={colors['text-3']}>
             Pity {state.economy.pityCount} of {PITY_THRESHOLD}
           </Text>
-          <Pressable accessibilityRole="button" onPress={() => setShowOdds((value) => !value)}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Show the pull odds"
+            // The text is small, the tap target is not (design.md 17).
+            hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+            onPress={() => setShowOdds((value) => !value)}
+          >
             <Text variant="caption" color={colors['text-2']}>
               Odds
             </Text>
@@ -184,6 +191,9 @@ export default function GateScreen(): React.ReactElement {
         visible={revealed && Boolean(pull)}
         importance="large"
         bloom={rarityColor}
+        // design.md 9 — a rare-or-better reveal is a success. A common one
+        // is not a warning, it is just a thing that happened.
+        haptic={pull && pull.rarity !== 'common' ? 'success' : 'none'}
         onDone={() => {
           setRevealed(false);
           router.back();

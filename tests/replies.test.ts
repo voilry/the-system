@@ -1,0 +1,192 @@
+/**
+ * THE SYSTEM — the reply lines.
+ *
+ * Source of truth: docs/plan.md 7.6 ("Replies on quest completion are
+ * pre-written by the nightly plan: variants for on-time, late, partial,
+ * streak, personal best and dodged. Code picks the matching one.") and 7.1
+ * (the quest anatomy, which includes the reply lines).
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import { personalBestMs, replyLine, replyMomentFor } from '../src/domain/replies';
+import type { QuestRuntime } from '../src/engine/types';
+import { activatePlan, acceptQuest, completeQuest, createWorld, declineQuest, startQuest } from '../src/engine/world';
+import { mulberry32 } from '../src/engine/economy';
+import { validPlan } from './fixtures';
+
+const NOW = Date.UTC(2026, 0, 1, 7, 0);
+
+function start() {
+  return activatePlan(createWorld(NOW), validPlan(), NOW);
+}
+
+function runtime(overrides: Partial<QuestRuntime> = {}): QuestRuntime {
+  return { questId: 'f1', state: 'completed', pausedMinutes: 0, ...overrides };
+}
+
+describe('the reply lines', () => {
+  it('picks the on-time line for a quest cleared inside its timer', () => {
+    const state = start();
+    const plan = state.plans['2026-01-01'];
+    const quest = plan!.dungeons[0]!.floors[0]!;
+    const line = replyLine({
+      moment: 'onTime',
+      runtime: runtime({ startedAt: NOW, completedAt: NOW + 60_000 }),
+      plan,
+      quest,
+      state,
+    });
+    expect(line).toBe('Logged.');
+  });
+
+  it('picks the dodged line for a declined quest', () => {
+    const state = start();
+    const plan = state.plans['2026-01-01'];
+    const quest = plan!.dungeons[0]!.floors[0]!;
+    const line = replyLine({
+      moment: 'dodged',
+      runtime: runtime({ state: 'declined' }),
+      plan,
+      quest,
+      state,
+    });
+    expect(line).toBe('Skipped.');
+  });
+
+  it('picks the partial line for a half-cleared quest', () => {
+    const state = start();
+    const plan = state.plans['2026-01-01'];
+    const quest = plan!.dungeons[0]!.floors[0]!;
+    const line = replyLine({
+      moment: 'partial',
+      runtime: runtime({ state: 'partial' }),
+      plan,
+      quest,
+      state,
+    });
+    expect(line).toBe('Half logged.');
+  });
+
+  it('picks the late line when the quest was cleared after its clock', () => {
+    const state = start();
+    const plan = state.plans['2026-01-01'];
+    const quest = plan!.dungeons[0]!.floors[0]!;
+    const line = replyLine({
+      moment: 'late',
+      runtime: runtime({ startedAt: NOW, completedAt: NOW + 120_000 }),
+      plan,
+      quest,
+      state,
+    });
+    expect(line).toBe('Late, but logged.');
+  });
+
+  it('picks the streak line when the user is on a run', () => {
+    const state = { ...start(), economy: { ...start().economy, streak: 4 } };
+    const plan = state.plans['2026-01-01'];
+    const quest = plan!.dungeons[0]!.floors[0]!;
+    const line = replyLine({
+      moment: 'streak',
+      runtime: runtime({ startedAt: NOW, completedAt: NOW + 60_000 }),
+      plan,
+      quest,
+      state,
+    });
+    expect(line).toBe('Streak holds.');
+  });
+
+  it('picks the personal best when the quest was faster than ever before', () => {
+    let state = start();
+    // A past day cleared the same kind of quest in ten minutes.
+    state = {
+      ...state,
+      history: [
+        {
+          date: '2025-12-31',
+          dayType: 'normal',
+          focus: 'A day.',
+          daysMissed: 0,
+          quests: [
+            {
+              questId: 'old1',
+              title: 'Morning walk',
+              state: 'completed',
+              predicted: 0.8,
+              actual: 1,
+              startedAt: NOW - 60 * 60_000,
+              completedAt: NOW - 50 * 60_000,
+            },
+          ],
+          dungeons: [],
+          rewards: { xp: 0, gold: 0, keys: 0 },
+          penalties: { xp: 0, gold: 0, rankDrop: false },
+        },
+      ],
+    };
+    const plan = state.plans['2026-01-01'];
+    const quest = plan!.dungeons[0]!.floors[0]!;
+    expect(personalBestMs(state, quest)).toBe(10 * 60_000);
+
+    const line = replyLine({
+      moment: 'onTime',
+      runtime: runtime({ startedAt: NOW, completedAt: NOW + 60_000 }),
+      plan,
+      quest,
+      state,
+    });
+    expect(line).toBe('Best yet.');
+  });
+
+  it('says nothing when the quest has no pre-written line', () => {
+    const state = start();
+    const plan = state.plans['2026-01-01'];
+    const quest = plan!.dungeons[0]!.floors[0]!;
+    const line = replyLine({
+      moment: 'onTime',
+      runtime: runtime(),
+      plan: { ...plan!, replyLines: {} },
+      quest,
+      state,
+    });
+    expect(line).toBeUndefined();
+  });
+});
+
+describe('the moment a quest ended in', () => {
+  it('is the dodged moment for a declined quest', () => {
+    const state = start();
+    const plan = state.plans['2026-01-01'];
+    const quest = plan!.dungeons[0]!.floors[0]!;
+    let next = declineQuest(state, 'f1', NOW);
+    expect(replyMomentFor(next, quest, next.questRuntimes.f1, NOW)).toBe('dodged');
+  });
+
+  it('is the on-time moment for a quest cleared inside its clock', () => {
+    let state = start();
+    const plan = state.plans['2026-01-01'];
+    const quest = plan!.dungeons[0]!.floors[0]!;
+    state = acceptQuest(state, 'f1', NOW);
+    state = startQuest(state, 'f1', NOW);
+    state = completeQuest(state, 'f1', NOW + 1000, mulberry32(3));
+    expect(replyMomentFor(state, quest, state.questRuntimes.f1, NOW + 1000)).toBe('onTime');
+  });
+
+  it('is the late moment for a quest cleared after its clock', () => {
+    let state = start();
+    const plan = state.plans['2026-01-01'];
+    const quest = plan!.dungeons[0]!.floors[0]!;
+    state = acceptQuest(state, 'f1', NOW);
+    state = startQuest(state, 'f1', NOW);
+    state = completeQuest(state, 'f1', NOW + 1000, mulberry32(3));
+    const after = state.questRuntimes.f1!.expiresAt! + 1000;
+    expect(replyMomentFor(state, quest, state.questRuntimes.f1, after)).toBe('late');
+  });
+
+  it('is nothing for a quest that has not ended', () => {
+    const state = start();
+    const plan = state.plans['2026-01-01'];
+    const quest = plan!.dungeons[0]!.floors[0]!;
+    expect(replyMomentFor(state, quest, state.questRuntimes.f1, NOW)).toBeUndefined();
+  });
+});

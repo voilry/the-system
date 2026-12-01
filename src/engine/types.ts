@@ -298,6 +298,17 @@ export interface Plan {
   marketStock: MarketStockItem[];
   wakeTriggers: WakeTrigger[];
   predictions: { dayCompletion: number };
+  /**
+   * plan.md 6.3 step 8 — "a short note on why it planned what it planned".
+   * The decision log in `ops/decisions-log.md` is written from this.
+   */
+  decision?: string;
+  /**
+   * plan.md 18 — "Model unreachable: pre-generated fallback content keeps
+   * the day running." A starter plan or a scaled-down plan carries this, so
+   * the day can say what it is instead of pretending.
+   */
+  fallback?: boolean;
   /** Plan lifecycle state, owned by code. */
   state: PlanState;
 }
@@ -355,6 +366,14 @@ export interface DayRuntime {
   closedAt?: number;
   /** Set when the day was opened but produced no activity at all. */
   openedNoActivity?: boolean;
+  /**
+   * Set when the Plan reveal has played for this day.
+   *
+   * The reveal belongs to the moment the plan goes live. It plays once: a
+   * tick that changes the world, a return to the Space or a restart must not
+   * put the user back in front of it.
+   */
+  revealShownAt?: number;
 }
 
 export interface EconomyState {
@@ -447,7 +466,9 @@ export type SignalType =
   | 'app_opened'
   | 'health_data_synced'
   | 'user_message'
-  | 'question_answered';
+  | 'question_answered'
+  | 'user_override_set'
+  | 'day_amended';
 
 export interface Signal {
   type: SignalType;
@@ -500,6 +521,36 @@ export interface WeeklyReviewOutput {
   titles?: Array<{ id: string; name: string; description: string }>;
   sets?: CodexSet[];
   class?: { id: string; name: string; description: string };
+  handoff?: string;
+}
+
+/**
+ * What the Awakening hands back (plan.md 10.1).
+ *
+ * The letter is free text and carries what no form can. The model distills
+ * it into the profile, the needs map and the first stats. Code owns the
+ * limits; the model owns the wording.
+ */
+export interface AwakeningOutput {
+  profile?: {
+    goals?: string[];
+    baseline?: string;
+    schedule?: string;
+    constraints?: string[];
+    works?: string[];
+    fails?: string[];
+    avoid?: string[];
+    observations?: string[];
+  };
+  needsMap?: ReviewNeedsArea[];
+  stats?: Array<{
+    id: string;
+    name: string;
+    value: number;
+    evidence: string;
+  }>;
+  titles?: Array<{ id: string; name: string; description: string }>;
+  sets?: CodexSet[];
   handoff?: string;
 }
 

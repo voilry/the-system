@@ -17,7 +17,7 @@ import { Sheet } from '../src/components/Forms';
 import { Text } from '../src/components/Text';
 import type { MarketStockItem } from '../src/engine/types';
 import { useStore } from '../src/state/store';
-import { colors, radii, spacing } from '../src/theme/tokens';
+import { colors, radii, sizes, spacing } from '../src/theme/tokens';
 
 export default function MarketScreen(): React.ReactElement {
   const { state, actions } = useStore();
@@ -221,7 +221,8 @@ const styles = StyleSheet.create({
   },
   tab: {
     paddingHorizontal: spacing.x4,
-    height: 40,
+    // design.md 17 — every touch target is at least 48dp.
+    minHeight: sizes.touchMin,
     borderRadius: radii['r-full'],
     backgroundColor: colors['surface-2'],
     justifyContent: 'center',

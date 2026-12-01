@@ -45,6 +45,8 @@ export interface StateSnapshot {
   activeQuests: number;
   whyThisRun: string;
   time: string;
+  /** The user's override for the day, if one is on. */
+  override?: string;
 }
 
 export function renderSnapshot(snapshot: StateSnapshot): string {
@@ -54,6 +56,7 @@ export function renderSnapshot(snapshot: StateSnapshot): string {
     `streak: ${snapshot.streak}`,
     `active quests: ${snapshot.activeQuests}`,
     `why this run: ${snapshot.whyThisRun}`,
+    ...(snapshot.override ? [`override: ${snapshot.override}`] : []),
     `time: ${snapshot.time}`,
   ].join('\n');
 }

@@ -7,10 +7,12 @@
  */
 
 import { DAY_RULES } from '../engine/budgets';
-import { dateKey, remainingMinutes } from '../engine/timers';
+import { overrideRules } from '../engine/overrides';
+import { addDaysKey, dateKey, remainingMinutes } from '../engine/timers';
 import type { Plan, Quest } from '../engine/types';
 import {
   activePlan,
+  dayQuests,
   isFloorLocked,
   planQuests,
   type WorldState,
@@ -48,14 +50,65 @@ function numberWord(value: number): string {
  *
  * A closed day and a plan written for tomorrow are both not today's plan.
  * The Space must never show tomorrow's floors as if they were today's.
+ * A plan that was written ahead of time waits for its date: until the day
+ * arrives it is not live, so it is not today's plan either.
  */
 export function currentPlan(state: WorldState, now: number): Plan | undefined {
   const key = dateKey(new Date(now));
   const today = state.plans[key];
-  if (today && today.state !== 'closed') return today;
+  if (today && isLivePlan(today)) return today;
   const active = activePlan(state);
-  if (active && active.date === key && active.state !== 'closed') return active;
+  if (active && active.date === key && isLivePlan(active)) return active;
   return undefined;
+}
+
+/** A plan is live once code has put it on the stage. */
+export function isLivePlan(plan: Plan): boolean {
+  return plan.state === 'active' || plan.state === 'amended';
+}
+
+/**
+ * The plan the user is about to live: tomorrow's, when it is written. The
+ * plan reveal shows this one.
+ */
+export function nextPlan(state: WorldState, now: number): Plan | undefined {
+  const tomorrow = addDaysKey(dateKey(new Date(now)), 1);
+  const written = state.plans[tomorrow];
+  if (written) return written;
+  const dates = Object.keys(state.plans).sort();
+  const latest = dates[dates.length - 1];
+  return latest ? state.plans[latest] : undefined;
+}
+
+/**
+ * The plan that holds a sealed event.
+ *
+ * An interrupt belongs to a day. With a two-day plan book, the newest plan
+ * is not necessarily the one that fired it, so the event is looked for in
+ * every plan the world holds.
+ */
+export function planForSealedEvent(state: WorldState, eventId: string): Plan | undefined {
+  const dates = Object.keys(state.plans).sort();
+  for (const date of dates) {
+    const plan = state.plans[date];
+    if (plan?.sealed.some((event) => event.id === eventId)) return plan;
+  }
+  return undefined;
+}
+
+/**
+ * The plan the Plan reveal shows.
+ *
+ * The reveal plays twice in the life of a plan: at the close of the night
+ * before, when the plan has just been written, and in the morning, when it
+ * goes live. At the close the plan on show is the one that was just written
+ * — tomorrow's. In the morning it is today's.
+ */
+export function revealPlan(state: WorldState, now: number): Plan | undefined {
+  const key = dateKey(new Date(now));
+  const today = state.plans[key];
+  if (today && (today.state === 'validated' || isLivePlan(today))) return today;
+  return nextPlan(state, now);
 }
 
 /**
@@ -72,6 +125,25 @@ export function lastOpenDate(state: WorldState): string | undefined {
   return dates[dates.length - 1];
 }
 
+/**
+ * A day that was opened before today and never closed.
+ *
+ * Today is not stale: it is the day in progress. A day from before is the
+ * one the return flow has to settle first. Until it is closed, the new
+ * day's plan waits, so the two days never share a quest runtime.
+ */
+export function staleOpenDate(state: WorldState, now: number): string | undefined {
+  const today = dateKey(new Date(now));
+  const dates = Object.keys(state.days)
+    .filter((date) => {
+      if (date >= today) return false;
+      const day = state.days[date];
+      return day?.openedAt !== undefined && day.state !== 'closed';
+    })
+    .sort();
+  return dates[dates.length - 1];
+}
+
 /** The day is ready to close at the Complete Day time, or when every quest is settled. */
 export function isReadyToClose(state: WorldState, plan: Plan | undefined, now: number): boolean {
   if (!plan) return false;
@@ -81,7 +153,7 @@ export function isReadyToClose(state: WorldState, plan: Plan | undefined, now: n
   const closeMinutes = Number(hours) * 60 + Number(mins);
   if (minutes >= closeMinutes) return true;
 
-  const quests = planQuests(plan);
+  const quests = dayQuests(state, plan);
   if (quests.length === 0) return false;
   return quests.every((quest) => {
     const runtime = state.questRuntimes[quest.id];
@@ -97,23 +169,25 @@ export function isReadyToClose(state: WorldState, plan: Plan | undefined, now: n
 
 export function spaceView(state: WorldState, now: number): SpaceView {
   const plan = currentPlan(state, now);
-  const quests = plan ? planQuests(plan) : [];
-  const running = quests.find((quest) => state.questRuntimes[quest.id]?.state === 'in-progress');
-  // The offered quest has to be one the user can actually enter. A floor
-  // beyond the current one is locked by the engine, so the Space must not
-  // offer it as the way in.
-  const offered = quests.find(
-    (quest) =>
-      state.questRuntimes[quest.id]?.state === 'offered' && !isFloorLocked(state, quest),
-  );
+  // One answer for the whole screen: the quest the Space opens. A sealed
+  // quest that was revealed counts — an interrupt the user accepted is a
+  // quest like any other.
+  const focus = focusQuest(state, now);
+  const focusState = focus ? state.questRuntimes[focus.id]?.state : undefined;
+  const running = focusState === 'in-progress' ? focus : undefined;
 
   const caption = state.economy.streak > 0 ? `${state.economy.streak} in a row` : undefined;
+  const override = overrideRules(state.settings.override);
   const awaitingReveal = Boolean(
     state.settings.revealPlanAt === 'morning' &&
       !plan &&
       state.history.length > 0 &&
       now < morningMinutes(state),
   );
+
+  // While an override is on, the System says why it is holding back. The
+  // streak gives way to the override: one quiet extra, never two.
+  const overrideCaption = state.settings.override ? override.label : undefined;
 
   if (running) {
     const runtime = state.questRuntimes[running.id];
@@ -140,16 +214,31 @@ export function spaceView(state: WorldState, now: number): SpaceView {
     };
   }
 
+  // The quest was accepted and never started. It is the one thing the
+  // System is waiting for, so it is the one thing it offers.
+  if (focusState === 'accepted' && focus) {
+    return {
+      line: 'Ready when you are.',
+      coreState: 'quest',
+      action: 'resume',
+      actionLabel: 'Start',
+      questId: focus.id,
+      ...(overrideCaption ? { caption: overrideCaption } : caption ? { caption } : {}),
+      awaitingReveal,
+    };
+  }
+
   if (plan) {
+    const quests = plan ? dayQuests(state, plan) : [];
     const floorCount = plan.dungeons[0]?.floors.length ?? quests.length;
     const coreState: CoreState = plan.dayType === 'boss-day' ? 'boss' : plan.dayType === 'rest' ? 'resting' : 'idle';
     return {
-      line: `${numberWord(floorCount)} floors today.`,
+      line: state.settings.override ? override.systemLine : `${numberWord(floorCount)} floors today.`,
       coreState,
-      action: offered ? 'begin' : 'none',
+      action: focusState === 'offered' && focus ? 'begin' : 'none',
       actionLabel: 'Begin',
-      ...(offered ? { questId: offered.id } : {}),
-      ...(caption ? { caption } : {}),
+      ...(focusState === 'offered' && focus ? { questId: focus.id } : {}),
+      ...(overrideCaption ? { caption: overrideCaption } : caption ? { caption } : {}),
       awaitingReveal,
     };
   }
@@ -204,11 +293,15 @@ export function defaultCloseTime(): string {
 export function focusQuest(state: WorldState, now: number): Quest | undefined {
   const plan = currentPlan(state, now);
   if (!plan) return undefined;
-  const quests = planQuests(plan);
+  // A sealed quest that was revealed is part of the day, so a running or
+  // accepted one is the focus. An offered sealed quest is not: an interrupt
+  // has to be accepted on its own screen first.
+  const all = dayQuests(state, plan);
+  const own = planQuests(plan);
   return (
-    quests.find((quest) => state.questRuntimes[quest.id]?.state === 'in-progress') ??
-    quests.find((quest) => state.questRuntimes[quest.id]?.state === 'accepted') ??
-    quests.find(
+    all.find((quest) => state.questRuntimes[quest.id]?.state === 'in-progress') ??
+    all.find((quest) => state.questRuntimes[quest.id]?.state === 'accepted') ??
+    own.find(
       (quest) =>
         state.questRuntimes[quest.id]?.state === 'offered' && !isFloorLocked(state, quest),
     )

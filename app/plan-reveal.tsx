@@ -7,7 +7,7 @@
  */
 
 import { router } from 'expo-router';
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 
@@ -15,28 +15,49 @@ import { Button } from '../src/components/Button';
 import { Core } from '../src/components/core/Core';
 import { Glyph } from '../src/components/Glyph';
 import { Text } from '../src/components/Text';
+import { isLivePlan, revealPlan } from '../src/domain/selectors';
 import { useStore } from '../src/state/store';
 import { colors, spacing } from '../src/theme/tokens';
+
+/** design.md 15.7 — the whole beat is under two and a half seconds. */
+const BEAT_MS = 2400;
 
 export default function PlanRevealScreen(): React.ReactElement {
   const { state } = useStore();
   const { width } = useWindowDimensions();
+  const entered = useRef(false);
 
-  const plan = useMemo(() => {
-    const dates = Object.keys(state.plans).sort();
-    const latest = dates[dates.length - 1];
-    return latest ? state.plans[latest] : undefined;
-  }, [state.plans]);
+  const now = Date.now();
+  // The plan the user is about to live: today's when it has just gone live,
+  // tomorrow's when the plan was written at the close of the night before.
+  const plan = useMemo(() => revealPlan(state, now), [state, now]);
+
+  // A plan that is still waiting for its date has nothing on the stage yet.
+  // Entering goes back to the Space, where the System waits with the user.
+  const live = plan ? isLivePlan(plan) : false;
+  const enter = useCallback(() => {
+    router.replace(live ? '/today' : '/');
+  }, [live]);
 
   const dungeon = plan?.dungeons[0];
-  const floors = dungeon?.floors.length ?? plan?.quests.length ?? 0;
+  const floors = dungeon?.floors.length ?? 0;
+  const quests = plan?.quests.length ?? 0;
+  const countLabel = floors > 0 ? `${floors} floors` : quests > 0 ? `${quests} quests` : 'A quiet day';
+
+  // The beat plays itself. The button is there for anyone who wants it now.
+  useEffect(() => {
+    if (entered.current) return;
+    entered.current = true;
+    const timer = setTimeout(enter, BEAT_MS);
+    return () => clearTimeout(timer);
+  }, [enter]);
 
   return (
     <View style={styles.screen}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Skip"
-        onPress={() => router.replace('/today')}
+        onPress={enter}
         style={styles.skip}
         hitSlop={12}
       >
@@ -61,13 +82,13 @@ export default function PlanRevealScreen(): React.ReactElement {
             {plan?.focus ?? ''}
           </Text>
           <Text variant="caption" color={colors['text-3']} align="center">
-            {floors} floors
+            {countLabel}
           </Text>
         </Animated.View>
       </View>
 
       <View style={styles.actions}>
-        <Button label="Enter" onPress={() => router.replace('/today')} variant="primary" />
+        <Button label="Enter" onPress={enter} variant="primary" />
       </View>
     </View>
   );

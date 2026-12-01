@@ -7,7 +7,6 @@
  * act, and it scales with importance.
  */
 
-import * as Haptics from 'expo-haptics';
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
@@ -19,6 +18,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { haptics } from '../services/haptics';
 import { spring } from '../theme/springs';
 import { colors, radii, spacing } from '../theme/tokens';
 import { Glyph } from './Glyph';
@@ -32,6 +32,12 @@ export interface MomentProps {
   children?: React.ReactNode;
   /** Colour of the burst bloom. */
   bloom?: string;
+  /**
+   * The haptic on the burst beat. A big moment is a success; a small one
+   * can be a warning. The caller decides, because only the caller knows
+   * what the moment means.
+   */
+  haptic?: 'success' | 'warning' | 'error' | 'none';
   onDone?: () => void;
   /** Called when the user taps to skip. */
   onSkip?: () => void;
@@ -48,6 +54,7 @@ export function Moment({
   importance = 'medium',
   children,
   bloom = colors.ember,
+  haptic = importance === 'large' ? 'success' : 'warning',
   onDone,
   onSkip,
 }: MomentProps): React.ReactElement | null {
@@ -74,11 +81,7 @@ export function Moment({
 
     const burstTimer = setTimeout(() => {
       setPhase('burst');
-      void Haptics.notificationAsync(
-        importance === 'large'
-          ? Haptics.NotificationFeedbackType.Success
-          : Haptics.NotificationFeedbackType.Warning,
-      );
+      if (haptic !== 'none') haptics.notification(haptic);
       bloomScale.value = withSpring(1, spring('spatial-fast'));
       contract.value = withSpring(1, spring('spatial-fast'));
     }, timing.anticipation);

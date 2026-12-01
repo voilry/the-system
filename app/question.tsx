@@ -15,7 +15,8 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Input, Sheet } from '../src/components/Forms';
-import { Chip } from '../src/components/Surfaces';
+import { Ranking } from '../src/components/Ranking';
+import { SliderAnswer } from '../src/components/SliderAnswer';
 import { Text } from '../src/components/Text';
 import { QUESTION_RULES } from '../src/engine/budgets';
 import type { QuestionCard } from '../src/engine/types';
@@ -72,19 +73,6 @@ export default function QuestionScreen(): React.ReactElement {
     router.back();
   };
 
-  const clampSlider = (value: number): number => {
-    const stepped = Math.round(value / bounds.step) * bounds.step;
-    const rounded = Math.round(stepped * 100) / 100;
-    return Math.min(bounds.max, Math.max(bounds.min, rounded));
-  };
-
-  const nudgeSlider = (direction: 1 | -1) => {
-    setSlider(clampSlider(sliderValue + direction * bounds.step));
-  };
-
-  const sliderPercent =
-    bounds.max === bounds.min ? 0 : ((sliderValue - bounds.min) / (bounds.max - bounds.min)) * 100;
-
   const orderedOptions = card.options?.map((option) => option.id) ?? [];
   const rankingOrder = [
     ...ranking,
@@ -138,35 +126,14 @@ export default function QuestionScreen(): React.ReactElement {
 
             {card.type === 'slider' ? (
               <View style={styles.sliderBlock}>
-                <View style={styles.sliderTrack}>
-                  <View style={[styles.sliderFill, { width: `${Math.max(0, Math.min(100, sliderPercent))}%` }]} />
-                </View>
-                <View style={styles.sliderRow}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Lower"
-                    disabled={sliderValue <= bounds.min}
-                    onPress={() => nudgeSlider(-1)}
-                  >
-                    <Text variant="label" color={colors['text-2']}>
-                      Lower
-                    </Text>
-                  </Pressable>
-                  <Text variant="title">
-                    {sliderValue}
-                    {card.unit ? ` ${card.unit}` : ''}
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Higher"
-                    disabled={sliderValue >= bounds.max}
-                    onPress={() => nudgeSlider(1)}
-                  >
-                    <Text variant="label" color={colors['text-2']}>
-                      Higher
-                    </Text>
-                  </Pressable>
-                </View>
+                <SliderAnswer
+                  min={bounds.min}
+                  max={bounds.max}
+                  step={bounds.step}
+                  value={sliderValue}
+                  {...(card.unit ? { unit: card.unit } : {})}
+                  onChange={setSlider}
+                />
                 <Pressable accessibilityRole="button" onPress={() => answer(sliderValue)} style={styles.option}>
                   <Text variant="label" color={colors.ember}>
                     Answer
@@ -177,16 +144,11 @@ export default function QuestionScreen(): React.ReactElement {
 
             {card.type === 'ranking' ? (
               <View style={styles.ranking}>
-                {rankingOrder.map((id, index) => (
-                  <Chip
-                    key={id}
-                    label={`${index + 1}. ${card.options?.find((option) => option.id === id)?.label ?? id}`}
-                    onPress={() => setRanking([id, ...ranking.filter((entry) => entry !== id)])}
-                  />
-                ))}
-                <Text variant="caption" color={colors['text-3']}>
-                  Tap an item to move it to the top.
-                </Text>
+                <Ranking
+                  options={card.options ?? []}
+                  value={ranking}
+                  onChange={setRanking}
+                />
                 <Pressable accessibilityRole="button" onPress={() => answer(rankingOrder)} style={styles.option}>
                   <Text variant="label" color={colors.ember}>
                     Answer
@@ -247,21 +209,6 @@ const styles = StyleSheet.create({
   },
   sliderBlock: {
     gap: spacing.x4,
-  },
-  sliderTrack: {
-    height: 12,
-    borderRadius: radii['r-full'],
-    backgroundColor: colors['surface-3'],
-    overflow: 'hidden',
-  },
-  sliderFill: {
-    height: '100%',
-    backgroundColor: colors.ember,
-  },
-  sliderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
   },
   ranking: {
     gap: spacing.x2,

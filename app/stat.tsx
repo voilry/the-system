@@ -37,27 +37,35 @@ export default function StatScreen(): React.ReactElement {
 
   return (
     <View style={styles.screen}>
-      <Sheet visible onClose={() => router.back()} title={stat?.name}>
-        <View style={styles.body}>
-          <Numeral
-            value={stat?.value ?? 0}
-            size="display-l"
-            tone={stat && stat.delta > 0 ? 'reward' : stat && stat.delta < 0 ? 'stakes' : 'neutral'}
-          />
-          {stat && stat.delta !== 0 ? (
-            <Text variant="label" color={stat.delta > 0 ? colors.ember : colors.clay}>
-              {stat.delta > 0 ? `+${stat.delta}` : stat.delta}
+      <Sheet visible onClose={() => router.back()} title={stat?.name ?? 'Stat'}>
+        {stat ? (
+          <View style={styles.body}>
+            <Numeral
+              value={stat.value}
+              size="display-l"
+              tone={stat.delta > 0 ? 'reward' : stat.delta < 0 ? 'stakes' : 'neutral'}
+            />
+            {stat.delta !== 0 ? (
+              <Text variant="label" color={stat.delta > 0 ? colors.ember : colors.clay}>
+                {stat.delta > 0 ? `+${stat.delta}` : stat.delta}
+              </Text>
+            ) : null}
+            <Text variant="body-l" color={colors['text-2']}>
+              Moved by: {stat.evidence || 'quest history'}
             </Text>
-          ) : null}
-          <Text variant="body-l" color={colors['text-2']}>
-            Moved by: {stat?.evidence ?? 'quest history'}
-          </Text>
-          {trend ? (
-            <Svg width="100%" height={40} viewBox="0 0 100 40">
-              <Path d={trend} stroke={colors.ember} strokeWidth={3} fill="none" strokeLinecap="round" />
-            </Svg>
-          ) : null}
-        </View>
+            {trend ? (
+              <Svg width="100%" height={40} viewBox="0 0 100 40">
+                <Path d={trend} stroke={colors.ember} strokeWidth={3} fill="none" strokeLinecap="round" />
+              </Svg>
+            ) : null}
+          </View>
+        ) : (
+          <View style={styles.body}>
+            <Text variant="body-l" color={colors['text-2']}>
+              This stat is gone. The System rewrites its stats as it learns.
+            </Text>
+          </View>
+        )}
         <View style={styles.spacer} />
       </Sheet>
     </View>

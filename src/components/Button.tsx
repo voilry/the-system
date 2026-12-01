@@ -6,11 +6,11 @@
  * Disabled is 40% opacity and never scales.
  */
 
-import * as Haptics from 'expo-haptics';
 import React from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
+import { haptics as hapticService } from '../services/haptics';
 import { pressScale, spring } from '../theme/springs';
 import { colors, radii, sizes, spacing } from '../theme/tokens';
 import { Text } from './Text';
@@ -48,11 +48,8 @@ export function Button({
   const handlePress = () => {
     if (disabled) return;
     if (haptics) {
-      void Haptics.impactAsync(
-        variant === 'primary' || variant === 'system'
-          ? Haptics.ImpactFeedbackStyle.Light
-          : Haptics.ImpactFeedbackStyle.Light,
-      );
+      // A button press is a light impact, whatever the variant.
+      hapticService.impact();
     }
     onPress();
   };

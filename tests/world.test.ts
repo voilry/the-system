@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
+import { PLAN_LIMITS } from '../src/engine/budgets';
 import { mulberry32 } from '../src/engine/economy';
+import { canTransitionQuest } from '../src/engine/stateMachines';
 import { createWorld } from '../src/engine/world';
+import type { Plan } from '../src/engine/types';
 import {
   acceptQuest,
   activatePlan,
+  amendPlan,
   answerQuestion,
   applyWeeklyReview,
   buyMarketItem,
@@ -15,8 +19,11 @@ import {
   evaluateSealedEvents,
   markMissedDays,
   pullGate,
+  setOverride,
   skipQuestion,
   startQuest,
+  useTwoMinuteVersion,
+  wakeTriggerFiring,
 } from '../src/engine/world';
 import { validPlan } from './fixtures';
 
@@ -52,6 +59,24 @@ describe('the day loop', () => {
     state = declineQuest(state, 'f1', NOW);
     expect(state.questRuntimes.f1?.state).toBe('declined');
     expect(state.economy.xp).toBeLessThan(40);
+  });
+
+  it('gives the two-minute version its own clock', () => {
+    let state = start();
+    state = useTwoMinuteVersion(state, 'f1', NOW);
+    expect(state.questRuntimes.f1?.state).toBe('in-progress');
+    expect(state.questRuntimes.f1?.usedTwoMinute).toBe(true);
+    // Two minutes, not the hour the plan asked for.
+    expect(state.questRuntimes.f1?.expiresAt).toBe(NOW + 2 * 60_000);
+  });
+
+  it('takes the two-minute version through the same door as every quest', () => {
+    let state = start();
+    state = useTwoMinuteVersion(state, 'f1', NOW);
+    // The quest was never accepted, so the two-minute version accepts it on
+    // the way in. The state machine still holds.
+    expect(state.questRuntimes.f1?.acceptedAt).toBe(NOW);
+    expect(canTransitionQuest('offered', 'in-progress')).toBe(false);
   });
 
   it('expires unfinished quests at close and does not pay them', () => {
@@ -334,6 +359,272 @@ describe('question cards', () => {
     tomorrow.date = '2026-01-02';
     state = activatePlan(state, tomorrow, NOW);
     expect(state.questionSkips).toEqual([]);
+  });
+});
+
+describe('a staged plan going live', () => {
+  it('keeps the work of a day that was never closed', () => {
+    // The user accepted a quest in the first day and never closed it.
+    let state = start();
+    state = acceptQuest(state, 'f1', NOW);
+    state = startQuest(state, 'f1', NOW);
+    expect(state.questRuntimes.f1?.state).toBe('in-progress');
+
+    // The next day goes live. The first day's work must not vanish.
+    const tomorrow = validPlan();
+    tomorrow.date = '2026-01-02';
+    tomorrow.dungeons = [
+      { ...tomorrow.dungeons[0]!, id: 'd2', floors: tomorrow.dungeons[0]!.floors.map((floor) => ({ ...floor, id: `t-${floor.id}`, floorId: 'd2' })) },
+    ];
+    state = activatePlan(state, tomorrow, NOW);
+
+    expect(state.questRuntimes.f1?.state).toBe('in-progress');
+    // The new day has its own quests, offered.
+    expect(state.questRuntimes['t-f1']?.state).toBe('offered');
+  });
+
+  it('drops the settled runtimes of the day before', () => {
+    let state = start();
+    state = acceptQuest(state, 'f1', NOW);
+    state = startQuest(state, 'f1', NOW);
+    state = completeQuest(state, 'f1', NOW, mulberry32(1));
+
+    const tomorrow = validPlan();
+    tomorrow.date = '2026-01-02';
+    state = activatePlan(state, tomorrow, NOW);
+
+    // The digest already holds it. The runtime is gone.
+    expect(state.questRuntimes.f1).toBeUndefined();
+  });
+});
+
+describe('the user override', () => {
+  function planWithInterrupt(): Plan {
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'i1',
+      kind: 'interrupt',
+      window: { start: '13:00', end: '14:00' },
+      quest: { ...plan.dungeons[0]!.floors[0]!, id: 'iq1', timer: { kind: 'start-within', minutes: 3 } },
+    });
+    plan.contingencies.push({
+      id: 'r1',
+      condition: { type: 'always' },
+      effect: { type: 'fire-interrupt', refId: 'i1' },
+    });
+    return plan;
+  }
+
+  const at = (hour: number, minute = 0) => new Date(2026, 0, 1, hour, minute).getTime();
+
+  it('voids the stakes when the user declines a quest', () => {
+    let state = start();
+    state = { ...state, economy: { ...state.economy, xp: 1000, gold: 500, bankedXp: 880, bankedGold: 500 } };
+    state = setOverride(state, 'sick');
+    const before = state.economy.xp;
+    state = declineQuest(state, 'f1', NOW);
+    expect(state.economy.xp).toBe(before);
+  });
+
+  it('charges the stakes without an override', () => {
+    let state = start();
+    state = { ...state, economy: { ...state.economy, xp: 1000, gold: 500, bankedXp: 880, bankedGold: 500 } };
+    const before = state.economy.xp;
+    state = declineQuest(state, 'f1', NOW);
+    expect(state.economy.xp).toBeLessThan(before);
+  });
+
+  it('voids the stakes of a quest that was never done when the day closes', () => {
+    let state = start();
+    state = { ...state, economy: { ...state.economy, xp: 1000, gold: 500, bankedXp: 880, bankedGold: 500 } };
+    state = setOverride(state, 'sick');
+    const before = state.economy.xp;
+    const closed = closeDay(state, '2026-01-01', undefined, NOW);
+    expect(closed.state.economy.xp).toBe(before);
+    expect(closed.digest.penalties.xp).toBe(0);
+  });
+
+  it('holds back the interrupts when the user asks to be left alone', () => {
+    let state = start(planWithInterrupt());
+    state = setOverride(state, 'leave-me-alone');
+    state = evaluateSealedEvents(state, {
+      now: at(13, 30),
+      scrollMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    expect(state.interrupts.find((entry) => entry.id === 'i1')?.state).toBe('armed');
+  });
+
+  it('holds back the questions when the user is sick', () => {
+    const plan = validPlan();
+    plan.questionCards = [
+      {
+        id: 'card-1',
+        type: 'single-choice',
+        prompt: 'How is the energy?',
+        options: [{ id: 'high', label: 'High' }],
+        reason: 'learning: energy',
+      },
+    ];
+    let state = start(plan);
+    state = setOverride(state, 'sick');
+    expect(state.questionQueue).toEqual([]);
+  });
+
+  it('keeps the interrupts for the exams until evening', () => {
+    let state = start(planWithInterrupt());
+    state = setOverride(state, 'exams');
+    state = evaluateSealedEvents(state, {
+      now: at(13, 30),
+      scrollMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    expect(state.interrupts.find((entry) => entry.id === 'i1')?.state).toBe('armed');
+
+    state = evaluateSealedEvents(state, {
+      now: at(18, 30),
+      scrollMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    expect(state.interrupts.find((entry) => entry.id === 'i1')?.state).toBe('shown');
+  });
+
+  it('lets the interrupt through once the override is lifted', () => {
+    let state = start(planWithInterrupt());
+    state = setOverride(state, 'leave-me-alone');
+    state = evaluateSealedEvents(state, {
+      now: at(13, 30),
+      scrollMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    expect(state.interrupts.find((entry) => entry.id === 'i1')?.state).toBe('armed');
+
+    state = setOverride(state, undefined);
+    state = evaluateSealedEvents(state, {
+      now: at(13, 35),
+      scrollMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    expect(state.interrupts.find((entry) => entry.id === 'i1')?.state).toBe('shown');
+  });
+
+  it('ends with the day it was set on', () => {
+    let state = start();
+    state = setOverride(state, 'sick');
+    expect(state.settings.override).toBe('sick');
+    const closed = closeDay(state, '2026-01-01', undefined, NOW);
+    expect(closed.state.settings.override).toBeUndefined();
+  });
+});
+
+describe('the mid-day wake', () => {
+  function planWithWake(): Plan {
+    const plan = validPlan();
+    plan.wakeTriggers.push({
+      id: 'w1',
+      reason: 'schedule-change',
+      condition: { type: 'time-after', time: '12:00' },
+    });
+    return plan;
+  }
+
+  const at = (hour: number, minute = 0) => new Date(2026, 0, 1, hour, minute).getTime();
+
+  it('fires the trigger when its condition holds', () => {
+    const state = start(planWithWake());
+    const trigger = wakeTriggerFiring(state, {
+      now: at(12, 30),
+      scrollMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    expect(trigger?.id).toBe('w1');
+  });
+
+  it('does not fire before the condition holds', () => {
+    const state = start(planWithWake());
+    const trigger = wakeTriggerFiring(state, {
+      now: at(9, 0),
+      scrollMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    expect(trigger).toBeUndefined();
+  });
+
+  it('does not fire again once it has fired', () => {
+    let state = start(planWithWake());
+    state = { ...state, wakeTriggersFired: ['w1'] };
+    const trigger = wakeTriggerFiring(state, {
+      now: at(12, 30),
+      scrollMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    expect(trigger).toBeUndefined();
+  });
+
+  it('does not fire when the wake budget is spent', () => {
+    let state = start(planWithWake());
+    state = { ...state, midDayWakes: PLAN_LIMITS.maxMidDayWakesPerDay };
+    const trigger = wakeTriggerFiring(state, {
+      now: at(12, 30),
+      scrollMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    expect(trigger).toBeUndefined();
+  });
+
+  it('replaces the quests that were never taken up', () => {
+    let state = start();
+    state = acceptQuest(state, 'f1', NOW);
+    state = startQuest(state, 'f1', NOW);
+
+    const replacement = validPlan();
+    replacement.quests = [
+      {
+        ...replacement.dungeons[0]!.floors[0]!,
+        id: 'n1',
+        floorId: undefined,
+        title: 'Easy walk',
+      },
+    ];
+    replacement.dungeons = [];
+
+    const amended = amendPlan(state, replacement, NOW);
+    // The running quest stays exactly where it was.
+    expect(amended.questRuntimes.f1?.state).toBe('in-progress');
+    // The quest that was never taken comes off the table.
+    expect(amended.questRuntimes.f2?.state).toBe('expired');
+    // The new quest is on offer.
+    expect(amended.questRuntimes.n1?.state).toBe('offered');
+    // The plan is amended, not replaced.
+    expect(amended.plans['2026-01-01']?.state).toBe('amended');
+    expect(amended.midDayWakes).toBe(1);
+  });
+
+  it('keeps the settled quests in the plan so the tally stays honest', () => {
+    let state = start();
+    state = acceptQuest(state, 'f1', NOW);
+    state = startQuest(state, 'f1', NOW);
+    state = completeQuest(state, 'f1', NOW);
+
+    const replacement = validPlan();
+    const template = replacement.dungeons[0]!.floors[0]!;
+    replacement.dungeons = [];
+    replacement.quests = [{ ...template, id: 'n1', floorId: undefined, title: 'Easy walk' }];
+
+    const amended = amendPlan(state, replacement, NOW);
+    const plan = amended.plans['2026-01-01'];
+    expect(plan?.quests.map((quest) => quest.id)).toContain('f1');
+    expect(plan?.quests.map((quest) => quest.id)).toContain('n1');
+    expect(amended.questRuntimes.f1?.state).toBe('completed');
   });
 });
 

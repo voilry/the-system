@@ -11,7 +11,8 @@
  */
 
 import { PLAN_LIMITS, TIMER_BOUNDS, REWARD_CEILINGS } from '../../engine/budgets';
-import type { IntensityMode, PersonaId } from '../../engine/types';
+import { overrideRules } from '../../engine/overrides';
+import type { DayDigest, IntensityMode, PersonaId, UserOverride } from '../../engine/types';
 
 export function nightlyPlanningPrompt(options: {
   date: string;
@@ -21,9 +22,37 @@ export function nightlyPlanningPrompt(options: {
   daysMissed: number;
   recentQuestTitles: string[];
   maxDailyEffortMinutes: number;
+  /** The user's override for the day, if one is on. */
+  override?: UserOverride;
+  /**
+   * plan.md 6.2 — the days this call covers. One or two, according to the
+   * user's plan length setting.
+   */
+  dates?: string[];
+  /**
+   * plan.md 6.4 — a mid-day wake. The day is being rewritten, not written
+   * for the first time.
+   */
+  rewrite?: boolean;
 }): string {
   const ceilings = REWARD_CEILINGS[options.mode];
-  return `Write tomorrow's plan for ${options.date}.
+  const override = overrideRules(options.override);
+  const overrideLine = options.override
+    ? `The user has set an override: ${options.override}. Plan around it.`
+    : '';
+  const dates = options.dates && options.dates.length > 0 ? options.dates : [options.date];
+  const multi = dates.length > 1;
+  const heading = options.rewrite
+    ? `The day changed. Rewrite the rest of ${options.date}.`
+    : multi
+      ? `Write the plans for ${dates.join(' and ')}.`
+      : `Write tomorrow's plan for ${options.date}.`;
+  const outputShape = multi
+    ? `One JSON object with a "plans" array, one plan per date, in the order ${dates.join(', ')}.\nNo prose. No markdown fence.\n\n{\n  "plans": [\n${dates
+        .map((date) => indent(planTemplate(date), 4))
+        .join(',\n')}\n  ]\n}`
+    : `One JSON object matching the plan schema. No prose. No markdown fence.\n\n${planTemplate(options.date)}`;
+  return `${heading}
 
 # Context
 
@@ -31,15 +60,52 @@ Intensity mode: ${options.mode}.
 Persona: ${options.persona}.
 Days missed: ${options.daysMissed}.
 ${options.focusNeed ? `Focus need to lean into: ${options.focusNeed}.` : ''}
+${overrideLine ? `${overrideLine}` : ''}
 ${options.recentQuestTitles.length > 0 ? `Recent quest titles. Do not repeat them: ${options.recentQuestTitles.slice(-12).join(' | ')}` : ''}
 
 # Output
 
-One JSON object matching the plan schema. No prose. No markdown fence.
+${outputShape}
 
-{
+# Bounds code will enforce
+
+- One active dungeon. ${PLAN_LIMITS.minFloors} to ${PLAN_LIMITS.maxFloors} floors. The boss floor is last.
+- At most ${PLAN_LIMITS.maxStandaloneQuests} quests outside a dungeon.
+- Total daily effort at most ${options.maxDailyEffortMinutes} minutes.
+- Timer minutes between ${TIMER_BOUNDS['start-within'].min} and ${TIMER_BOUNDS['start-within'].max} for start-within, ${TIMER_BOUNDS['finish-by'].min} and ${TIMER_BOUNDS['finish-by'].max} for finish-by. A finish-by quest also carries a deadline clock time.
+- Per quest reward at most xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys}.
+- At most ${PLAN_LIMITS.maxInterruptEventsPerDay} interrupts and ${PLAN_LIMITS.maxQuestionCardsPerDay} question cards a day.
+- Every quest needs a measurable target, a timer inside the bounds, a verification method, a cue, a two-minute version, an identity vote and a need tag.
+- Every quest needs a set of reply lines.
+- The day prediction must match the average of the quest predictions.
+- The Gate pool holds six to twelve collectibles in themed sets. The id prefix names the set. The rarity is one of common, rare, epic, legendary. Code owns the odds and the pity counter.
+- The decision line is one sentence on why this day is shaped this way. It goes into the decision log and the weekly review reads it.
+
+# Rules for the content
+
+Ground every quest in the user's real life and the evidence in the digest.
+Use the persona's voice for every string. Keep titles to four words or fewer.
+Do not reuse a recent quest. One dungeon carries the day. Make the boss floor
+the hardest and most meaningful thing on the list.
+${options.rewrite ? rewriteRules() : ''}
+${options.override ? overrideContentRules(options.override) : ''}`;
+}
+
+/**
+ * plan.md 6.4 — a mid-day wake rewrites the rest of the day.
+ */
+function rewriteRules(): string {
+  return 'This is a rewrite of a day that is already running. Write only the part that is left: the quests the user has not started yet. The work already done stays. Do not repeat a quest the user has already cleared today, and do not start over from scratch.';
+}
+
+/**
+ * The shape of one day. It is the same for every date, so it lives in one
+ * place and the two-day answer is the same text twice.
+ */
+function planTemplate(date: string): string {
+  return `{
   "id": "string",
-  "date": "${options.date}",
+  "date": "${date}",
   "dayType": "normal | boss-day | recovery | rest | catch-up",
   "focus": "one line the System says today. ten words or fewer",
   "focusNeed": "the need this day serves",
@@ -138,41 +204,87 @@ One JSON object matching the plan schema. No prose. No markdown fence.
     }
   ],
   "wakeTriggers": [
-    { "id": "string", "reason": "illness | travel | schedule-change | user-replan-request | plan-authored", "condition": { "type": "always" } }
+    { "id": "string", "reason": "illness | travel | schedule-change | user-replan-request | plan-authored", "condition": { "type": "time-after", "time": "HH:mm" } }
   ],
-  "predictions": { "dayCompletion": 0.0 }
+  "predictions": { "dayCompletion": 0.0 },
+  "decision": "one line on why this day is shaped this way"
+}`;
 }
 
-# Bounds code will enforce
+/** Indent every line of a block, for the two-day answer. */
+function indent(block: string, spaces: number): string {
+  const pad = ' '.repeat(spaces);
+  return block
+    .split('\n')
+    .map((line) => `${pad}${line}`)
+    .join('\n');
+}
 
-- One active dungeon. ${PLAN_LIMITS.minFloors} to ${PLAN_LIMITS.maxFloors} floors. The boss floor is last.
-- At most ${PLAN_LIMITS.maxStandaloneQuests} quests outside a dungeon.
-- Total daily effort at most ${options.maxDailyEffortMinutes} minutes.
-- Timer minutes between ${TIMER_BOUNDS['start-within'].min} and ${TIMER_BOUNDS['start-within'].max} for start-within, ${TIMER_BOUNDS['finish-by'].min} and ${TIMER_BOUNDS['finish-by'].max} for finish-by. A finish-by quest also carries a deadline clock time.
-- Per quest reward at most xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys}.
-- At most ${PLAN_LIMITS.maxInterruptEventsPerDay} interrupts and ${PLAN_LIMITS.maxQuestionCardsPerDay} question cards a day.
-- Every quest needs a measurable target, a timer inside the bounds, a verification method, a cue, a two-minute version, an identity vote and a need tag.
-- Every quest needs a set of reply lines.
-- The day prediction must match the average of the quest predictions.
-- The Gate pool holds six to twelve collectibles in themed sets. The id prefix names the set. The rarity is one of common, rare, epic, legendary. Code owns the odds and the pity counter.
-
-# Rules for the content
-
-Ground every quest in the user's real life and the evidence in the digest.
-Use the persona's voice for every string. Keep titles to four words or fewer.
-Do not reuse a recent quest. One dungeon carries the day. Make the boss floor
-the hardest and most meaningful thing on the list.`;
+/**
+ * plan.md 14.2 — the System respects the override. The content rules change
+ * with it, because a lighter day needs different quests, not the same ones
+ * with smaller numbers.
+ */
+function overrideContentRules(override: UserOverride): string {
+  switch (override) {
+    case 'sick':
+      return 'The user is sick. Write a recovery day: gentle objectives, short timers, no stakes, no interrupts and no question cards. One floor is enough.';
+    case 'travel':
+      return 'The user is traveling. Write a portable day: quests that fit a hotel room or a train, no stakes, no interrupts. Question cards are welcome.';
+    case 'exams':
+      return 'The user is in exams. Write a study-aware day: the focus is the exam, the effort is lower than usual, no stakes, and interrupts only after 18:00.';
+    case 'leave-me-alone':
+      return 'The user asked to be left alone. Write the smallest day you can: a handful of quiet quests, no stakes, no interrupts, no question cards, no sealed events.';
+    default:
+      return '';
+  }
 }
 
 export function weeklyReviewPrompt(options: {
   mode: IntensityMode;
   persona: PersonaId;
   daysSinceReview: number;
+  /** The digests of the days under review. */
+  digests?: DayDigest[];
+  /** The memory files, so the review can compact and merge them. */
+  memory?: Array<{ path: string; body: string }>;
 }): string {
+  // plan.md 10.6 — "reviews which quest types and timings worked". The
+  // review can only do that if the week's digests are in front of it, and
+  // it can only compact memory if it can read memory.
+  const evidence =
+    options.digests && options.digests.length > 0
+      ? [
+          '# The week under review',
+          options.digests
+            .map((digest) => {
+              const done = digest.quests.filter(
+                (quest) => quest.state === 'completed' || quest.state === 'partial',
+              ).length;
+              const dropped = digest.quests.filter(
+                (quest) => quest.state === 'declined' || quest.state === 'expired',
+              ).length;
+              const titles = digest.quests.map((quest) => quest.title).join(' | ');
+              return `- ${digest.date} · ${digest.dayType} · ${digest.focus} · cleared ${done}/${digest.quests.length}, dropped ${dropped} · ${titles}`;
+            })
+            .join('\n'),
+        ]
+      : [];
+  const memory =
+    options.memory && options.memory.length > 0
+      ? [
+          '# Memory files to compact',
+          options.memory
+            .filter((file) => !file.path.startsWith('core/') && file.body.trim().length > 0)
+            .map((file) => `## ${file.path}\n${file.body.trim()}`)
+            .join('\n\n'),
+        ]
+      : [];
+
   return `Run the weekly review.
 
 Intensity mode: ${options.mode}. Persona: ${options.persona}. Days since the last review: ${options.daysSinceReview}.
-
+${evidence.length > 0 ? `\n${evidence.join('\n')}\n` : ''}${memory.length > 0 ? `\n${memory.join('\n')}\n` : ''}
 Rewrite patterns, compact memory, merge near-duplicate observations, check the balance of needs, review which quest types and timings worked, retune how much of the mode's ceiling to use, and decide whether to unlock a new stat, title, set or class.
 
 Output one JSON object:
@@ -188,7 +300,7 @@ Output one JSON object:
   "handoff": "one or two lines for notes to self"
 }
 
-Rules: every stat declares the evidence that moves it. At most one new stat. A new set is between 6 and 12 entries. A class change is a gated act. The voice follows the persona.`;
+Rules: every stat declares the evidence that moves it. At most one new stat. A new set is between 6 and 12 entries. A class change is a gated act. The voice follows the persona. Ground every pattern in the evidence above.`;
 }
 
 export function awakeningPrompt(options: {
@@ -225,6 +337,7 @@ Output one JSON object:
     "constraints": ["string"],
     "works": ["string"],
     "fails": ["string"],
+    "avoid": ["string"],
     "observations": ["string"]
   },
   "needsMap": [{ "id": "string", "name": "string", "weight": 0, "confidence": 0, "evidence": ["string"] }],
@@ -236,5 +349,10 @@ Output one JSON object:
 
 Rules: start with about three stats. Each stat declares the evidence that moves
 it. Confidence starts low. Do not invent lore the letter does not support. The
-first plans must work with almost no data.`;
+first plans must work with almost no data.
+
+The profile lines are read every night. Constraints are what the user cannot
+do, works are what has worked, fails are what has failed, and avoid is what
+the System must never ask for. Keep each line to one short sentence, and
+leave a line out rather than inventing it.`;
 }

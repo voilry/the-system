@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { preDigest, tagFreeText } from '../src/ai/planner';
+import { planCandidates, preDigest, tagFreeText } from '../src/ai/planner';
 import { EmbeddingIndex, HashedEmbeddingModel, cosineSimilarity } from '../src/memory/embeddings';
 import {
   appendToFile,
@@ -13,8 +13,9 @@ import {
   readSection,
 } from '../src/memory/files';
 import { generateMap } from '../src/memory/map';
-import { journalDay, journalReview } from '../src/memory/journal';
+import { journalDay, journalReview, journalWorld } from '../src/memory/journal';
 import { MemoryTools } from '../src/memory/tools';
+import { validPlan } from './fixtures';
 
 describe('memory files', () => {
   it('marks core files as read only', () => {
@@ -154,6 +155,26 @@ describe('embeddings', () => {
   });
 });
 
+describe('the plan answer', () => {
+  it('reads a single plan', () => {
+    expect(planCandidates({ id: 'p1' })).toHaveLength(1);
+  });
+
+  it('reads a two-day plan set', () => {
+    const candidates = planCandidates({ plans: [{ id: 'p1' }, { id: 'p2' }] });
+    expect(candidates).toHaveLength(2);
+  });
+
+  it('reads a bare list of plans', () => {
+    expect(planCandidates([{ id: 'p1' }, { id: 'p2' }])).toHaveLength(2);
+  });
+
+  it('never returns nothing', () => {
+    expect(planCandidates(null)).toHaveLength(1);
+    expect(planCandidates('nonsense')).toHaveLength(1);
+  });
+});
+
 describe('the pre-digest', () => {
   it('tags free text offline', () => {
     expect(tagFreeText('ran 3k, knee felt off')).toContain('injury');
@@ -241,5 +262,69 @@ describe('the journal', () => {
     expect(patterns?.body).toContain('mornings are the reliable ones');
     const decisions = files.find((file) => file.path === 'ops/decisions-log.md');
     expect(decisions?.body).toContain('a quiet week');
+  });
+
+  it('writes the plan\'s own reason into the decision log', () => {
+    const files = journalDay(createMemoryFiles(Date.now()), digest, {
+      decision: 'The morning run carries the day.',
+    });
+    const decisions = files.find((file) => file.path === 'ops/decisions-log.md');
+    expect(decisions?.body).toContain('The morning run carries the day.');
+  });
+
+  it('leaves the decision log alone when the plan said nothing', () => {
+    const files = journalDay(createMemoryFiles(Date.now()), digest);
+    const decisions = files.find((file) => file.path === 'ops/decisions-log.md');
+    expect(decisions?.body).not.toContain('2026-01-01');
+  });
+
+  it('writes the signals into the event log', () => {
+    const files = journalDay(createMemoryFiles(Date.now()), digest, {
+      signals: [
+        { type: 'quest_accepted', at: 0, reason: 'quest accepted' },
+        { type: 'day_closed', at: 0, reason: 'day closed' },
+      ],
+    });
+    const events = files.find((file) => file.path === 'ops/events.md');
+    expect(events?.body).toContain('quest_accepted');
+    expect(events?.body).toContain('day_closed');
+  });
+});
+
+describe('the live world in the files', () => {
+  it('writes the schedule down', () => {
+    const files = journalWorld(createMemoryFiles(Date.now()), {
+      settings: {
+        completeDayTime: '22:00',
+        wakeTime: '06:40',
+        planLengthDays: 2,
+        autoRun: true,
+        autoRunTime: '22:00',
+        revealPlanAt: 'morning',
+      },
+      mode: 'standard',
+    });
+    const schedule = files.find((file) => file.path === 'ops/schedule.md');
+    expect(schedule?.body).toContain('Complete Day: 22:00');
+    expect(schedule?.body).toContain('Wake time: 06:40');
+    expect(schedule?.body).toContain('in the morning');
+  });
+
+  it('writes the quests that are on the stage down', () => {
+    const files = journalWorld(createMemoryFiles(Date.now()), {
+      settings: {
+        completeDayTime: '22:00',
+        wakeTime: '06:40',
+        planLengthDays: 1,
+        autoRun: false,
+        autoRunTime: '22:00',
+        revealPlanAt: 'close',
+      },
+      mode: 'hard',
+      plan: validPlan(),
+    });
+    const active = files.find((file) => file.path === 'quests/active.md');
+    expect(active?.body).toContain('Morning walk');
+    expect(active?.body).toContain('Study block');
   });
 });

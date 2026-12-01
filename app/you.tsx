@@ -16,13 +16,20 @@ import { Glyph } from '../src/components/Glyph';
 import { Dock, Screen } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
 import { levelProgress } from '../src/engine/economy';
+import { formatDayKey } from '../src/engine/timers';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
+
+/** How many closed days the history shows. A week, not an archive. */
+const HISTORY_LIMIT = 7;
 
 export default function YouScreen(): React.ReactElement {
   const { state } = useStore();
   const { width } = useWindowDimensions();
   const progress = useMemo(() => levelProgress(state.economy.xp), [state.economy.xp]);
+
+  // design.md 15.11 — history appears only when there is something to show.
+  const days = useMemo(() => state.history.slice(-HISTORY_LIMIT).reverse(), [state.history]);
 
   return (
     <Screen>
@@ -51,6 +58,7 @@ export default function YouScreen(): React.ReactElement {
               <Pressable
                 key={stat.id}
                 accessibilityRole="button"
+                accessibilityLabel={`${stat.name}, ${stat.value}. ${stat.evidence}`}
                 onPress={() => router.push({ pathname: '/stat', params: { statId: stat.id } })}
                 style={styles.statRow}
               >
@@ -90,8 +98,38 @@ export default function YouScreen(): React.ReactElement {
           </View>
         ) : null}
 
+        {days.length > 0 ? (
+          <View style={styles.history}>
+            {days.map((day) => {
+              // A partial quest counts as cleared: the ceremony counts it
+              // the same way, and the history must agree with it.
+              const done = day.quests.filter(
+                (quest) => quest.state === 'completed' || quest.state === 'partial',
+              ).length;
+              const total = day.quests.length;
+              return (
+                <View key={day.date} style={styles.historyRow}>
+                  <View style={styles.historyText}>
+                    <Text variant="title">{day.focus}</Text>
+                    <Text variant="caption" color={colors['text-2']}>
+                      {formatDayKey(day.date)}
+                    </Text>
+                  </View>
+                  <Text variant="display-l">
+                    {done}
+                    <Text variant="display-l" color={colors['text-3']}>
+                      /{total}
+                    </Text>
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
+
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="Settings"
           onPress={() => router.push('/settings')}
           style={styles.settingsRow}
         >
@@ -156,6 +194,21 @@ const styles = StyleSheet.create({
     backgroundColor: colors['surface-1'],
     borderRadius: radii['r-lg'],
     padding: spacing.x4,
+    gap: spacing.x1,
+  },
+  history: {
+    gap: spacing.x3,
+  },
+  historyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x4,
+    backgroundColor: colors['surface-1'],
+    borderRadius: radii['r-lg'],
+    padding: spacing.x4,
+  },
+  historyText: {
+    flex: 1,
     gap: spacing.x1,
   },
   settingsRow: {

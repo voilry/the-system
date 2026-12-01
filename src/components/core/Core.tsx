@@ -10,7 +10,6 @@
  * hold contracts the form and reveals one quiet line of context.
  */
 
-import * as Haptics from 'expo-haptics';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet } from 'react-native';
 import {
@@ -36,6 +35,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import type { Rank } from '../../engine/types';
+import { haptics } from '../../services/haptics';
 import { pressScale, spring } from '../../theme/springs';
 import { colors } from '../../theme/tokens';
 import {
@@ -145,8 +145,9 @@ export function Core({
     morph.value = 0;
     previousShape.current = shape;
     previousMorph.current = 0;
-    morph.value = withSpring(1, spring('spatial-default'));
-  }, [shape, from, to, morph]);
+    // Reduced motion: the form changes shape at once instead of morphing.
+    morph.value = reducedMotion ? 1 : withSpring(1, spring('spatial-default'));
+  }, [shape, from, to, morph, reducedMotion]);
 
   // Breathing. The Core breathes with a scale change of 3% or less.
   useEffect(() => {
@@ -166,9 +167,11 @@ export function Core({
     return undefined;
   }, [breathe, state, reducedMotion]);
 
+  // The liquid fill is a state change too. It rises instantly when the
+  // motion is reduced.
   useEffect(() => {
-    liquid.value = withTiming(progress, { duration: 400 });
-  }, [progress, liquid]);
+    liquid.value = reducedMotion ? progress : withTiming(progress, { duration: 400 });
+  }, [progress, liquid, reducedMotion]);
 
   const points = useDerivedValue(() => {
     'worklet';
@@ -227,7 +230,7 @@ export function Core({
       onLongPress={onLongPress}
       onPressIn={() => {
         squash.value = withSpring(pressScale, spring('spatial-fast'));
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        haptics.impact();
       }}
       onPressOut={() => {
         squash.value = withSpring(1, spring('spatial-fast'));

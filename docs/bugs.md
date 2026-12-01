@@ -52,6 +52,81 @@ the history survives context loss.*
 | B-036 | services/scheduler | The auto-run worker never wrote the closed day into the memory | Fixed |
 | B-037 | app/market | The buy sheet never said what the item did | Fixed |
 | B-038 | app/market | An empty shelf rendered a blank grid | Fixed |
+| B-039 | settings/haptics | The haptics toggle did nothing: every haptic fired anyway | Fixed |
+| B-040 | app/settings | The sound toggle promised a feature the app does not have | Fixed |
+| B-041 | ai/client | A completion could hang forever with no deadline | Fixed |
+| B-042 | state/persistence | A cleared API key stayed in the secure store | Fixed |
+| B-043 | state/persistence | A world saved before the Gate had a pool stayed empty after an update | Fixed |
+| B-044 | components/core | The shape morph and the liquid fill ignored reduced motion | Fixed |
+| B-045 | components/Button | The haptic branch had the same value on both sides | Fixed |
+| B-046 | engine/world | An interrupt behind a contingency rule never reached the user | Fixed |
+| B-047 | engine/overrides | The user overrides did not exist at all | Fixed |
+| B-048 | ai/planner | The plan length setting was dead: one day per plan, always | Fixed |
+| B-049 | engine/world | The wake triggers were parsed but never evaluated | Fixed |
+| B-050 | app/plan-reveal | The reveal beat never ended by itself | Fixed |
+| B-051 | app/plan-reveal | The reveal showed the newest plan by key, which could be the wrong day | Fixed |
+| B-052 | app/vault | The Vault offered a Gate the user had no key for | Fixed |
+| B-053 | app/stat | A stat that no longer exists showed a zero | Fixed |
+| B-054 | app/settings | The Goals row could not be edited | Fixed |
+| B-055 | app/settings | The wake time and the auto-run time had no controls | Fixed |
+| B-056 | services/notifications | The "tomorrow is written" notice was never sent | Fixed |
+| B-057 | domain/selectors | A plan written ahead of time could be shown as today's plan | Fixed |
+| B-058 | engine/planSchema | The plan carried no reason for what it planned | Fixed |
+| B-059 | memory/journal | The event log was never written | Fixed |
+| B-060 | app/you | The You screen had no history | Fixed |
+| B-061 | ai/awakening | The letter was never distilled into the profile | Fixed |
+| B-062 | engine/world | The profile had no constraints, works, fails or avoid | Fixed |
+| B-063 | app/awakening | The schedule was never collected | Fixed |
+| B-064 | app/awakening | The onboarding never asked for the plan length or auto-run | Fixed |
+| B-065 | state/persistence | A planning flag survived the app being closed | Fixed |
+| B-066 | memory/journal | The tool budgets were defined twice | Fixed |
+| B-067 | state/store | The planning state was cleared by whichever call finished first | Fixed |
+| B-068 | ai/planner | The profile evidence was never passed to the prompt | Fixed |
+| B-069 | state/store | A mid-day wake could be swallowed by a call already in flight | Fixed |
+| B-070 | hooks/useAppLifecycle | The wake trigger fired from inside the state updater | Fixed |
+| B-071 | app/question | The ranking answer was a 34-pixel chip with a line of instructions | Fixed |
+| B-072 | engine/world | A revealed sealed quest could never be opened or completed | Fixed |
+| B-073 | app/interrupt | The interrupt screen looked up the wrong plan | Fixed |
+| B-074 | engine/timers | A finish-by quest showed its length instead of its deadline | Fixed |
+| B-075 | engine/world | The mid-day rewrite could break the budgets of the day | Fixed |
+| B-076 | engine/world | The two-minute version kept the hour-long timer | Fixed |
+| B-077 | app/quest | The two-minute version did not show on the screen | Fixed |
+| B-078 | app/complete-day | The ceremony could strand the user | Fixed |
+| B-079 | domain/selectors | The Space never offered a quest the user had already accepted | Fixed |
+| B-080 | app/return | A stale copy of the world was written back over the live one | Fixed |
+| B-081 | app/you | The history counted a partial quest as a failure | Fixed |
+| B-082 | app/question | The slider answer had no thumb and could not be dragged | Fixed |
+| B-083 | services/notifications | The interrupt notification opened a dead screen | Fixed |
+| B-084 | services/notifications | A notification tapped while the app was dead did nothing | Fixed |
+| B-085 | services/scheduler | The background plan was written without the user's memory | Fixed |
+| B-086 | ai/planner | The pre-digest had nothing to retrieve | Fixed |
+| B-087 | app/gate | A common Gate pull rang a warning | Fixed |
+| B-088 | engine/digest | The digest named a revealed sealed quest by its raw id | Fixed |
+| B-089 | engine/world | The digest listed quests a rewrite had removed | Fixed |
+| B-090 | state/store | The provider-failure path dropped the activated plan from the book | Fixed |
+| B-091 | engine/world | Activating a staged plan wiped the first day's in-flight quests | Fixed |
+| B-092 | ai/prompts/tasks | The weekly review ran with no digests and no memory | Fixed |
+| B-093 | app/quest | The pre-written reply lines were never shown to the user | Fixed |
+| B-094 | domain/replies | A quest that had not ended was reported as "dodged" | Fixed |
+| B-095 | components, app/market | Several touch targets were below 48dp | Fixed |
+| B-096 | app/you, app/vault, app/settings | Interactive rows had no accessibility label | Fixed |
+| B-097 | engine/planIds | Two days in the book could share a quest id | Fixed |
+| B-098 | engine/world | A rewrite could take over a revealed sealed quest | Fixed |
+| B-099 | state/store, services/scheduler | Tomorrow's plan was activated the night before | Fixed |
+| B-100 | app/index | The Plan reveal never played when the reveal waited for morning | Fixed |
+| B-101 | app/plan-reveal | The reveal showed the wrong plan and opened an empty Today | Fixed |
+| B-102 | state/store | The plan went live before the user's wake time | Fixed |
+| B-103 | app/today | The day ran on a pre-written plan and said nothing | Fixed |
+| B-104 | engine/world | A sealed hidden quest with a window never fired | Fixed |
+| B-105 | engine/world | An interrupt that fired threw away the work on its quest | Fixed |
+| B-106 | engine/world | The day's budgets were only checked when the plan was written | Fixed |
+| B-107 | engine/world | A rewrite could push the day over the question budget | Fixed |
+| B-108 | memory/tools | The gated tool tier kept its own budgets, apart from the engine's | Fixed |
+| B-109 | engine/world | A rewrite dropped a question card the user was about to see | Fixed |
+| B-110 | app/index | The morning Plan reveal replayed itself | Fixed |
+| B-111 | engine/planBook | The plan-book staging was duplicated and untestable | Fixed |
+| B-112 | memory/journal | The schedule and the active quests were never written down | Fixed |
+| B-113 | engine/world | The reveal was not marked, so it could play twice in a day | Fixed |
 
 ---
 
@@ -913,3 +988,1628 @@ explanation.
 next plan.
 
 **Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-039 — The haptics toggle did nothing: every haptic fired anyway
+
+**File:** `app/settings.tsx`, `src/components/*`, `src/services/haptics.ts` (new)
+**Status:** Fixed
+
+**Symptom.** The Settings screen had a Haptics switch. Turning it off changed
+nothing: the button press, the chip tick, the quest-complete buzz, the Gate
+reveal and the interrupt warning all still fired. The setting was stored and
+never read.
+
+**Root cause.** Every component called `expo-haptics` directly, and nothing
+told them about the preference. The components are deliberately decoupled from
+the store, so there was no path for the setting to reach them.
+
+**Fix.** A small haptic service owns the preference and every haptic in the
+app goes through it. The store mirrors `settings.haptics` into the service
+whenever it changes. The haptic table in design.md §9 is now followed exactly:
+a chip ticks, a button presses light, accepting a quest is a medium impact, a
+quest complete is a success notification, a rare-or-better reveal is a
+success, and an interrupt arrival is a warning.
+
+**Verification.** `npx tsc --noEmit`; every `expo-haptics` import in the app
+now lives in one file.
+
+---
+
+## B-040 — The sound toggle promised a feature the app does not have
+
+**File:** `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The Settings screen had a Sound switch. The app ships no audio:
+there is no audio library, no asset and no playback anywhere. The switch
+turned on nothing.
+
+**Root cause.** The setting existed in the world state and in the settings
+list, copied from the design's list of settings, without anything behind it.
+
+**Fix.** The toggle is removed. design.md §9 says sound is optional and off by
+default in v1, so v1 ships silent and does not offer a control for it. The
+`settings.sound` preference stays in the state so a later version can honour
+it without a migration.
+
+**Deviation, documented.** design.md §15.14 lists sound among the settings.
+A control that promises a feature the product does not have is worse than
+its absence.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-041 — A completion could hang forever with no deadline
+
+**File:** `src/ai/client.ts`
+**Status:** Fixed
+
+**Symptom.** A provider that accepted the connection and then went quiet left
+the planning call pending forever. The Space would sit on "Planning." and the
+day would never start.
+
+**Root cause.** The fetch had no timeout.
+
+**Fix.** Every completion has a 90-second deadline through an
+`AbortController`. An external abort still wins, and the timeout produces a
+clear error rather than a generic network failure, so the planner falls back
+to the starter plan.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-042 — A cleared API key stayed in the secure store
+
+**File:** `src/state/persistence.ts`
+**Status:** Fixed
+
+**Symptom.** Clearing the API key in Settings and saving left the old key in
+the secure store. `loadProviderSettings` reads the secure store first, so the
+key the user believed they removed came back on the next launch.
+
+**Root cause.** `saveProviderSettings` only wrote the key when it was set.
+
+**Fix.** An empty key deletes the secure-store entry.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-043 — A world saved before the Gate had a pool stayed empty after an update
+
+**File:** `src/state/persistence.ts`
+**Status:** Fixed
+
+**Symptom.** A world saved before the starter pool existed loaded with an
+empty `gatePool`, so the Gate could never be opened after the update.
+
+**Root cause.** The migration filled the new field with `[]`.
+
+**Fix.** The migration fills an empty pool with the starter pool, and it also
+fills the new question fields.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-044 — The shape morph and the liquid fill ignored reduced motion
+
+**File:** `src/components/core/Core.tsx`
+**Status:** Fixed
+
+**Symptom.** With the system reduce-motion setting on, the Core still
+breathed, morphed between rank shapes and animated its liquid fill. Only the
+breathing was suppressed.
+
+**Root cause.** The reduced-motion check was applied to one animation.
+
+**Fix.** The morph lands at once and the liquid fill jumps to its value when
+the motion is reduced. The breathing was already handled.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-045 — The haptic branch had the same value on both sides
+
+**File:** `src/components/Button.tsx`
+**Status:** Fixed
+
+**Symptom.** The button haptic read `variant === 'primary' || variant === 'system' ? Light : Light`.
+
+**Root cause.** Left over from an earlier draft where the variants differed.
+
+**Fix.** One light impact for every button, which is what design.md §9 says.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-046 — An interrupt behind a contingency rule never reached the user
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** A plan that scheduled an interrupt through a contingency rule —
+"if the scrolling passes forty minutes, fire the interrupt" — never showed the
+interrupt. The event was marked as revealed, so the window loop skipped it,
+and the rule only re-armed the interrupt instead of firing it. The user saw
+the hidden quest appear and never heard from the System again.
+
+**Root cause.** The rule path and the window path shared one "revealed" set,
+and the rule path set the interrupt to `armed` rather than `shown`.
+
+**Fix.** A `fire-interrupt` rule now shows the interrupt and stamps the
+moment it fired. A `reveal` rule still only offers the content and leaves the
+interrupt armed for its own window. The two paths no longer hide each other.
+
+**Verification.** `npx tsc --noEmit`; the override tests cover the rule path
+with and without an override.
+
+---
+
+## B-047 — The user overrides did not exist at all
+
+**File:** `src/engine/overrides.ts` (new), `src/engine/world.ts`,
+`app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** plan.md §14.2 lists the user overrides — sick, travel, exams,
+"leave me alone" — and says they "must exist from day one and the System must
+respect them". The type existed in the state and nothing else: no screen set
+one, no code read one. The System punished a user for being ill.
+
+**Root cause.** The feature was specified and never built.
+
+**Fix.** The overrides exist end to end. The rules live in one module so every
+path asks the same question:
+
+- The stakes are void while an override is on: declining, expiring and
+  closing all skip the penalty.
+- Interrupts, hidden quests and question cards are held back as the override
+  requires. Exams let the interrupts wait until evening; "leave me alone"
+  stops the questions and the notices.
+- The daily notices are cancelled under "leave me alone".
+- The planner is told about the override, the effort ceiling moves with it,
+  and the content rules change: a sick day is a recovery day, not the same
+  day with smaller numbers.
+- The Space says why it is holding back.
+- An override lasts until the day closes.
+
+**Verification.** `npx tsc --noEmit`; eight tests cover the stakes, the
+interrupts, the questions, the evening rule, lifting the override and the
+end of the day.
+
+---
+
+## B-048 — The plan length setting was dead: one day per plan, always
+
+**File:** `src/ai/planner.ts`, `src/ai/prompts/tasks.ts`,
+`src/engine/planSchema.ts`, `src/state/store.tsx`, `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** plan.md §6.2 says a plan covers one or two days, according to a
+user setting. The setting existed and the Settings screen displayed it as a
+fixed value, but nothing read it: every plan covered exactly one day.
+
+**Root cause.** The setting was declared with the rest of the settings and
+never wired to the planner.
+
+**Fix.** The setting now works. The planner asks for one or two days, the
+answer carries a list, the schema accepts it, and the second day is written
+down and waits for its date. When the day arrives it goes live by itself. The
+auto-run worker asks for the same window, and the Settings screen offers the
+choice with the trade-off spelled out.
+
+**Deviation, documented.** The two-day answer uses a `plans` array rather than
+a single plan object. The shape of a day does not change; only the envelope
+around it.
+
+**Verification.** `npx tsc --noEmit`; the window, the answer reader and the
+staged plan are covered by tests.
+
+---
+
+## B-049 — The wake triggers were parsed but never evaluated
+
+**File:** `src/engine/world.ts`, `src/hooks/useAppLifecycle.ts`,
+`src/ai/planner.ts`, `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §6.1 asks the plan to carry "wake triggers: the rare
+conditions under which code should call the AI mid-day". The schema had them,
+the validator accepted them, the prompt asked for them, and nothing ever
+looked at them. The mid-day wake of plan.md §6.4 did not exist.
+
+**Root cause.** The plan shape was written before the behaviour behind it.
+
+**Fix.** The wake triggers are evaluated by the same condition evaluator the
+contingency rules use. When a trigger holds, the day is rewritten once,
+inside the mid-day wake budget, and the plan becomes `amended` — the state
+plan.md §14.2 already had for exactly this. The quests that were never taken
+up come off the table, the running and the settled ones stay, and the tally
+and the digest stay honest.
+
+The user can also wake the System by setting an override: reporting illness
+or travel is one of the valid reasons in plan.md §6.4.
+
+**Verification.** `npx tsc --noEmit`; the trigger evaluation, the budget, the
+one-shot rule and the merge are covered by tests.
+
+---
+
+## B-050 — The reveal beat never ended by itself
+
+**File:** `app/plan-reveal.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md §15.7 says the whole plan reveal beat is "under 2.5
+seconds and skippable". The screen waited for a tap forever.
+
+**Root cause.** The beat had a skip button but no clock.
+
+**Fix.** The beat plays itself in 2.4 seconds and lands on Today. The Enter
+button and the skip are still there for anyone who wants it now.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-051 — The reveal showed the newest plan by key, which could be the wrong day
+
+**File:** `app/plan-reveal.tsx`, `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** The reveal took the plan with the latest date key. With a
+two-day plan book that is the day after tomorrow, not tomorrow, so the reveal
+announced the wrong day.
+
+**Root cause.** The screen sorted the plan book instead of asking for the
+plan that is about to run.
+
+**Fix.** A `nextPlan` selector returns tomorrow's plan when it is written and
+falls back to the newest one otherwise. The reveal uses it.
+
+**Verification.** `npx tsc --noEmit`; the selector is covered by tests.
+
+---
+
+## B-052 — The Vault offered a Gate the user had no key for
+
+**File:** `app/vault.tsx`
+**Status:** Fixed
+
+**Symptom.** The Gate card showed an Open button even with zero keys. Tapping
+it led to a screen that could not be used.
+
+**Root cause.** The card showed the key count but never read it.
+
+**Fix.** The button is disabled without a key, and the card says where keys
+come from.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-053 — A stat that no longer exists showed a zero
+
+**File:** `app/stat.tsx`
+**Status:** Fixed
+
+**Symptom.** The weekly review may rewrite the stats. A sheet opened for a
+stat that no longer exists showed a zero, no delta and "quest history" as the
+evidence: a number the System never measured.
+
+**Root cause.** The screen rendered a missing stat as a zero.
+
+**Fix.** The sheet says the stat is gone and that the System rewrites its
+stats as it learns.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-054 — The Goals row could not be edited
+
+**File:** `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The Settings screen listed the goals and could not change them.
+The goals are what the planner writes the days from, and design.md §15.14
+lists goals among the settings.
+
+**Root cause.** The row had no handler.
+
+**Fix.** The goals open a sheet with one goal per line and save them to the
+profile.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-055 — The wake time and the auto-run time had no controls
+
+**File:** `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The morning time decided when the plan is revealed and the
+notification is scheduled. The auto-run time decided when the background
+worker closes the day. Neither could be changed: the values were written in
+code.
+
+**Root cause.** The settings screen was written before the times were wired
+up.
+
+**Fix.** Both times have rows and sheets. The wake time drives the morning
+notice and the reveal; the auto-run time drives the worker.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-056 — The "tomorrow is written" notice was never sent
+
+**File:** `src/services/notifications.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The plan reveal waits for the morning. The user had no way to
+know the night had gone well: the notification function existed and was never
+called.
+
+**Root cause.** The function was written and never wired.
+
+**Fix.** The store sends the notice when the plan lands and the reveal is set
+for the morning. The body is the System's own line for the day.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-057 — A plan written ahead of time could be shown as today's plan
+
+**File:** `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** With a two-day plan book, tomorrow's plan sits in the state
+before tomorrow. The selector returned any plan for today that was not
+closed, so a plan that had not gone live yet could be read as today's plan:
+the Space would announce floors that were not on offer.
+
+**Root cause.** The selector knew about closed plans but not about plans that
+are waiting for their date.
+
+**Fix.** Only a live plan counts: `active` or `amended`. A plan that waits for
+its date is not today's plan until the day arrives and code puts it on the
+stage.
+
+**Verification.** `npx tsc --noEmit`; the selector tests cover it.
+
+---
+
+## B-058 — The plan carried no reason for what it planned
+
+**File:** `src/engine/planSchema.ts`, `src/engine/types.ts`,
+`src/engine/validator.ts`, `src/ai/prompts/tasks.ts`, `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §6.3 step 8 says the nightly run ends with "set wake
+triggers and log decisions. A short note on why it planned what it planned."
+The plan had no such note, and `ops/decisions-log.md` — a memory file seeded
+for exactly this — was only ever written by the weekly review. The System
+could not say why it did what it did, and the weekly review had nothing to
+read back.
+
+**Root cause.** The decision log was in the file plan and in the folder plan,
+but nothing connected the plan to the log.
+
+**Fix.** The plan carries a `decision` line: one sentence, in the persona's
+voice, capped at four hundred characters. The prompt asks for it, the
+validator warns when it is missing (a warning, not a rejection — the day is
+still a good day without it), and the journal writes it into
+`ops/decisions-log.md` when the day closes.
+
+**Verification.** `npx tsc --noEmit`; the validator warns without it, keeps
+it when it is there, and the journal writes it into the log.
+
+---
+
+## B-059 — The event log was never written
+
+**File:** `src/memory/journal.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** plan.md §14.1 lists the signals — `quest_accepted`,
+`day_closed`, `question_answered` and the rest — and §12.2 gives the folder
+plan an `ops/events.md` for "the event log of signals the System has seen".
+The file was created and never written. The signals lived in the world state
+and died there.
+
+**Root cause.** The world kept the signals and the memory kept the file, and
+nothing joined them.
+
+**Fix.** When a day closes, the signals of that day are written into
+`ops/events.md`, one line each, with the reason. The planner reads the file
+the next night and can see what actually happened.
+
+**Verification.** `npx tsc --noEmit`; the journal test covers the event log.
+
+---
+
+## B-060 — The You screen had no history
+
+**File:** `app/you.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md §15.11 says "**Titles** and **history** appear only
+when there is something to show." The screen had the titles and no history.
+The world kept every closed day in `state.history` and the app never showed
+one of them.
+
+**Root cause.** The screen was written before the digest history existed.
+
+**Fix.** The last seven closed days are listed under the titles: the day, its
+focus and the tally, `4/5`. It appears only when there is something to show,
+and it never grows past a week so the screen keeps its emptiness.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-061 — The letter was never distilled into the profile
+
+**File:** `src/ai/awakening.ts` (new), `src/engine/world.ts`,
+`src/state/store.tsx`, `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** plan.md §10.1: "The letter. A custom window where the user
+writes a short letter about themselves. Free text carries what no form can.
+**The AI distills it into the profile and archives the original.**" The
+letter was collected, stored and shown — and never read by a model. The
+awakening prompt existed in the source and was called by nothing. The user
+wrote the most valuable thing the app asks for, and it sat in a field.
+
+**Root cause.** The prompt was written with the onboarding. The call was
+never wired, because there is no provider configured at that moment in the
+default flow.
+
+**Fix.** The distillation is a real call now. It runs as soon as there is a
+model to read the letter with — after the Awakening if a provider is already
+configured, otherwise the moment the user saves one in Settings. The model
+reads the letter and the answers and writes down the profile, the needs map,
+the first stats and the first titles. Code owns the limits: a stat without
+evidence is dropped, the needs map is capped and clamped, the history of a
+stat that already exists is kept, and the user's own words are never emptied.
+The original letter stays archived, and a rewritten letter is read again.
+
+**Verification.** `npx tsc --noEmit`; thirteen tests cover the distillation.
+
+---
+
+## B-062 — The profile had no constraints, no works, no fails and no avoid
+
+**File:** `src/engine/world.ts`, `src/engine/types.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §10.3: "A profile on the user, written slowly and used
+constantly: goals, constraints, patterns, what works, what fails, what to
+avoid." The profile had the goals, the baseline, the schedule, the failures
+and the observations. The four lines the plan names — constraints, what
+works, what fails, what to avoid — did not exist anywhere, so the model had
+nowhere to put the most actionable thing it learned about a person.
+
+**Root cause.** The profile type was written before the awakening
+distillation existed.
+
+**Fix.** The profile carries all four. The distillation fills them and the
+weekly review can rewrite them.
+
+**Verification.** `npx tsc --noEmit`; the awakening tests cover them.
+
+---
+
+## B-063 — The schedule was never collected
+
+**File:** `app/awakening.tsx`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §10.1 lists the schedule among the initial setup. The
+profile had a `schedule` field, the prompt asked for it, and nothing ever
+wrote it: the field was always empty, so the planner was told "Their
+schedule: unstated" every single night.
+
+**Root cause.** The assessment scene asked for the goals, the baseline and
+the failures, and stopped one short.
+
+**Fix.** The assessment asks for the schedule as well. The plan's cues are
+built on the user's real day, and the System cannot see the real day.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-064 — The onboarding never asked for the plan length or auto-run
+
+**File:** `app/awakening.tsx`
+**Status:** Fixed
+
+**Symptom.** plan.md §10.1 lists the initial setup: "the Complete Day time,
+plan length and whether auto-run is on." The Awakening asked for the Complete
+Day time and stopped. The plan length and auto-run were only reachable
+through Settings, after the first days were already spent with the wrong
+values.
+
+**Root cause.** The scene list was built from the design and the plan's list
+of setup items was not checked against it.
+
+**Fix.** The last scene is the daily rhythm: the Complete Day time, the plan
+length and whether auto-run is on. The auto-run time is set to the close
+time, because the auto-run closes the day.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-065 — A planning flag survived the app being closed
+
+**File:** `src/state/persistence.ts`
+**Status:** Fixed
+
+**Symptom.** The world kept a `planning` flag and it was written to storage.
+If the process was killed during a planning call, the flag came back `true`
+and the Space showed "Planning." forever, waiting for an answer that was
+never coming.
+
+**Root cause.** A flag that describes a live process was persisted.
+
+**Fix.** A planning call cannot outlive the process, so a world loaded from
+storage always comes back as "not planning".
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-066 — The tool budgets were defined twice
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §13: the budgets are frozen and code-owned. The journal
+kept its own copy of the four daily limits — eight nudges, two interrupts,
+three questions, two mid-day wakes — next to the engine's `PLAN_LIMITS`.
+They happened to agree. The next tuning pass would have changed one and not
+the other, and the tool layer and the engine would have disagreed about how
+many interrupts a day is allowed.
+
+**Root cause.** The journal built its limits by hand.
+
+**Fix.** The journal reads `PLAN_LIMITS`. One place holds the numbers.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-067 — The planning state was cleared by whichever call finished first
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The nightly plan and a mid-day rewrite can be in flight at the
+same time. Both set one boolean. The first to finish cleared it, so the app
+stopped showing the planning state while the other call was still running —
+and the Space could show a plan while the day was still being written.
+
+**Root cause.** A flag where a count was needed.
+
+**Fix.** The planning state is a count. It stays true until the last call
+finishes, and the world flag follows the same count.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-068 — The profile evidence was never passed to the prompt
+
+**File:** `src/ai/planner.ts`, `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The planning prompt has three dedicated lines for the user's
+baseline, schedule and what has failed before. The planner never passed
+them, so the prompt always printed "unstated" for all three. The facts
+reached the model only through the raw profile dump.
+
+**Root cause.** The prompt options were declared and the call site was not
+updated.
+
+**Fix.** The planner passes the three fields from the profile.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-069 — A mid-day wake could be swallowed by a call already in flight
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** A wake trigger fired while the nightly plan was still running.
+The wake was dropped: the trigger was marked spent, the day was never
+rewritten, and the user was left with a day shaped for a situation they had
+already left.
+
+**Root cause.** The rewrite shared one lock with the nightly plan, and the
+second caller returned instead of waiting.
+
+**Fix.** The rewrites are chained. A wake waits its turn and then runs. The
+budget is checked again when it runs, because the previous rewrite may have
+spent it in the meantime.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-070 — The wake trigger fired from inside the state updater
+
+**File:** `src/hooks/useAppLifecycle.ts`
+**Status:** Fixed
+
+**Symptom.** The thirty-second tick called the model from inside the state
+updater. An updater is supposed to be a pure function of the state, and this
+one started a network call from inside it. The call was fired once, but the
+shape was wrong: the updater's return value and its side effect had no
+defined order, and a future change to `update` could have fired it twice.
+
+**Root cause.** The trigger and the action were written in one expression.
+
+**Fix.** The updater decides and marks the trigger spent. The call to the
+model happens after it, outside the updater.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-071 — The ranking answer was a 34-pixel chip with a line of instructions
+
+**File:** `app/question.tsx`, `src/components/Ranking.tsx` (new),
+`src/components/Forms.tsx`, `src/components/Glyph.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md §13.6: "For the System's question cards: large pill
+options stacked or wrapped, at least 56 tall... Ranking answers use drag
+handles that appear only while dragging." The ranking was rendered with the
+ordinary `Chip` — 34 pixels tall, under half the minimum — and the only way
+to reorder it was to tap an item, which threw it to the top. A caption
+explained it: "Tap an item to move it to the top." That caption is exactly
+the instructional text design.md §16.7 forbids.
+
+**Root cause.** The ranking reused the chip that the rest of the app uses,
+which was built for a filter row and not for an answer.
+
+**Fix.** The ranking is its own component. The rows are 56-pixel pills. A
+row is dragged to reorder it and the drag handle appears only while the row
+is being dragged. A screen reader reorders the same list with the increment
+and decrement actions, so the answer is never unreachable. The sheet now
+carries its own gesture root, without which a drag inside the modal never
+sees the touch.
+
+**Verification.** `npx tsc --noEmit`. The drag itself needs a device.
+
+---
+
+## B-072 — A revealed sealed quest could never be opened or completed
+
+**File:** `src/engine/world.ts`, `app/quest.tsx`, `app/complete-day.tsx`,
+`src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** An interrupt fires, the System speaks, the user accepts — and
+then the quest is a ghost. The Today screen lists it, but opening it says
+"This quest is gone." The engine never found it either: accepting it set no
+timer, completing it paid no reward, and closing the day did not count it,
+so it carried no stakes either. The most dramatic moment in the app ended
+with nothing.
+
+**Root cause.** Sealed quests live in `plan.sealed[].quest`, and the quest
+model only knew about `plan.quests` and the dungeon floors. `findQuest` and
+`planQuests` never looked at the sealed content, so every part of the quest
+lifecycle — accept, start, complete, decline, expire — quietly did nothing
+for it.
+
+**Fix.** The sealed quests are quests. `findQuest` finds them, so they can
+be accepted, run, completed and paid. A new `dayQuests` holds the quests the
+day actually had: the plan's own quests and the sealed quests that were
+revealed. The tally, the rewards, the stakes, the expiry and the Space all
+read that one list, so they can never disagree about what the day held. A
+sealed quest nobody ever saw is not part of the day.
+
+**Verification.** `npx tsc --noEmit`; nine tests in `tests/sealed.test.ts`
+cover the whole path, from the reveal to the payout and the stakes.
+
+---
+
+## B-073 — The interrupt screen looked up the wrong plan
+
+**File:** `app/interrupt.tsx`, `src/hooks/useAppLifecycle.ts`,
+`src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** With a two-day plan book, the interrupt takeover opened without
+its quest: no objective, no reward chip, no stakes chip, and the headline
+fell back to "Interrupt." instead of "The System saw that." The same lookup
+fed the native overlay, so the overlay showed "A moment." with no reward.
+
+**Root cause.** Both screens took the newest plan by date key and looked for
+the event inside it. The newest plan is not necessarily the one that fired
+the interrupt.
+
+**Fix.** A new selector, `planForSealedEvent`, finds the plan that actually
+holds the event, and both the screen and the delivery use it.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-074 — A finish-by quest showed its length instead of its deadline
+
+**File:** `src/engine/timers.ts`, `app/quest.tsx`, `app/today.tsx`
+**Status:** Fixed
+
+**Symptom.** plan.md §7.1 gives a quest two timers: "start within" and
+"finish by". A finish-by quest showed "45 min" — the length it was allowed
+to take — and never showed the clock time it had to be finished by. The
+liquid fill on the Core never moved either: the progress was measured
+against the length while the timer ran to the deadline, so the fraction was
+negative and the ring stood at zero.
+
+**Root cause.** The screens read `quest.timer.minutes` directly, and the
+progress divided the remaining time by that same number.
+
+**Fix.** `questTimerLabel` says what the timer means — "By 21:00" or
+"45 min" — and `questProgress` measures the window from the moment the quest
+was accepted, so a finish-by quest fills the ring between the acceptance and
+the deadline.
+
+**Verification.** `npx tsc --noEmit`; the timer tests cover both.
+
+---
+
+## B-075 — The mid-day rewrite could break the budgets of the day
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The rewrite replaced the sealed content of the day with the
+model's new content, unchecked. A day that had already spent its two
+interrupts could come back with two more, and the interrupt budget — frozen
+and code-owned, plan.md §13 — was gone. Worse, every interrupt was reset to
+"armed", so an interrupt the user had already declined could fire a second
+time later the same day.
+
+**Root cause.** The merge trusted the model and forgot the day it was
+merging into.
+
+**Fix.** The sealed content of an amended day is merged, not replaced. What
+the day already has stays, with its state: a declined interrupt stays
+declined. New sealed content is only added while the day's budgets allow,
+and the rewrite's own question cards count against the question budget.
+
+**Verification.** `npx tsc --noEmit`; the sealed tests cover the merge, the
+preserved state and the budget.
+
+---
+
+## B-076 — The two-minute version kept the hour-long timer
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The two-minute version — the smallest door into the quest, and
+one of the four laws in plan.md §11 — kept the original expiry. A two-minute
+task had an hour to be done. It also jumped straight from "offered" to
+"in-progress", a transition the quest state machine does not allow, so the
+one rule that keeps the world honest was bypassed.
+
+**Root cause.** The action set a flag and a state and forgot the clock.
+
+**Fix.** The two-minute version gets its own two-minute clock and goes
+through the same door as every other quest: accepted, then running.
+
+**Verification.** `npx tsc --noEmit`; two tests cover the clock and the
+transition.
+
+---
+
+## B-077 — The two-minute version did not show on the screen
+
+**File:** `app/quest.tsx`
+**Status:** Fixed
+
+**Symptom.** After taking the two-minute version, the quest screen still
+showed the big target — "20 squats" for a two-minute task — and the big
+title. The user took the small door and the room did not change.
+
+**Root cause.** The screen read the plan's quest and never asked whether the
+smaller version had been taken.
+
+**Fix.** The screen reads the runtime: once the two-minute version is taken,
+the title, the target and the clock are the small ones. The action itself is
+now the secondary pill design.md §15.3 asks for.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-078 — The ceremony could strand the user
+
+**File:** `app/complete-day.tsx`
+**Status:** Fixed
+
+**Symptom.** The Complete Day ceremony ends with the Core pulsing while the
+next day is written. If no plan ever landed, the screen sat on "Ready." with
+no way out: the user had closed the day and could not get back to the app.
+
+**Root cause.** The screen only ever navigated on the success path.
+
+**Fix.** When the plan does not arrive, the ceremony says so and offers
+"Continue". The day is closed either way.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-079 — The Space never offered a quest the user had already accepted
+
+**File:** `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** The user accepted a quest and walked away. The Space kept
+saying "two floors today" and offering *Begin* on some other quest. The
+quest they had accepted was only reachable from Today.
+
+**Root cause.** The Space looked for a running quest and an offered quest,
+and nothing in between.
+
+**Fix.** One focus for the whole screen: a running quest, then an accepted
+one ("Ready when you are." and *Start*), then an offered one. A sealed quest
+that was revealed counts too, so an interrupt the user accepted can be
+resumed from the Space.
+
+**Verification.** `npx tsc --noEmit`; the selector tests cover it.
+
+---
+
+## B-080 — A stale copy of the world was written back over the live one
+
+**File:** `app/return.tsx`, `src/hooks/useAppLifecycle.ts`
+**Status:** Fixed
+
+**Symptom.** The Return screen and the app lifecycle both marked the missed
+days. Each did it with the state their render had closed over, and wrote
+the result back over the whole world. Whatever landed in between — a quest
+that expired, a signal that was emitted — was undone.
+
+**Root cause.** The updater was `() => result.state` instead of
+`(previous) => ...`.
+
+**Fix.** The marking runs against the live world. It is idempotent, so the
+two callers cannot double-charge the missed days.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-081 — The history counted a partial quest as a failure
+
+**File:** `app/you.tsx`
+**Status:** Fixed
+
+**Symptom.** A day with one cleared quest and one half-cleared quest showed
+"1/2" on the You screen while the ceremony had said "2/2". The engine counts
+a partial as done; the history did not.
+
+**Root cause.** The history filtered for `completed` only.
+
+**Fix.** It counts `completed` and `partial`, the same way the engine does.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-082 — The slider answer had no thumb and could not be dragged
+
+**File:** `src/components/SliderAnswer.tsx` (new), `app/question.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md §13.6: "Slider answers use a thick pill track with a
+`bone` thumb and an `ember` fill." The card drew a track and a fill and
+nothing else: no thumb, and the value could only be moved with two text
+buttons.
+
+**Root cause.** The slider was drawn inline on the question screen, as a
+track and a pair of labels.
+
+**Fix.** The slider is its own component. The track is a thick pill with an
+ember fill and a bone thumb; the thumb is dragged and the value snaps to the
+step the card declares. The stepper stays, because it is the same answer
+without a drag, and the whole control carries the increment and decrement
+actions for a screen reader.
+
+**Verification.** `npx tsc --noEmit`; the export bundles. The drag itself
+needs a device.
+
+---
+
+## B-083 — The interrupt notification opened a dead screen
+
+**File:** `src/services/notifications.ts`, `src/hooks/useAppLifecycle.ts`
+**Status:** Fixed
+
+**Symptom.** The System interrupts out of turn and posts a notification. The
+user taps it and lands on the interrupt screen with no interrupt: no quest,
+no reward, no stakes, and both buttons do nothing.
+
+**Root cause.** The notification carried the route (`/interrupt`) but not the
+id of the interrupt it was about. The screen looks the interrupt up by id.
+
+**Fix.** The target of a notification is built in one place, and an interrupt
+carries its id into the route.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-084 — A notification tapped while the app was dead did nothing
+
+**File:** `src/services/notifications.ts`, `src/hooks/useAppLifecycle.ts`
+**Status:** Fixed
+
+**Symptom.** The app was killed. The user tapped the notification. The app
+opened on the Space, as if the tap had never happened. The response listener
+only hears taps made while the app is alive.
+
+**Root cause.** Only the live listener was wired. A cold start has no
+listener, and the last response was never read.
+
+**Fix.** The last notification response is read on start and followed when
+it is recent — ten minutes, enough to cover the tap and the launch, short
+enough that yesterday's notification is not opened today.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-085 — The background plan was written without the user's memory
+
+**File:** `src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** The auto-run wrote the next day at six in the morning, in the
+background, with no memory: the prompt's map said "(no memory files yet)"
+and the plan knew nothing about the letter, the patterns or the notes to
+self. The same plan written by hand in the app reads all of it.
+
+**Root cause.** The worker called the planner without the memory it had
+already loaded from the disk.
+
+**Fix.** The worker passes the memory files it loaded, and the closed day is
+written down with the plan's own reason and the day's signals, the same way
+the app writes them.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-086 — The pre-digest had nothing to retrieve
+
+**File:** `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §6.3 step 2: the pre-digest "retrieves the few most
+relevant past notes". The retrieval ran over an empty list, so the section
+"Relevant past notes" never appeared in any prompt. The embedding index, the
+cosine search and the tags all worked — over nothing.
+
+**Root cause.** The planner accepted `pastNotes` and nobody ever passed it.
+The memory files were passed as the map, and the map is a list of names.
+
+**Fix.** The notes are derived from the memory files — the user's own
+words, not the frozen core — and the retrieval searches them. A caller may
+still pass its own notes.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-087 — A common Gate pull rang a warning
+
+**File:** `app/gate.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md §9: a rare-or-better reveal is a success haptic. A
+common pull rang the warning haptic — the same one the app uses when
+something is wrong — so the most ordinary outcome in the app felt like an
+alarm. The Gate's hold also scaled the Core over eight hundred
+milliseconds even with the reduced-motion setting on.
+
+**Root cause.** The haptic fell back to "warning" instead of to nothing, and
+the hold animation did not read the reduced-motion setting.
+
+**Fix.** A common pull has no notification haptic, and the hold does not
+travel when the system asks for less movement.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-088 — The digest named a revealed sealed quest by its raw id
+
+**File:** `src/engine/digest.ts`
+**Status:** Fixed
+
+**Symptom.** A day with an interrupt that the user accepted and cleared
+produced a digest line reading `iq1` instead of the quest's title. The planner
+reads the digest (plan.md §6.3 step 1) and has no idea what "iq1" was.
+
+**Root cause.** The digest's quest lookup covered the plan's own quests only.
+A sealed quest is not in `plan.quests`; it lives inside `plan.sealed`.
+
+**Fix.** The lookup covers the sealed content as well. A revealed sealed quest
+is a quest the day held, so the digest can name it.
+
+**Verification.** `tests/digest.test.ts` — "names a revealed sealed quest by
+its title, not its id".
+
+---
+
+## B-089 — The digest listed quests a rewrite had removed
+
+**File:** `src/engine/world.ts`, `src/engine/digest.ts`
+**Status:** Fixed
+
+**Symptom.** After a mid-day rewrite, the digest still listed the quests the
+rewrite had taken off the table. The planner learned that the user had failed
+quests the System itself had cancelled, and the stakes of the cancelled quests
+were charged at close.
+
+**Root cause.** `closeDay` built the digest from the plan's quest list rather
+than from the list of quests the day actually held.
+
+**Fix.** The engine owns the day's list — `dayQuests` — and the close, the
+tally and the digest all read it. A quest nobody ever saw is not in the day's
+tally and carries no stakes.
+
+**Verification.** `tests/digest.test.ts` — "leaves out a quest the rewrite
+took off the table".
+
+---
+
+## B-090 — The provider-failure path dropped the activated plan from the book
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** When the provider threw, the starter plan ran the day — but the
+plan book came back without it. The day was live and the plan behind it was
+gone, so a restart found a live day with no plan, and the reveal had nothing
+to show.
+
+**Root cause.** The failure path staged the later days from the *old* book
+instead of from the book the activation had just produced, so the activated
+day was overwritten by the staging.
+
+**Fix.** The later days are staged from the activated book.
+
+**Verification.** `npx tsc --noEmit`; the engine tests cover the staging.
+
+---
+
+## B-091 — Activating a staged plan wiped the first day's in-flight quests
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** A staged second day went live and every quest the user had
+accepted or started in the first day vanished from the runtime table. The work
+was gone: the timers, the streaks, the rewards.
+
+**Root cause.** `activatePlan` rebuilt the runtime tables from scratch and
+kept nothing.
+
+**Fix.** The runtimes of the day being activated start fresh. The runtimes of
+another day that is still open are kept — accepted and in-progress quests
+survive. Settled runtimes are dropped, because the digest already holds them.
+
+**Verification.** `tests/world.test.ts` — "keeps the work of a day that was
+never closed" and "drops the settled runtimes of the day before".
+
+---
+
+## B-092 — The weekly review ran with no digests and no memory
+
+**File:** `src/ai/prompts/tasks.ts`, `src/ai/planner.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** plan.md §10.6: the weekly review "reviews which quest types and
+timings worked" and "compacts memory". The prompt it was given contained
+neither the week's digests nor the memory files. The review could not do
+either job: it had no evidence to review and nothing to compact.
+
+**Root cause.** The review was wired up before the prompt carried anything.
+
+**Fix.** The review is given the last seven digests and the memory files. The
+frozen core is left out: the rules are not the user's history.
+
+**Verification.** `tests/digest.test.ts` — "is given the week it has to
+review" and "is given the memory it has to compact".
+
+---
+
+## B-093 — The pre-written reply lines were never shown to the user
+
+**File:** `src/domain/replies.ts` (new), `app/quest.tsx`
+**Status:** Fixed
+
+**Symptom.** plan.md §6.1 asks for "reply lines: pre-written response
+variants per quest: on time, late, partial, streak, personal best, dodged",
+and §4 describes the moment the user clears a floor: "a pre-written reply
+appears, matching 'on time, personal best': short and cold." The plan schema
+validated the lines, the validator required one set per quest, and nothing
+ever read them. The quest window ended on a bare result.
+
+**Root cause.** The reply lines were written, validated and stored. The moment
+that was supposed to show them was never built.
+
+**Fix.** A picker chooses the line that matches what happened — on time,
+late, partial, streak, personal best or dodged — and the quest window shows
+it in the completion Moment.
+
+**Verification.** `tests/replies.test.ts` — eleven cases over the variants and
+the picker.
+
+---
+
+## B-094 — A quest that had not ended was reported as "dodged"
+
+**File:** `src/domain/replies.ts`
+**Status:** Fixed
+
+**Symptom.** A quest the user had accepted but not yet finished was reported
+as dodged — the one line that accuses the user of skipping. The System
+punished a quest that was still running.
+
+**Root cause.** The picker treated "not completed" as "not done", and dodged
+was the only remaining bucket.
+
+**Fix.** A quest that has not ended has no line. The picker returns nothing
+and the screen shows no line at all.
+
+**Verification.** `tests/replies.test.ts` — "a quest that has not ended has
+no line".
+
+---
+
+## B-095 — Several touch targets were below 48dp
+
+**File:** `src/components/Surfaces.tsx`, `app/market.tsx`, `app/gate.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md §17: "Touch targets 48dp minimum". The Market tab
+pill was 40dp tall, and the Chip, the Switch and the Gate's "Odds" action
+were all smaller than the minimum. The visual stays small, but the tap area
+does not.
+
+**Root cause.** The controls were sized to their label.
+
+**Fix.** The Market pill is at least 48dp tall. The Chip and the Switch keep
+their small look and carry a hit slop that takes them to the minimum. The
+"Odds" action carries a label and a hit slop.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-096 — Interactive rows had no accessibility label
+
+**File:** `app/you.tsx`, `app/vault.tsx`, `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The stat rows, the Codex and Market rows and the Settings rows
+were read out as unlabelled buttons. A screen-reader user heard "button" and
+nothing else.
+
+**Root cause.** The rows had a role but no label.
+
+**Fix.** Every one of them carries a label that names the thing and its
+state.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-097 — Two days in the book could share a quest id
+
+**File:** `src/engine/planIds.ts` (new), `src/engine/world.ts`,
+`src/state/store.tsx`, `src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** The world keeps one runtime table for the quests of the day.
+plan.md §6.2 allows two days in the book at once, and the model is free to
+write "q1" in both of them — the starter plan writes the same ids every day.
+The second day's "q1" overwrote the first day's runtime: the work of the
+first day disappeared, and the day's tally counted the wrong quest.
+
+**Root cause.** An id was a key in a shared table, and nothing kept the ids of
+two days apart.
+
+**Fix.** A day that goes into the book takes ids no other day uses. Only the
+ids that really collide are renamed, and everything that points at them — the
+reply lines, the contingency conditions, the market effects — moves with them.
+The gate pool and the market stock are cross-day objects and are never
+touched: the gate remembers what it pulled and the market remembers what it
+sold.
+
+**Verification.** `tests/planIds.test.ts` — nine cases, including two starter
+days in one book and the first day's work surviving the second day's
+activation.
+
+---
+
+## B-098 — A rewrite could take over a revealed sealed quest
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** A mid-day rewrite wrote a quest under the id of a sealed quest
+the user had already accepted and started. The new quest took the runtime of
+the sealed one: the sealed quest's work was lost, and the day held two quests
+under one id.
+
+**Root cause.** The rewrite only knew about the quests it was carrying. A
+revealed sealed quest is live too, and its id was not reserved.
+
+**Fix.** The live ids of the day — the carried quests and the revealed sealed
+quests — are reserved. A rewrite that uses one of them does not take it over.
+
+**Verification.** `tests/planIds.test.ts` — "does not let the rewrite take
+over a revealed sealed quest".
+
+---
+
+## B-099 — Tomorrow's plan was activated the night before
+
+**File:** `src/state/store.tsx`, `src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** The plan for tomorrow was put on the stage the night before, at
+the close of the day. Two things broke. The day looked lived in before the
+user had touched it — `openedAt` was set at ten in the evening. And the
+missed-day count went wrong: plan.md §5.5 counts the days between the last
+opened day and today, and the last opened day was tomorrow, so the days in
+between were never marked missed.
+
+**Root cause.** One call did two jobs: it wrote the plan and it opened the
+day.
+
+**Fix.** A plan for a later day waits in the book for its date. The day opens
+when the user comes back for it.
+
+**Verification.** `npx tsc --noEmit`; the selector and engine tests cover the
+day lifecycle.
+
+---
+
+## B-100 — The Plan reveal never played when the reveal waited for morning
+
+**File:** `app/index.tsx`, `app/complete-day.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md §15.5: "The Core pulses while the plan is generated.
+When ready, the Plan reveal plays or waits for morning according to the
+setting." The default setting waits for morning, and with it the reveal never
+played at all. The user saw the new day appear with no ceremony.
+
+**Root cause.** The reveal was only routed to from the close of the day, and
+only when the setting was "close".
+
+**Fix.** The Space plays the reveal when the day's plan goes live and the
+reveal is held for morning. It plays once, in the moment the plan went live,
+and it is not replayed every time the app is opened.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-101 — The reveal showed the wrong plan and opened an empty Today
+
+**File:** `app/plan-reveal.tsx`, `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** The reveal took the newest plan in the book. With a two-day book
+that was tomorrow's plan, shown in the morning when the user was about to
+live today's. And its "Enter" button always opened Today — which, in the
+evening, holds no plan at all, because the plan for tomorrow is still waiting
+for its date. The user pressed Enter and got "Nothing scheduled."
+
+**Root cause.** One selector served two moments: the close, where the plan
+on show is the one just written, and the morning, where it is today's.
+
+**Fix.** A selector for the plan on show. The reveal enters Today when the
+plan is live and the Space when it is still waiting for its date.
+
+**Verification.** `tests/selectors.test.ts` — "the plan on show".
+
+---
+
+## B-102 — The plan went live before the user's wake time
+
+**File:** `src/state/store.tsx`, `src/hooks/useAppLifecycle.ts`
+**Status:** Fixed
+
+**Symptom.** The wake time is the moment the plan is revealed. The day went
+live the moment the app was opened, at any hour: open the app at one in the
+morning and the day's floors were on the stage, hours before the plan was
+meant to be seen.
+
+**Root cause.** The wake time was used for the notification and the caption
+and nothing else.
+
+**Fix.** With the reveal held for morning, a plan written the night before
+waits for the wake time. The lifecycle tick opens the day when the time
+comes, so the day opens even when the app was already open.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-103 — The day ran on a pre-written plan and said nothing
+
+**File:** `src/engine/types.ts`, `src/engine/starterPlan.ts`,
+`src/engine/validator.ts`, `src/ai/planner.ts`, `app/today.tsx`
+**Status:** Fixed
+
+**Symptom.** plan.md §18: "Model unreachable: pre-generated fallback content
+keeps the day running." The day ran on the starter plan, or on a scaled-down
+copy of yesterday's, and the app never said so. The world carried a flag for
+it, read from the wrong field, and no screen ever read it. design.md §16.11
+is explicit about the copy: "State what happened and what to do."
+
+**Root cause.** The fallback was a fact about the plan, and it was stored as
+a fact about the world instead — where it was cleared the moment the plan
+went live.
+
+**Fix.** The plan itself carries the mark. The starter plan and the scaled
+-down plan carry it, the day screen reads it, and the copy says what happened
+and what is being done about it.
+
+**Verification.** `npx tsc --noEmit`; `tests/starterPlan.test.ts` covers the
+starter plan.
+
+---
+
+## B-104 — A sealed hidden quest with a window never fired
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §7.3: a hidden quest is "written the night before,
+sealed, and revealed when a condition is met, when the day is quiet, or at a
+random moment." The schema allows three kinds of sealed event — `hidden-quest`,
+`interrupt` and `question` — and the window branch of
+`evaluateSealedEvents` only handled two of them. A hidden quest with a window
+and no contingency rule stayed sealed for the whole day: it never appeared on
+Today, it never counted in the tally, and the user never saw it.
+
+**Root cause.** The branch for `event.kind === 'hidden-quest'` was never
+written. The contingency branch handled it, so a hidden quest only worked when
+the plan also wrote a rule for it.
+
+**Fix.** The window branch reveals a hidden quest the same way the other
+kinds fire: the quest joins the day as an offered quest, marked `sealed`, and
+the day's nudge budget is spent.
+
+**Verification.** `tests/budgets.test.ts` — "reveals a hidden quest when its
+window opens".
+
+---
+
+## B-105 — An interrupt that fired threw away the work on its quest
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** A sealed event can be revealed by a rule and then fire again on
+its own schedule. When it fired, the engine wrote a fresh `offered` runtime
+over the quest id. A quest the user had already accepted and started went
+back to `offered`, with its timer and its progress thrown away.
+
+**Root cause.** The reveal wrote the runtime unconditionally, instead of only
+writing it when the quest was not on the stage yet.
+
+**Fix.** The runtime is only written when there is none. A quest that is
+already live keeps its state, its timer and its work.
+
+**Verification.** `tests/budgets.test.ts` — "never throws away the work done
+on a quest that fires later".
+
+---
+
+## B-106 — The day's budgets were only checked when the plan was written
+
+**File:** `src/engine/budgets.ts`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §14.3 gives the day a physics: a number of nudges, a
+number of interrupts, a number of question cards and a number of mid-day
+wakes. The caps were enforced by the validator, which reads one plan. Nothing
+checked them while the day ran, so a day that asked for more than the cap —
+through a rewrite, through a plan the validator let through, or through the
+sealed content — spent more than the world allows.
+
+**Root cause.** The budget was a property of the plan and never became a
+property of the day. There was no ledger of what the day had actually spent.
+
+**Fix.** The day keeps a ledger: `WorldState.budget`. It starts empty when a
+plan goes live, and the engine spends it when the System speaks, when a card
+is asked, when a hidden quest appears and when the day is rewritten. A budget
+that is spent stays spent, whatever the plan asked for. The caps live in one
+place, `DAY_BUDGET_LIMITS`, so the validator, the engine and the tool layer
+read the same numbers.
+
+**Verification.** `tests/budgets.test.ts` — the ledger, the interrupt cap, the
+question cap and the hidden-quest reveal.
+
+---
+
+## B-107 — A rewrite could push the day over the question budget
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The merge of a rewritten day capped the question cards against
+the *rewrite's own* card count. The cards the day had already put in front of
+the user were not counted. A day that had asked its three cards and was then
+rewritten could end up with six.
+
+**Root cause.** The merge counted the plan, not the day. The day's spend was
+not known to the merge.
+
+**Fix.** The merge is given the day's remaining room: the cards the user has
+already seen, the cards still waiting in the queue and the rewrite's own
+cards all count against the cap. The rewrite's cards are trimmed to what is
+left, and the sealed question events are trimmed after that.
+
+**Verification.** `tests/budgets.test.ts` — "cannot push the day over the
+question budget".
+
+---
+
+## B-108 — The gated tool tier kept its own budgets, apart from the engine's
+
+**File:** `src/memory/tools.ts`, `src/memory/journal.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** plan.md §14.4 puts the interrupts, the hidden quests and the
+mid-day wakes in the gated tier, where "budgets and cooldowns apply". The
+tool layer kept its own counters and its own limits object, copied by hand in
+three places. Nothing connected it to the day: the gated calls could approve
+an interrupt the engine would have refused, and the numbers could drift apart
+the moment a limit was retuned.
+
+**Root cause.** The tool layer was written before the day had a ledger, so it
+kept a ledger of its own.
+
+**Fix.** The tool layer takes a live day. With one, the gated tier spends the
+day's ledger and reads the day's cooldowns; without one it keeps the run's own
+counters, which is what the journal does. The limits come from
+`DAY_BUDGET_LIMITS`, the one place that holds them, and the store binds the
+tool layer to the live day.
+
+**Verification.** `tests/budgets.test.ts` — "the gated tool tier".
+
+---
+
+## B-109 — A rewrite dropped a question card the user was about to see
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The mid-day rewrite replaced the question queue with the
+rewrite's own cards. A card that was already waiting — one the user was about
+to be shown over the Space — was dropped and never asked.
+
+**Root cause.** The queue was rebuilt from scratch instead of being carried
+over.
+
+**Fix.** The cards that were already waiting stay waiting. The rewrite's cards
+join them, within the day's question budget.
+
+**Verification.** `tests/budgets.test.ts` — "keeps a card that was already
+waiting".
+
+---
+
+## B-110 — The morning Plan reveal replayed itself
+
+**File:** `app/index.tsx`
+**Status:** Fixed
+
+**Symptom.** The Space routed to the Plan reveal whenever the day had opened
+in the last ten minutes. The effect depends on the plan book, and the sealed
+evaluation rewrites the book on every tick, so every thirty seconds the user
+was thrown back in front of the reveal. Coming back to the Space from the
+reveal did it again, because the route was replaced and the screen remounted.
+
+**Root cause.** The trigger was a moment, not a moment *and* a fact. Nothing
+recorded that the reveal had already played.
+
+**Fix.** The day records that the reveal has played (`DayRuntime.revealShownAt`).
+The Space marks the day before it routes, so the reveal plays once per day.
+
+**Verification.** `tests/budgets.test.ts` — "the plan reveal".
+
+---
+
+## B-111 — The plan-book staging was duplicated and untestable
+
+**File:** `src/engine/planBook.ts`, `src/state/store.tsx`,
+`src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** The store staged the days after the first with a private
+function; the background worker staged them again, inline, with the same
+rules. The two copies had already drifted once: the store's provider-failure
+path staged from the old book and dropped the day it had just activated
+(B-090). The rule that decides whether a day goes live could not be tested
+without the React store.
+
+**Root cause.** The rule for the plan book lived in the layer that happened to
+need it first.
+
+**Fix.** `src/engine/planBook.ts` holds the rule. The store and the worker
+both call it, and the rule is tested on its own.
+
+**Verification.** `tests/planBook.test.ts`.
+
+---
+
+## B-112 — The schedule and the active quests were never written down
+
+**File:** `src/memory/journal.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** plan.md §12.2 gives the folders two files that describe what is
+happening right now: `ops/schedule.md` and `quests/active.md`. Both were
+seeded and never written, so the planner read two empty files every night and
+had no idea what the user's day looked like or what was on the stage.
+
+**Root cause.** The journal folded closed days and weekly reviews into the
+memory, but nothing described the live world.
+
+**Fix.** `journalWorld` writes the live schedule and the live quests, and the
+store calls it whenever the day, the settings or the plan change. Both files
+hold the current truth, so they are rewritten rather than appended to.
+
+**Verification.** `tests/memory.test.ts` — "the live world in the files".
+
+---
+
+## B-113 — The reveal was not marked, so it could play twice in a day
+
+**File:** `src/engine/types.ts`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The Plan reveal belongs to the moment the plan goes live
+(design.md §15.7). Nothing in the world said that it had played, so the only
+thing standing between the user and a second reveal was the age of the day.
+
+**Root cause.** The reveal was routed from the screen, where there is nowhere
+to keep a fact about the day.
+
+**Fix.** The fact lives on the day: `DayRuntime.revealShownAt`, written by
+`markRevealShown`. The mark is part of the world, so it survives a restart.
+
+**Verification.** `tests/budgets.test.ts` — "plays once for a day".
+

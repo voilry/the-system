@@ -198,7 +198,26 @@ export const PlanSchema = z.object({
   marketStock: z.array(MarketStockItemSchema).max(24),
   wakeTriggers: z.array(WakeTriggerSchema).max(8),
   predictions: z.object({ dayCompletion: z.number().min(0).max(1) }),
+  /**
+   * plan.md 6.3 step 8 — the plan carries the reason it was written. The
+   * decision log is written from this, so it has to be short and it has to
+   * be the AI's own words.
+   */
+  decision: z.string().min(1).max(400).optional(),
 });
 
 export type PlanInput = z.input<typeof PlanSchema>;
 export type PlanOutput = z.output<typeof PlanSchema>;
+
+/**
+ * plan.md 6.2 — one or two days per plan, according to a user setting.
+ *
+ * A longer plan is one model call that carries more than one day, so the
+ * shape of the answer is a list of days.
+ */
+export const PlanSetSchema = z.object({
+  plans: z.array(PlanSchema).min(1).max(2),
+});
+
+export type PlanSetInput = z.input<typeof PlanSetSchema>;
+export type PlanSetOutput = z.output<typeof PlanSetSchema>;

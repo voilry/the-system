@@ -19,13 +19,14 @@ import { Glyph } from '../src/components/Glyph';
 import { Dock, Screen } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
 import { currentPlan } from '../src/domain/selectors';
+import { questTimerLabel } from '../src/engine/timers';
 import { isFloorLocked } from '../src/engine/world';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 import type { Quest } from '../src/engine/types';
 
 export default function TodayScreen(): React.ReactElement {
-  const { state } = useStore();
+  const { state, provider } = useStore();
   const now = Date.now();
   const plan = useMemo(() => currentPlan(state, now), [state, now]);
 
@@ -97,6 +98,16 @@ export default function TodayScreen(): React.ReactElement {
             </Text>
           ) : null}
         </View>
+
+        {plan.fallback ? (
+          // design.md 16.11 — say what happened and what is being done about
+          // it. No placeholder tone, no apology.
+          <Text variant="caption" color={colors['text-2']}>
+            {provider.apiKey
+              ? "Couldn't plan the day. Using a lighter version."
+              : 'No model set up. A starter day runs today.'}
+          </Text>
+        ) : null}
 
         <View style={styles.floors}>
           {quests.map((quest, index) => (
@@ -189,7 +200,7 @@ function Floor({
           </Text>
           {!locked ? (
             <Text variant="caption" color={secondary}>
-              {quest.target.value} {quest.target.unit} · {quest.timer.minutes} min
+              {quest.target.value} {quest.target.unit} · {questTimerLabel(quest)}
             </Text>
           ) : null}
         </View>
@@ -220,7 +231,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: spacing.x3,
-    marginBottom: spacing.x8,
+    marginBottom: spacing.x2,
   },
   floors: {
     gap: spacing.x3,

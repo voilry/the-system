@@ -279,6 +279,75 @@ export const TAPER = {
 } as const;
 
 /* ------------------------------------------------------------------ *
+ * The budgets of a day (plan.md 14.3)
+ * ------------------------------------------------------------------ */
+
+/** The resources a day can spend. */
+export type BudgetKind = 'nudges' | 'interrupts' | 'questions' | 'midDayWakes';
+
+/** What a day has spent of each budget. */
+export interface BudgetUse {
+  /** Hidden quests the System sprang. */
+  nudges: number;
+  /** Interrupts that were shown. */
+  interrupts: number;
+  /** Question cards that were shown. */
+  questions: number;
+  /** Mid-day model wakes. */
+  midDayWakes: number;
+}
+
+/**
+ * The caps, taken from the frozen plan limits.
+ *
+ * One place holds the numbers, so the engine, the tool layer and the
+ * validator can never disagree about what a day is allowed to spend.
+ */
+export const DAY_BUDGET_LIMITS: BudgetUse = {
+  nudges: PLAN_LIMITS.maxNudgesPerDay,
+  interrupts: PLAN_LIMITS.maxInterruptEventsPerDay,
+  questions: PLAN_LIMITS.maxQuestionCardsPerDay,
+  midDayWakes: PLAN_LIMITS.maxMidDayWakesPerDay,
+};
+
+/** A day that has spent nothing. */
+export const NO_BUDGET_USE: BudgetUse = {
+  nudges: 0,
+  interrupts: 0,
+  questions: 0,
+  midDayWakes: 0,
+};
+
+/** How much of one budget is left. */
+export function budgetLeft(used: BudgetUse, kind: BudgetKind): number {
+  return Math.max(0, DAY_BUDGET_LIMITS[kind] - used[kind]);
+}
+
+/** A budget with one more unit spent. */
+export function spendBudget(used: BudgetUse, kind: BudgetKind, amount = 1): BudgetUse {
+  return { ...used, [kind]: used[kind] + amount };
+}
+
+/**
+ * The live day, seen through the tool contract.
+ *
+ * plan.md 14.4: the gated tier spends against the day's budgets. The tool
+ * layer and the stage share one ledger, so a gated call cannot approve
+ * something the engine would refuse. The holder of the world owns the
+ * write-back, so the engine stays pure.
+ */
+export interface LiveBudget {
+  /** What the day has spent. */
+  spent: () => BudgetUse;
+  /** The day's limits. */
+  limits: () => BudgetUse;
+  /** Spend one unit. Returns false when the budget is spent. */
+  spend: (kind: BudgetKind) => boolean;
+  /** The cooldown of one interrupt, epoch ms. */
+  cooldownUntil: (id: string) => number | undefined;
+}
+
+/* ------------------------------------------------------------------ *
  * Convenience helpers
  * ------------------------------------------------------------------ */
 

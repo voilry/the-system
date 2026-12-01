@@ -10,8 +10,9 @@ import { router } from 'expo-router';
 import React, { useEffect, useRef } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
-import { currentPlan } from '../domain/selectors';
-import { evaluateSealedEvents, markMissedDays } from '../engine/world';
+import { planForSealedEvent } from '../domain/selectors';
+import { overrideRules } from '../engine/overrides';
+import { evaluateSealedEvents, markMissedDays, wakeTriggerFiring } from '../engine/world';
 import { dateKey } from '../engine/timers';
 import {
   buildDelivery,
@@ -20,14 +21,24 @@ import {
   subscribeToOverlayDecisions,
 } from '../services/interrupts';
 import {
+  cancelAll,
   configureNotifications,
+  lastNotificationTarget,
   requestNotificationPermission,
   schedulePlanNotice,
   scheduleUncompletedDayNotice,
   subscribeToNotificationResponses,
+  type NotificationTarget,
 } from '../services/notifications';
 import { setAutoRun } from '../services/scheduler';
 import { useStore } from '../state/store';
+
+/**
+ * How long after a notification was posted a cold start still follows it.
+ * Ten minutes is enough to cover the tap and the launch, and short enough
+ * that yesterday's notification is not opened today.
+ */
+const COLD_START_WINDOW_MS = 10 * 60_000;
 
 export function useAppLifecycle(): void {
   const { state, actions, ready, update } = useStore();
@@ -41,12 +52,17 @@ export function useAppLifecycle(): void {
 
     (async () => {
       await configureNotifications();
-      if (state.settings.notifications) {
+      // "Leave me alone" means no notices. The daily notices are cancelled
+      // and not scheduled again until the override is lifted.
+      const silent = overrideRules(state.settings.override).suppressNotifications;
+      if (state.settings.notifications && !silent) {
         const granted = await requestNotificationPermission();
         if (granted && !cancelled) {
           await schedulePlanNotice(state.settings.wakeTime);
           await scheduleUncompletedDayNotice(state.settings.completeDayTime);
         }
+      } else if (silent) {
+        await cancelAll();
       }
       await setAutoRun(state.settings.autoRun);
     })();
@@ -55,7 +71,7 @@ export function useAppLifecycle(): void {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, state.settings.notifications, state.settings.autoRun, state.settings.wakeTime, state.settings.completeDayTime]);
+  }, [ready, state.settings.notifications, state.settings.autoRun, state.settings.wakeTime, state.settings.completeDayTime, state.settings.override]);
 
   // Expire timers and evaluate sealed content whenever the app comes back.
   useEffect(() => {
@@ -85,10 +101,16 @@ export function useAppLifecycle(): void {
     if (!ready || missedRef.current) return;
     missedRef.current = true;
     const today = dateKey(new Date());
-    const result = markMissedDays(state, today, Date.now());
-    if (result.missed.length > 0) {
+    // The marking runs against the live world. The Return screen marks them
+    // again when it opens, and marking is idempotent.
+    let missed: string[] = [];
+    update((previous) => {
+      const result = markMissedDays(previous, today, Date.now());
+      missed = result.missed;
+      return result.state;
+    });
+    if (missed.length > 0) {
       // The penalties are applied by code. The AI is not involved.
-      update(() => result.state);
       router.push('/return');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -98,20 +120,45 @@ export function useAppLifecycle(): void {
   //
   // A time window can open while the user is looking at the app, so the
   // tick evaluates the rules as well as expiring the timers.
+  //
+  // plan.md 6.4 — the tick also watches the plan's wake triggers. When one
+  // holds, the day is rewritten once, within the mid-day wake budget.
   useEffect(() => {
     if (!ready) return undefined;
     const handle = setInterval(() => {
       actions.expireOverdue();
-      update((previous) =>
-        evaluateSealedEvents(previous, {
+      // The day opens when it is time. A plan written the night before waits
+      // for the user's wake time, and the tick is what opens it.
+      void actions.ensureTodayPlan();
+      // The updater stays pure: it decides whether a trigger fired and marks
+      // it spent. The call to the model happens after, outside the updater.
+      let fired: { date: string; reason: string } | undefined;
+      update((previous) => {
+        const next = evaluateSealedEvents(previous, {
           now: Date.now(),
           scrollMinutes: 0,
           completions: Object.values(previous.questRuntimes).filter(
             (runtime) => runtime.state === 'completed',
           ).length,
           streak: previous.economy.streak,
-        }),
-      );
+        });
+        const trigger = wakeTriggerFiring(next, {
+          now: Date.now(),
+          scrollMinutes: 0,
+          completions: Object.values(next.questRuntimes).filter(
+            (runtime) => runtime.state === 'completed',
+          ).length,
+          streak: next.economy.streak,
+        });
+        if (!trigger || !next.activePlanDate) return next;
+        fired = { date: next.activePlanDate, reason: trigger.reason };
+        // The trigger is spent the moment it fires, so it fires once.
+        return {
+          ...next,
+          wakeTriggersFired: [...next.wakeTriggersFired, trigger.id],
+        };
+      });
+      if (fired) void actions.requestReplan(fired.date, fired.reason);
     }, 30_000);
     return () => clearInterval(handle);
   }, [ready, actions, update]);
@@ -124,7 +171,9 @@ export function useAppLifecycle(): void {
     );
     if (!pending) return;
     deliveredRef.current.add(pending.id);
-    const delivery = buildDelivery(pending, currentPlan(state, Date.now()));
+    // The interrupt belongs to a day. The plan that holds it may not be
+    // today's plan, so the event is looked for where it actually is.
+    const delivery = buildDelivery(pending, planForSealedEvent(state, pending.id));
     void deliverInterrupt(delivery);
   }, [ready, state.interrupts, state]);
 
@@ -144,8 +193,25 @@ export function useAppLifecycle(): void {
   // A tapped notification takes the user back to the right screen.
   useEffect(() => {
     if (!ready) return undefined;
-    return subscribeToNotificationResponses((destination) => {
-      router.push(destination as never);
+    let cancelled = false;
+
+    const handle = (target: NotificationTarget) => {
+      if (!target.destination) return;
+      router.push(target.destination as never);
+    };
+
+    // A notification tapped while the app was dead opens the app cold, and
+    // the listener never sees it. A tap from another day is not acted on.
+    void lastNotificationTarget().then((target) => {
+      if (cancelled || !target) return;
+      if (target.at !== undefined && Date.now() - target.at > COLD_START_WINDOW_MS) return;
+      handle(target);
     });
+
+    const subscription = subscribeToNotificationResponses(handle);
+    return () => {
+      cancelled = true;
+      subscription();
+    };
   }, [ready]);
 }

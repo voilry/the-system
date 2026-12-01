@@ -166,6 +166,26 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
     dungeonIds.add(dungeon.id);
   }
 
+  /* ---------------- decision note ---------------- */
+
+  // plan.md 6.3 step 8 — "a short note on why it planned what it planned".
+  // The note goes into the decision log, so a plan without one leaves the
+  // log with a hole in it. It is a warning, not a rejection: the day is
+  // still a good day without it.
+  if (!plan.decision || plan.decision.trim().length === 0) {
+    issues.push({
+      path: 'decision',
+      message: 'The plan carries no reason for what it planned',
+      severity: 'warning',
+    });
+  } else if (plan.decision.length > 400) {
+    issues.push({
+      path: 'decision',
+      message: 'The decision line is too long. It is one sentence',
+      severity: 'warning',
+    });
+  }
+
   /* ---------------- dungeon shape ---------------- */
 
   if (plan.dungeons.length > PLAN_LIMITS.maxActiveDungeons) {
@@ -174,6 +194,28 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
       message: `At most ${PLAN_LIMITS.maxActiveDungeons} active dungeon per day`,
       severity: 'error',
     });
+  }
+
+  /* ---------------- wake triggers ---------------- */
+
+  // plan.md 6.4 — a mid-day wake is the exception, not the loop. A trigger
+  // that is always true would rewrite the day the moment it goes live.
+  for (const trigger of plan.wakeTriggers) {
+    if (!trigger.condition) {
+      issues.push({
+        path: `wakeTriggers.${trigger.id}.condition`,
+        message: 'A wake trigger needs a condition that can wait for its moment',
+        severity: 'error',
+      });
+      continue;
+    }
+    if (trigger.condition.type === 'always') {
+      issues.push({
+        path: `wakeTriggers.${trigger.id}.condition`,
+        message: 'A wake trigger cannot be always true. It would rewrite the day at once',
+        severity: 'error',
+      });
+    }
   }
 
   for (const dungeon of plan.dungeons) {
@@ -412,9 +454,8 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
   /* ---------------- contingencies ---------------- */
 
   for (const rule of plan.contingencies) {
-    const effectRef = rule.effect.type === 'reveal' || rule.effect.type === 'fire-interrupt' || rule.effect.type === 'fire-question' || rule.effect.type === 'reroll'
-      ? rule.effect.refId
-      : rule.effect.refId;
+    // Every contingency effect carries a reference to something in the plan.
+    const effectRef = rule.effect.refId;
     const known =
       plan.sealed.some((event) => event.id === effectRef) ||
       quests.some((quest) => quest.id === effectRef) ||
@@ -759,6 +800,8 @@ export function scaleDownPlan(previous: Plan, mode: IntensityMode): Plan {
     ...previous,
     id: `${previous.id}-fallback`,
     state: 'validated',
+    // plan.md 18 — a lighter version of the last plan keeps the day running.
+    fallback: true,
     dungeons: dungeons
       .filter((dungeon) => finalDungeonFloors.has(dungeon.id))
       .map((dungeon) => ({ ...dungeon, floors: finalDungeonFloors.get(dungeon.id) as Quest[] })),

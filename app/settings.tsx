@@ -15,6 +15,7 @@ import { Glyph } from '../src/components/Glyph';
 import { Input, Sheet } from '../src/components/Forms';
 import { SelectableShape, Switch } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
+import { OVERRIDE_CHOICES, overrideLabel } from '../src/engine/overrides';
 import type { IntensityMode, PersonaId } from '../src/engine/types';
 import {
   isBatteryOptimizationExempt,
@@ -41,14 +42,22 @@ const PERSONAS: Array<{ id: PersonaId; name: string }> = [
 ];
 
 const CLOSE_TIMES = ['20:00', '21:00', '22:00', '23:00'];
+const WAKE_TIMES = ['06:00', '07:00', '08:00', '09:00'];
+const AUTO_RUN_TIMES = ['21:00', '22:00', '23:00', '00:00'];
 
 export default function SettingsScreen(): React.ReactElement {
   const { state, actions, provider, setProvider } = useStore();
   const [letterOpen, setLetterOpen] = useState(false);
   const [letter, setLetter] = useState(state.profile.letter);
+  const [goalsText, setGoalsText] = useState(state.profile.goals.join('\n'));
   const [modeOpen, setModeOpen] = useState(false);
   const [personaOpen, setPersonaOpen] = useState(false);
   const [closeTimeOpen, setCloseTimeOpen] = useState(false);
+  const [wakeTimeOpen, setWakeTimeOpen] = useState(false);
+  const [autoRunTimeOpen, setAutoRunTimeOpen] = useState(false);
+  const [planLengthOpen, setPlanLengthOpen] = useState(false);
+  const [goalsOpen, setGoalsOpen] = useState(false);
+  const [overrideOpen, setOverrideOpen] = useState(false);
   const [apiKey, setApiKey] = useState(provider.apiKey);
   const [baseUrl, setBaseUrl] = useState(provider.baseUrl);
   const [model, setModel] = useState(provider.model);
@@ -105,7 +114,7 @@ export default function SettingsScreen(): React.ReactElement {
             You
           </Text>
           <Row label="Letter" value={state.profile.letter ? 'Written' : 'Empty'} onPress={() => setLetterOpen(true)} />
-          <Row label="Goals" value={state.profile.goals.join(', ') || 'None'} />
+          <Row label="Goals" value={state.profile.goals.join(', ') || 'None'} onPress={() => setGoalsOpen(true)} />
           <Row
             label="Mode"
             value={MODES.find((entry) => entry.id === state.profile.mode)?.name ?? 'Standard'}
@@ -122,17 +131,31 @@ export default function SettingsScreen(): React.ReactElement {
           <Text variant="caption" color={colors['text-3']}>
             The day
           </Text>
-          <Row label="Plan length" value={state.settings.planLengthDays === 2 ? 'Two days' : 'One day'} />
+          <Row
+            label="Plan length"
+            value={state.settings.planLengthDays === 2 ? 'Two days' : 'One day'}
+            onPress={() => setPlanLengthOpen(true)}
+          />
           <Row
             label="Complete Day"
             value={state.settings.completeDayTime}
             onPress={() => setCloseTimeOpen(true)}
+          />
+          <Row
+            label="Morning"
+            value={state.settings.wakeTime}
+            onPress={() => setWakeTimeOpen(true)}
           />
           <ToggleRow
             label="Auto-run"
             detail="Close the day without opening the app."
             value={state.settings.autoRun}
             onChange={(next) => actions.updateSettings({ autoRun: next })}
+          />
+          <Row
+            label="Auto-run time"
+            value={state.settings.autoRunTime}
+            onPress={() => setAutoRunTimeOpen(true)}
           />
           <Row
             label="Battery exemption"
@@ -142,6 +165,21 @@ export default function SettingsScreen(): React.ReactElement {
               await refreshNative();
             }}
           />
+        </View>
+
+        <View style={styles.group}>
+          <Text variant="caption" color={colors['text-3']}>
+            Override
+          </Text>
+          <Row
+            label="Rules of today"
+            value={overrideLabel(state.settings.override)}
+            onPress={() => setOverrideOpen(true)}
+          />
+          <Text variant="caption" color={colors['text-3']}>
+            The System drops the stakes and the interruptions until the day
+            closes.
+          </Text>
         </View>
 
         <View style={styles.group}>
@@ -176,13 +214,9 @@ export default function SettingsScreen(): React.ReactElement {
           </Text>
           <ToggleRow
             label="Haptics"
+            detail="The feel of a press, a reveal, a clear."
             value={state.settings.haptics}
             onChange={(next) => actions.updateSettings({ haptics: next })}
-          />
-          <ToggleRow
-            label="Sound"
-            value={state.settings.sound}
-            onChange={(next) => actions.updateSettings({ sound: next })}
           />
         </View>
 
@@ -207,7 +241,9 @@ export default function SettingsScreen(): React.ReactElement {
         <Button
           label="Save"
           onPress={() => {
-            actions.updateProfile({ letter });
+            // plan.md 10.1 — "The user can rewrite it every few months,
+            // since people change." A new letter is read again.
+            actions.updateProfile({ letter, distilledAt: undefined });
             setLetterOpen(false);
           }}
           variant="primary"
@@ -228,6 +264,82 @@ export default function SettingsScreen(): React.ReactElement {
             }}
           />
         ))}
+        <View style={styles.sheetSpacer} />
+      </Sheet>
+
+      <Sheet visible={wakeTimeOpen} onClose={() => setWakeTimeOpen(false)} title="Morning">
+        {WAKE_TIMES.map((time) => (
+          <SelectableShape
+            key={time}
+            title={time}
+            detail="The day starts and the plan is revealed."
+            selected={state.settings.wakeTime === time}
+            onPress={() => {
+              actions.updateSettings({ wakeTime: time });
+              setWakeTimeOpen(false);
+            }}
+          />
+        ))}
+        <View style={styles.sheetSpacer} />
+      </Sheet>
+
+      <Sheet visible={autoRunTimeOpen} onClose={() => setAutoRunTimeOpen(false)} title="Auto-run time">
+        {AUTO_RUN_TIMES.map((time) => (
+          <SelectableShape
+            key={time}
+            title={time}
+            detail="The day closes on its own at this time."
+            selected={state.settings.autoRunTime === time}
+            onPress={() => {
+              actions.updateSettings({ autoRunTime: time });
+              setAutoRunTimeOpen(false);
+            }}
+          />
+        ))}
+        <View style={styles.sheetSpacer} />
+      </Sheet>
+
+      <Sheet visible={planLengthOpen} onClose={() => setPlanLengthOpen(false)} title="Plan length">
+        <SelectableShape
+          title="One day"
+          detail="A new plan every night. The System reacts faster."
+          selected={state.settings.planLengthDays === 1}
+          onPress={() => {
+            actions.updateSettings({ planLengthDays: 1 });
+            setPlanLengthOpen(false);
+          }}
+        />
+        <SelectableShape
+          title="Two days"
+          detail="One plan covers two days. Fewer calls, less room to react."
+          selected={state.settings.planLengthDays === 2}
+          onPress={() => {
+            actions.updateSettings({ planLengthDays: 2 });
+            setPlanLengthOpen(false);
+          }}
+        />
+        <View style={styles.sheetSpacer} />
+      </Sheet>
+
+      <Sheet visible={goalsOpen} onClose={() => setGoalsOpen(false)} title="Goals">
+        <Input
+          label="What are you after?"
+          value={goalsText}
+          onChangeText={setGoalsText}
+          variant="letter"
+        />
+        <Text variant="caption" color={colors['text-3']}>
+          One goal per line.
+        </Text>
+        <View style={styles.sheetSpacer} />
+        <Button
+          label="Save"
+          onPress={() => {
+            actions.updateProfile({ goals: goalsText.split('\n').map((goal) => goal.trim()).filter(Boolean) });
+            setGoalsOpen(false);
+          }}
+          variant="primary"
+        />
         <View style={styles.sheetSpacer} />
       </Sheet>
 
@@ -261,6 +373,31 @@ export default function SettingsScreen(): React.ReactElement {
         ))}
         <View style={styles.sheetSpacer} />
       </Sheet>
+
+      <Sheet visible={overrideOpen} onClose={() => setOverrideOpen(false)} title="Rules of today">
+        <SelectableShape
+          title="None"
+          detail="The usual rules apply."
+          selected={!state.settings.override}
+          onPress={() => {
+            actions.setOverride(undefined);
+            setOverrideOpen(false);
+          }}
+        />
+        {OVERRIDE_CHOICES.map((choice) => (
+          <SelectableShape
+            key={choice.id}
+            title={choice.name}
+            detail={choice.detail}
+            selected={state.settings.override === choice.id}
+            onPress={() => {
+              actions.setOverride(choice.id);
+              setOverrideOpen(false);
+            }}
+          />
+        ))}
+        <View style={styles.sheetSpacer} />
+      </Sheet>
     </View>
   );
 }
@@ -284,7 +421,11 @@ function Row({
   );
   if (!onPress) return content;
   return (
-    <Pressable accessibilityRole="button" onPress={onPress}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}, ${value}`}
+      onPress={onPress}
+    >
       {content}
     </Pressable>
   );
@@ -311,7 +452,11 @@ function ToggleRow({
           </Text>
         ) : null}
       </View>
-      <Switch value={value} onChange={onChange} accessibilityLabel={label} />
+      <Switch
+        value={value}
+        onChange={onChange}
+        accessibilityLabel={detail ? `${label}. ${detail}` : label}
+      />
     </View>
   );
 }
