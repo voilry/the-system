@@ -130,6 +130,11 @@ export function preDigest(
     .join(' ');
 
   const tags = tagFreeText(freeText);
+  // The mood the user tapped is a controlled vocabulary, so it is mapped
+  // rather than matched. A word the user chose on purpose is a signal, and
+  // the tags are where the code's own reading of the day lives.
+  const mood = moodTag(digest?.debrief?.mood);
+  if (mood && !tags.includes(mood)) tags.push(mood);
 
   const query = freeText || (digest ? `${digest.dayType} ${digest.focus}` : '');
   const hits = query ? index.searchWithVector(model.embedSync(query), topK, 0.05) : [];
@@ -159,6 +164,27 @@ export function tagFreeText(text: string): string[] {
     if (rule.patterns.test(text)) tags.push(rule.tag);
   }
   return tags;
+}
+
+/**
+ * The mood chips, and what they mean.
+ *
+ * The chips are a closed set, so the mapping is written down rather than
+ * guessed at by a pattern: a pattern would read "sharp pain" as a good mood.
+ * The four words are the four answers the Complete Day screen offers, and
+ * the tags are the ones the rest of the app already understands.
+ */
+const MOOD_TAGS: Record<string, string> = {
+  sharp: 'positive-mood',
+  good: 'positive-mood',
+  flat: 'low-energy',
+  heavy: 'low-energy',
+};
+
+/** The tag a tapped mood carries, if it is one the app knows. */
+export function moodTag(mood: string | undefined): string | undefined {
+  if (!mood) return undefined;
+  return MOOD_TAGS[mood.trim().toLowerCase()];
 }
 
 function buildValidationContext(state: WorldState, digest?: DayDigest): ValidationContext {

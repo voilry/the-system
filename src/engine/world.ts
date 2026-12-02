@@ -2007,7 +2007,16 @@ export function closeDay(
 
   // The label is read before the expiry transitions, so a quest the user
   // never touched does not count as activity.
-  const label = dayLabel(Object.values(runtimes), day);
+  //
+  // It is read from this day's quests only. The world holds the runtimes of
+  // every day that is still open, and a quest that was left running on
+  // another day would have made this day look as if the user had done
+  // something in it.
+  const dayQuestIds = new Set(quests.map((quest) => quest.id));
+  const label = dayLabel(
+    Object.values(runtimes).filter((runtime) => dayQuestIds.has(runtime.questId)),
+    day,
+  );
 
   // Unfinished quests expire at close. Base reward is not paid. Stakes apply.
   const questRuntimes = { ...runtimes };
@@ -2809,7 +2818,12 @@ function makeRestDay(state: WorldState, date: string): WorldState {
     if (settled.has(quest.id)) continue;
     const runtime = questRuntimes[quest.id];
     if (!runtime) continue;
-    questRuntimes[quest.id] = { ...runtime, state: 'declined' };
+    // A quest that is already finished — expired, rerolled — stays as it is.
+    // The state machine does not let a finished quest become a dodge, and a
+    // rest day does not need it to: the quest is already over.
+    const transition = transitionQuest(runtime.state, 'declined');
+    if (!transition.ok) continue;
+    questRuntimes[quest.id] = { ...runtime, state: transition.state };
   }
 
   return {

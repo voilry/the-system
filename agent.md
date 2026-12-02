@@ -105,7 +105,7 @@ Every file, with a one-line purpose.
 |---|---|
 | `app/_layout.tsx` | Root layout: fonts, splash hold, providers, stack. |
 | `app/index.tsx` | Space (home): the Core, one System line, one action, the dock, one question card per visit. |
-| `app/today.tsx` | Today: the day's dungeon and its floors. |
+| `app/today.tsx` | Today: the day's dungeon and its floors. The boss floor is the engine's answer, not a copy of it. |
 | `app/vault.tsx` | Vault: the Gate focal card, codex and market entries. |
 | `app/you.tsx` | You: the Core, rank, level, stats, titles, settings row. |
 | `app/awakening.tsx` | Onboarding scenes: opening, prompts, letter, mode, persona, unlocks, close time. |
@@ -116,7 +116,7 @@ Every file, with a one-line purpose.
 | `app/plan-reveal.tsx` | Plan reveal: the Core opens into an arch. |
 | `app/gate.tsx` | Gate: press-and-hold pull, reveal, pity counter and odds. The hold ticks while it is held and stops when it opens; the reveal is as big as the rarity it won. |
 | `app/codex.tsx` | Codex: collected and locked shapes per set. |
-| `app/market.tsx` | Market: Gates and Shop tabs, two-column stock, buy sheet. |
+| `app/market.tsx` | Market: Gates and Shop tabs, two-column stock, buy sheet. A reroll names the quest it will swap. |
 | `app/question.tsx` | Question card: five input types over a bottom sheet. A ranking is filed with its places. |
 | `app/settings.tsx` | Settings: a plain list of the settings that exist and matter. |
 | `app/stat.tsx` | One stat: evidence line and a soft trend line. |
@@ -153,7 +153,7 @@ Every file, with a one-line purpose.
 | `src/engine/reviewSchema.ts` | The shapes the weekly review and the Awakening hand back, with the bounds code owns (plan.md 10.1, 10.6, 13, 17). |
 | `src/engine/starterPlan.ts` | The locally authored plan used when no model is reachable. |
 | `src/engine/questions.ts` | The question cards: which card an id belongs to, what the user picked, and the hidden reason that says where the answer is filed. A ranking keeps its places; a limit of zero asks for nothing. |
-| `src/engine/world.ts` | The world state and the day loop: plan lifecycle, quests, dungeons, interrupts, close, return, the mid-day rewrite, economy actions, the shelf of the market. |
+| `src/engine/world.ts` | The world state and the day loop: plan lifecycle, quests, dungeons, interrupts, close, return, the mid-day rewrite, economy actions, the shelf of the market. It owns the boss floor rule and the day that is being closed, and every state it writes goes through the state machine. |
 
 ### `src/ai/` — the brain
 
@@ -161,7 +161,7 @@ Every file, with a one-line purpose.
 |---|---|
 | `src/ai/personas.ts` | The three persona style guides. |
 | `src/ai/client.ts` | OpenAI-compatible client, JSON-schema mode, JSON extraction, and the rule for when there is a model to talk to. The deadline covers the whole exchange, and a call that was cancelled before it started does not start. |
-| `src/ai/planner.ts` | The nightly planning flow: pre-digest, prompt, validate, retry, fallback. The prompt is a pure function of its parts, so it can be read in a test. The two-day plan set. The mid-day rewrite, which carries the reason it happened. The weekly review. |
+| `src/ai/planner.ts` | The nightly planning flow: pre-digest, prompt, validate, retry, fallback. The prompt is a pure function of its parts, so it can be read in a test. The two-day plan set. The mid-day rewrite, which carries the reason it happened. The weekly review. The on-device tags, including the mood the user tapped. |
 | `src/ai/awakening.ts` | The awakening distillation: one call that reads the letter and writes down the profile, the needs map and the first stats. |
 | `src/ai/prompts/frozen.ts` | The frozen system prompt and the safety floor block. |
 | `src/ai/prompts/tasks.ts` | The nightly planning, weekly review and awakening task prompts. |
@@ -312,10 +312,10 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 9.2 Gacha aimed at effort | done | Keys only from completed quests; the roll lands after the work. |
 | 9.3 Gates | done | Code-owned odds, visible pity, duplicates to shards, no real money. A pull falls back *down* the rarity ladder, never above the drawn rarity, and it falls back to the richest rarity below it and not to a bag of everything below it — the odds on the screen are the odds the user gets. The pull is recorded with the time it happened, the win is written into `world/codex.md`, and the Gate can be opened with a screen reader as well as by holding the pill. |
 | 9.4 Collectibles and the codex | done | Sets, locked silhouettes, hints, rarity tiers. A code-owned starter pool is the floor so the Gate is never dead; the AI's pool is merged over it. A set the weekly review awarded survives the nightly plan. The collection is the truth and the pool is only what is up for grabs: an item the user won never leaves the Codex. The recent wins go into the nightly prompt. **Deviation** — logged in section 5. |
-| 9.5 The market | done | Stock, price bounds, shard sink, light utilities only. Every sold item is actually delivered by code: streak shield, quest reroll, rest-day pass, xp boost, cooldown lift and the shard exchange. `access-unlock` is rejected because nothing can deliver it. The coins are only spent when there is something to hand over, and the validator refuses a reroll or a pass that names a day the plan does not have. Every currency obeys the same price range, shards included: a shard item that is exempt from the floor can be free, and a free shard exchange is a free guaranteed pull. The prompt teaches the range, so the model does not write a price the code refuses. The shelf is a shelf, not a catalogue: a bought item is gone, the mark survives a rewrite of the day, and the coins are never taken for the same thing twice. A lift with nothing to lift and an exchange with nothing rare to give are refused before the purchase. |
+| 9.5 The market | done | Stock, price bounds, shard sink, light utilities only. Every sold item is actually delivered by code: streak shield, quest reroll, rest-day pass, xp boost, cooldown lift and the shard exchange. `access-unlock` is rejected because nothing can deliver it. The coins are only spent when there is something to hand over, and the validator refuses a reroll or a pass that names a day the plan does not have. Every currency obeys the same price range, shards included: a shard item that is exempt from the floor can be free, and a free shard exchange is a free guaranteed pull. The prompt teaches the range, so the model does not write a price the code refuses. The shelf is a shelf, not a catalogue: a bought item is gone, the mark survives a rewrite of the day, and the coins are never taken for the same thing twice. A lift with nothing to lift and an exchange with nothing rare to give are refused before the purchase. A rest day withdraws the unfinished quests through the state machine, so a quest that was already over stays over. |
 | 9.6 The taper | done | The world phases and the game-layer frequency multiplier live in `budgets.ts` and `taper.ts`. The phase moves when a day closes and when a day is missed, and it scales the odds of the bonus and the critical roll, so the game layer fades as the habit solidifies. The planner is told the phase. |
 | 10.1 Onboarding: the Awakening | done | Seven scenes, the letter, mode, persona, permission unlocks, and the daily rhythm: the Complete Day time, the plan length and auto-run. The letter is distilled into the profile by one model call (`src/ai/awakening.ts`), run as soon as a provider is configured. |
-| 10.2 What the System learns from | done | Letter, answers, completions, timings, debrief, usage, health, predictions. The question-card answers are filed in the memory and given to the planner, so what the user said is part of what the next day is written from. |
+| 10.2 What the System learns from | done | Letter, answers, completions, timings, debrief, usage, health, predictions. The question-card answers are filed in the memory and given to the planner, so what the user said is part of what the next day is written from. The mood the user taps at the close is read too: it is a controlled vocabulary, so it is mapped to the tags the contingency rules and the prompt already use. |
 | 10.3 What it writes down | done | The `user/`, `world/` and `ops/` folders with per-file budgets. The closed day is written down by `src/memory/journal.ts`, so the next plan reads the history back. The profile carries the goals, the constraints, what works, what fails and what to avoid. The codex is written down as well, so the collection the user is building is in the memory the next plan reads. |
 | 10.4 The needs map | done | Weighted areas with confidence and evidence, written by the awakening distillation and rewritten by the weekly review. |
 | 10.5 Prediction versus actual | done | Per-quest and per-day predictions are scored in the digest, and the closed days are scored against the mode's target in `src/engine/calibration.ts`. The nightly plan and the weekly review both get the verdict. The verdict is written from the last fourteen days: a month of failing days and a fortnight of holding the target score the fortnight, because the verdict is about the current form. |
@@ -361,15 +361,15 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 13. Components | done | Button, chip, shape card, sheet, input, question chips, numeral, progress, notice, switch. The ranking and the slider answers are their own components: 56-pixel pills, a dragged thumb on a thick track. |
 | 14. Iconography | done | Solid filled glyphs, 24dp grid, no emoji. |
 | 15.1 Space | done | `app/index.tsx`. One line, one action, one quiet extra. The action is always the one that matters: a running quest, an accepted one, an offered one, the close of a day that is ready — and the close of a day the user left open, which is the only way out when the new day's plan is waiting. Before the wake time, with the plan written and held for the morning, the Space says it is waiting for the morning instead of saying that nothing is scheduled. |
-| 15.2 Today | done | `app/today.tsx`. The floors, the sealed quests that were revealed, an honest line when the day runs on pre-written content, and a line when the day was rewritten mid-flight. A floor's screen-reader label carries its state. The empty state names the state it is in: a plan waiting for the morning, a day still open, or no plan at all. |
+| 15.2 Today | done | `app/today.tsx`. The floors, the sealed quests that were revealed, an honest line when the day runs on pre-written content, and a line when the day was rewritten mid-flight. A floor's screen-reader label carries its state. The empty state names the state it is in: a plan waiting for the morning, a day still open, or no plan at all. The biggest floor is the one the engine will clear the chain on — the screen asks the engine, so the two cannot disagree. |
 | 15.3 Quest | done | `app/quest.tsx`. The target, the timer and the title follow the quest: a finish-by quest shows its deadline, and the two-minute version shows the small target and the secondary pill. The header names the dungeon and the floor, the chips show every currency that is paid, and the completion Moment carries the pre-written reply line and exactly what was paid. A half-done quest has its own ending. The completion is felt for what it was: a plain success for a quest done, a heavy impact and then a success when the rank moved or a boss floor was cleared. |
 | 15.4 Interrupt | done | `app/interrupt.tsx` plus the native overlay. Both read the plan that actually holds the interrupt, and both show a System line that carries a fact — written by the plan, or derived from the condition. Both quote the same amounts, written by one formatter. The takeover is a choice only while the interrupt is waiting for one. |
-| 15.5 Complete Day | done | `app/complete-day.tsx`. The ceremony counts the quests the day held, sealed content included, and it never strands the user. The three reward numerals count up one after another and they count what the purse really paid. The tally counts up once and stays: the number of the day does not fall back to zero when the rewards appear. The Core contracts while the day ends and pulses while the plan is written, and the first line says what is true at that moment. |
+| 15.5 Complete Day | done | `app/complete-day.tsx`. The ceremony counts the quests the day held, sealed content included, and it never strands the user. The three reward numerals count up one after another and they count what the purse really paid. The tally counts up once and stays: the number of the day does not fall back to zero when the rewards appear. The Core contracts while the day ends and pulses while the plan is written, and the first line says what is true at that moment. The mood the user taps is a signal the next night reads: it is mapped to the tags the planner already understands. |
 | 15.6 Return | done | `app/return.tsx`. The facts, the cost, and the day that closes. |
 | 15.7 Plan reveal | done | `app/plan-reveal.tsx`. The beat plays itself in 2.4 seconds and shows the plan that is about to run — today's in the morning, tomorrow's at the close of the night before. The screen is told which plan it shows, so the mark and the picture cannot disagree. It plays once per plan: the plan records that it has played, and the mark survives the day opening. Enter opens Today only when the plan is live. When the book holds more than one day, the reveal shows the earliest day ahead, never the last one in the book. |
 | 15.8 Gate | done | `app/gate.tsx`. The hold is the gate, the odds and the pity counter are always visible, and an empty pool says so — and the pill stops saying "Keep holding" when the pull gave nothing. The hold ticks while it is held and stops when the Gate opens, so the build is felt without buzzing under the reveal. The reveal is as big as the rarity it won: a common pull gets the short beat and says nothing, a rare-or-better one gets the heavy beat. |
 | 15.9 Codex | done | `app/codex.tsx`. The full grid from the start: a locked entry is the item's own shape in a darker tone, and its sheet shows the hint. |
-| 15.10 Market | done | `app/market.tsx`. Each item has its own shape, an unaffordable item is dimmed but can still be opened, and the buy sheet repeats the price once. A purchase the code cannot deliver is refused with a line, and the coins stay in the purse. |
+| 15.10 Market | done | `app/market.tsx`. Each item has its own shape, an unaffordable item is dimmed but can still be opened, and the buy sheet repeats the price once. A purchase the code cannot deliver is refused with a line, and the coins stay in the purse. A reroll names the quest it is about to swap, because "one open quest" is not something to spend money on. |
 | 15.11 You | done | `app/you.tsx` and `app/stat.tsx`. The Core, the stats, the titles and the last seven closed days. |
 | 15.12 Awakening | done | `app/awakening.tsx`. The permission unlocks read the real grant state when the app comes back, and say "Granted" when the signal is on. |
 | 15.13 Question card | done | `app/question.tsx`. Five input types. A multi-select shows what has been picked. The ranking is dragged to reorder, with the handle only while dragging and the increment/decrement actions for a screen reader. The slider has a bone thumb on a thick track and can be dragged. |
@@ -615,6 +615,11 @@ Choices the documents did not specify, or where a lean was needed.
 | 223 | The hold ticks, and the ticks stop when the hold ends. | design.md 15.8 asks for a ticking hold. The interval that did the ticking was only cleared when the finger came up, so the build kept buzzing under the reveal. |
 | 224 | Both ways into the Gate are felt the same way. | A screen reader activation is a button press, and the press impact belonged to the touch path alone. The assistive path plays the press impact; the completed hold keeps its own release impact, so nothing sounds twice. |
 | 225 | An interrupt warns when it is waiting, not when a page opens. | The interrupt screen sounded its warning on mount, so a notification tapped after the interrupt was answered still sounded like an arrival. |
+| 226 | Every state the engine writes goes through the state machine. | The rest-day withdrawal wrote "declined" onto quests that were already expired or rerolled — states with nowhere to go. plan.md 14.2 says code owns the states and that an illegal transition is reported, never applied. |
+| 227 | A label describes the day it belongs to. | The "opened, no activity" label was computed from every runtime in the world, so a quest left running on another day made a quiet day look busy. The label exists to stop the planner from reading a quiet day as evidence of ability. |
+| 228 | The boss is the engine's answer, in every screen. | The engine decides the boss from the chain; the screens had copies of the rule and a third answer in a flag the plan may leave empty. `bossFloorId` is exported and the screens ask it. |
+| 229 | A closed vocabulary is mapped, not matched. | The mood chips are four fixed words. A pattern over prose would have read "sharp pain" as a good mood, so the meaning is written down instead of guessed at. |
+| 230 | A purchase names what it changes. | "One open quest" is not something to spend money on. The reroll names the quest it is about to swap, when there is one to name. |
 
 ---
 
@@ -655,7 +660,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. Also clean with `--noUnusedLocals --noUnusedParameters`. |
-| Engine | `npm test` | 507 tests, 26 files, all passing. |
+| Engine | `npm test` | 513 tests, 26 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Re-run after the second audit pass: the export succeeded. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -673,7 +678,7 @@ Choices the documents did not specify, or where a lean was needed.
    the workflow; the log branch and the job summary are not.
 2. **The audit pass continues.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 311 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 316 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen. What is left is
    the on-device pass: the drag gestures, the morning flow, 130% font scale
    and reduced motion.
@@ -848,3 +853,17 @@ Choices the documents did not specify, or where a lean was needed.
 51. The interrupt only warns when it is waiting. Answer an interrupt, then
     open it again from the notice: it opens as a page and does not sound
     like an arrival.
+52. The rest day is honest now. Buy a rest-day pass on a day where a quest
+    has already expired: the quest stays expired, it does not turn into a
+    dodge, and the day closes with the quests that were actually cleared.
+53. A quiet day is labelled quiet now. Open a day, do nothing in it, and
+    close it while another day still has a quest running: the digest says
+    "opened, no activity", so the planner does not read a quiet day as
+    evidence of ability.
+54. The biggest floor is the engine's boss now. With a provider configured,
+    ask for a day whose last floor is not flagged: the last floor is still
+    the biggest one on Today, and clearing it is still the heavy beat.
+55. The mood is read now. Close a day, tap "flat", and check the next
+    night's prompt: the on-device tags carry low energy.
+56. The reroll names its quest now. Buy a quest reroll in the Market and
+    check that the sheet names the quest it is about to swap.

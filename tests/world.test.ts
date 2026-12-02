@@ -130,6 +130,26 @@ describe('the day loop', () => {
     expect(result.digest.label).toBe('opened, no activity');
   });
 
+  it('labels the day it closes, not the other days in the world', () => {
+    // The world holds the runtimes of every day that is still open. A quest
+    // left running on another day must not make this day look as if the
+    // user had done something in it.
+    let state = start();
+    state = {
+      ...state,
+      questRuntimes: {
+        ...state.questRuntimes,
+        'other-day-quest': {
+          questId: 'other-day-quest',
+          state: 'in-progress' as const,
+          pausedMinutes: 0,
+        },
+      },
+    };
+    const result = closeDay(state, '2026-01-01', undefined, NOW);
+    expect(result.digest.label).toBe('opened, no activity');
+  });
+
   it('keeps a completed quest in the tally', () => {
     let state = start();
     state = acceptQuest(state, 'f1', NOW);
@@ -963,6 +983,57 @@ describe('the market', () => {
     const result = buyMarketItem(state, 'm7', NOW);
     expect(result.ok).toBe(false);
     expect(result.state.economy.gold).toBe(500);
+  });
+
+  it('withdraws the unfinished quests when a rest day is bought', () => {
+    let state = start();
+    state = {
+      ...state,
+      marketStock: [
+        {
+          id: 'm10',
+          name: 'Rest day',
+          type: 'rest-day-pass',
+          price: 100,
+          currency: 'gold',
+          description: 'Withdraws the unfinished quests.',
+          effect: { type: 'rest-day', date: '2026-01-01' },
+        },
+      ],
+      economy: { ...state.economy, gold: 500 },
+    };
+    const result = buyMarketItem(state, 'm10', NOW);
+    expect(result.ok).toBe(true);
+    expect(result.state.plans['2026-01-01']?.dayType).toBe('rest');
+    expect(result.state.questRuntimes.f1?.state).toBe('declined');
+  });
+
+  it('leaves a finished quest as it is when a rest day is bought', () => {
+    // An expired quest is already over. The state machine does not let it
+    // become a dodge, and a rest day does not need it to.
+    let state = start();
+    state = {
+      ...state,
+      questRuntimes: {
+        ...state.questRuntimes,
+        f1: { ...state.questRuntimes.f1!, state: 'expired' },
+      },
+      marketStock: [
+        {
+          id: 'm11',
+          name: 'Rest day',
+          type: 'rest-day-pass',
+          price: 100,
+          currency: 'gold',
+          description: 'Withdraws the unfinished quests.',
+          effect: { type: 'rest-day', date: '2026-01-01' },
+        },
+      ],
+      economy: { ...state.economy, gold: 500 },
+    };
+    const result = buyMarketItem(state, 'm11', NOW);
+    expect(result.ok).toBe(true);
+    expect(result.state.questRuntimes.f1?.state).toBe('expired');
   });
 
   it('shows what the boost paid in the day total', () => {

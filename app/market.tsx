@@ -15,9 +15,9 @@ import { Button } from '../src/components/Button';
 import { Glyph, type GlyphName } from '../src/components/Glyph';
 import { Sheet } from '../src/components/Forms';
 import { Text } from '../src/components/Text';
-import type { MarketStockItem } from '../src/engine/types';
+import type { MarketStockItem, Plan } from '../src/engine/types';
 import { formatDayKey } from '../src/engine/timers';
-import { marketItemSupported } from '../src/engine/world';
+import { findQuest, marketItemSupported } from '../src/engine/world';
 import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, sizes, spacing } from '../src/theme/tokens';
@@ -105,6 +105,9 @@ export default function MarketScreen(): React.ReactElement {
     if (item.currency === 'keys') return state.economy.keys >= item.price;
     return state.economy.shards >= item.price;
   };
+
+  // The plan on the stage: it is where a reroll's target quest lives.
+  const plan = state.activePlanDate ? state.plans[state.activePlanDate] : undefined;
 
   const buy = () => {
     if (!buying) return;
@@ -198,7 +201,7 @@ export default function MarketScreen(): React.ReactElement {
 
       <Sheet visible={Boolean(buying)} onClose={() => setBuying(undefined)} title={buying?.name}>
         <Text variant="body-l">{buying?.description}</Text>
-        {buying ? <Text variant="caption" color={colors['text-2']}>{effectLine(buying)}</Text> : null}
+        {buying ? <Text variant="caption" color={colors['text-2']}>{effectLine(buying, plan)}</Text> : null}
         <View style={styles.sheetPrice}>
           <Glyph
             name={buying?.currency === 'gold' ? 'gold' : buying?.currency === 'keys' ? 'key' : 'shard'}
@@ -229,13 +232,22 @@ export default function MarketScreen(): React.ReactElement {
 /**
  * What the item does, in one line. The user buys an effect, not a name, so
  * the sheet says exactly what changes — including what it costs the user.
+ *
+ * An effect that points at one quest names it. "One open quest" is not
+ * enough to spend money on: the user has to know which quest is about to
+ * become the smaller one.
  */
-function effectLine(item: MarketStockItem): string {
+function effectLine(item: MarketStockItem, plan: Plan | undefined): string {
   switch (item.type) {
     case 'streak-shield':
       return 'Absorbs one missed day. The streak survives.';
-    case 'quest-reroll':
-      return 'Swaps one open quest for its two-minute version, at a quarter of the reward.';
+    case 'quest-reroll': {
+      const questId = item.effect?.type === 'reroll-quest' ? item.effect.questId : undefined;
+      const target = questId ? findQuest(plan, questId) : undefined;
+      return target
+        ? `Swaps ${target.title} for its two-minute version, at a quarter of the reward.`
+        : 'Swaps one open quest for its two-minute version, at a quarter of the reward.';
+    }
     case 'rest-day-pass': {
       const date = item.effect?.type === 'rest-day' ? item.effect.date : undefined;
       return date

@@ -22,8 +22,9 @@ vi.mock('../src/ai/client', async () => {
   return { ...actual, completePlan: client.completePlan };
 });
 
-import { candidateDate, planNextDay } from '../src/ai/planner';
+import { candidateDate, moodTag, planNextDay, preDigest } from '../src/ai/planner';
 import { createWorld } from '../src/engine/world';
+import type { DayDigest } from '../src/engine/types';
 import { validPlan } from './fixtures';
 
 const settings = {
@@ -65,6 +66,37 @@ describe('candidateDate', () => {
     expect(candidateDate(null)).toBeUndefined();
     expect(candidateDate('nonsense')).toBeUndefined();
     expect(candidateDate({ date: 7 })).toBeUndefined();
+  });
+});
+
+describe('the mood the user tapped', () => {
+  it('carries a tag', () => {
+    // The chips are a closed set, so the meaning is written down. A pattern
+    // would have read "sharp pain" as a good mood.
+    expect(moodTag('sharp')).toBe('positive-mood');
+    expect(moodTag('good')).toBe('positive-mood');
+    expect(moodTag('flat')).toBe('low-energy');
+    expect(moodTag('heavy')).toBe('low-energy');
+  });
+
+  it('has no tag for a word the app does not know', () => {
+    expect(moodTag('wonderful')).toBeUndefined();
+    expect(moodTag(undefined)).toBeUndefined();
+  });
+
+  it('reaches the on-device tags of the next night', () => {
+    const digest = {
+      date: '2026-01-01',
+      dayType: 'normal',
+      focus: 'Two floors today.',
+      quests: [],
+      dungeons: [],
+      rewards: { xp: 0, gold: 0, keys: 0 },
+      penalties: { xp: 0, gold: 0, rankDrop: false },
+      debrief: { mood: 'flat' },
+    } as unknown as DayDigest;
+    const pre = preDigest([], digest);
+    expect(pre.tags).toContain('low-energy');
   });
 });
 

@@ -21,7 +21,7 @@ import { Dock, Screen, routeFor } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
 import { beforeWakeTime, currentPlan, lastOpenDate } from '../src/domain/selectors';
 import { dateKey, formatTimeOfDay, questTimerLabel } from '../src/engine/timers';
-import { chainBroken, isFloorLocked } from '../src/engine/world';
+import { chainBroken, isFloorLocked, bossFloorId } from '../src/engine/world';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 import type { Quest } from '../src/engine/types';
@@ -39,12 +39,10 @@ export default function TodayScreen(): React.ReactElement {
   // are closed, and the screen does not pretend the day is still a chain.
   const broken = dungeon ? chainBroken(state, dungeon.floors[0]) : false;
 
-  // The boss floor is the flagged one, or the last floor when none is flagged.
-  const bossId = useMemo(() => {
-    if (floors.length === 0) return undefined;
-    const flagged = floors.find((floor) => floor.isBoss === true);
-    return (flagged ?? floors[floors.length - 1])?.id;
-  }, [floors]);
+  // The boss floor is the engine's answer: the flagged one, or the last
+  // floor when none is flagged. The screen asks, so the biggest floor on
+  // the screen is the floor the engine will clear the chain on.
+  const bossId = useMemo(() => (dungeon ? bossFloorId(dungeon) : undefined), [dungeon]);
 
   // Sealed quests are invisible until they are revealed.
   const revealed = useMemo(() => {

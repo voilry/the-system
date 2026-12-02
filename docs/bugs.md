@@ -325,6 +325,11 @@ the history survives context loss.*
 | B-309 | app/gate | The assistive Gate activation had no press feedback | Fixed |
 | B-310 | app/interrupt | The interrupt screen warned about an interrupt that was already answered | Fixed |
 | B-311 | state/store | A rank drop was reported as a rank up | Fixed |
+| B-312 | engine/world | A rest-day pass wrote a state the machine does not allow | Fixed |
+| B-313 | engine/world | The activity label was read from every day, not the day it closes | Fixed |
+| B-314 | app/today, app/quest, domain/selectors, engine/world | The boss floor was decided in two places | Fixed |
+| B-315 | ai/planner, app/complete-day | The mood the user tapped never reached the planner's tags | Fixed |
+| B-316 | app/market | The reroll did not say which quest it would swap | Fixed |
 
 ---
 
@@ -7727,5 +7732,144 @@ higher is a rank up. A loss is never felt as a success.
 
 **Verification.** `npx tsc --noEmit`; the heavy beat is reserved for a rank
 that went up.
+
+---
+
+## B-312 — A rest-day pass wrote a state the machine does not allow
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** Buying a rest-day pass turned every unfinished quest of that
+day into a dodge. A quest whose clock had already run out, or one that had
+been rerolled away, was rewritten as "declined" — a state the quest machine
+does not allow anything to become.
+
+**Root cause.** The withdrawal wrote the state directly instead of asking
+the machine:
+
+```js
+for (const quest of planQuests(plan)) {
+  if (settled.has(quest.id)) continue;
+  const runtime = questRuntimes[quest.id];
+  if (!runtime) continue;
+  questRuntimes[quest.id] = { ...runtime, state: 'declined' };
+}
+```
+
+`QUEST_TRANSITIONS` says an expired quest and a rerolled quest are finished
+states with nowhere to go. plan.md 14.2 says code owns the states and that
+an illegal transition is reported, never silently applied — and this path
+applied one silently.
+
+**Fix.** The withdrawal goes through `transitionQuest`, like every other
+move in the engine. A quest that is already finished stays finished: the
+rest day does not need it to be a dodge, and the machine does not allow it.
+
+**Verification.** `tests/world.test.ts` — a rest day withdraws the
+unfinished quests, and an expired quest stays expired.
+
+---
+
+## B-313 — The activity label was read from every day, not the day it closes
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** A day the user opened and did nothing in was sometimes not
+labelled as such, because another day in the world had a quest in it.
+
+**Root cause.** The label was computed from every runtime the world held:
+
+```js
+const label = dayLabel(Object.values(runtimes), day);
+```
+
+The world keeps the runtimes of every day that is still open. A quest left
+running on an older day made this day look as if the user had done something
+in it, and the label that exists to stop the planner from reading a quiet
+day as evidence of ability was lost.
+
+**Fix.** The label is read from this day's quests only. The day being
+closed is the day whose activity is being described.
+
+**Verification.** `tests/world.test.ts` — a day with a running quest on
+another day is still labelled "opened, no activity".
+
+---
+
+## B-314 — The boss floor was decided in two places
+
+**File:** `app/today.tsx`, `app/quest.tsx`, `src/engine/world.ts`, `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** The biggest floor on the Today screen and the biggest moment
+when it was cleared could disagree with the engine. A plan that flagged no
+boss had a boss in the engine (the last floor of the chain) and no boss on
+the screen.
+
+**Root cause.** The engine had the rule in `bossFloorId`: the flagged floor,
+or the last one. The screens had their own copy of it, and the quest screen
+read a third thing — the `isBoss` flag on the quest, which is a field the
+plan writes and may leave empty.
+
+**Fix.** `bossFloorId` is exported, the new selector `isBossQuest(plan,
+quest)` asks the engine, and both screens use it. One rule, one place: the
+floor the engine will clear the chain on is the floor the screen calls the
+boss.
+
+**Verification.** `tests/selectors.test.ts` — the flagged floor is the boss,
+the last floor is the boss when no floor is flagged, and a quest outside a
+dungeon is not.
+
+---
+
+## B-315 — The mood the user tapped never reached the planner's tags
+
+**File:** `src/ai/planner.ts`, `app/complete-day.tsx`
+**Status:** Fixed
+
+**Symptom.** The user closed the day and tapped "flat". The word went into
+the digest, but the on-device tags the planner reads said nothing about it.
+The one signal the user gave on purpose was the one signal the code never
+read.
+
+**Root cause.** The tagger ran over the written note, the day label and the
+focus. The mood was not in that text, and the mood chips are a closed set
+of four words that no pattern matches:
+
+```js
+const freeText = [digest?.debrief?.note, digest?.label, digest?.focus]
+  .filter(...)
+  .join(' ');
+const tags = tagFreeText(freeText);
+```
+
+**Fix.** The mood is a controlled vocabulary, so it is mapped rather than
+guessed at: sharp and good are a positive mood, flat and heavy are low
+energy. A pattern would have read "sharp pain" as a good mood, which is why
+the mapping is written down.
+
+**Verification.** `tests/planner.test.ts` — every chip carries a tag, an
+unknown word carries none, and a tapped mood reaches the next night's tags.
+
+---
+
+## B-316 — The reroll did not say which quest it would swap
+
+**File:** `app/market.tsx`
+**Status:** Fixed
+
+**Symptom.** The Market sold a quest reroll and the sheet said it would
+swap "one open quest" for its two-minute version. The user was spending
+money on a change to a quest they could not name.
+
+**Root cause.** The effect line was written from the item's type alone. The
+effect carries the quest id, and the plan on the stage holds the quest's
+title, but neither was read.
+
+**Fix.** The sheet names the quest the reroll will replace, when the quest
+is on the stage. When it is not — the item is stale and the purchase will
+be refused — the line stays general, because there is nothing to name.
 
 
