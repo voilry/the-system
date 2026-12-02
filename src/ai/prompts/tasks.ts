@@ -119,6 +119,8 @@ ${outputShape}
 - An interrupt that waits on the user's usage does not write the number itself. Code writes the real minutes into the line, so the line says what happened, not what you hoped would happen.
 - The day prediction must match the average of the quest predictions.
 - The Gate pool holds six to twelve collectibles in themed sets. The id prefix names the set. The rarity is one of common, rare, epic, legendary. Code owns the odds and the pity counter.
+- The market sells what code can deliver. The effect belongs to the type: a streak shield carries { "type": "shield-missed-day" }, a quest reroll carries { "type": "reroll-quest", "questId": "the id of a quest in this day" }, a rest-day pass carries { "type": "rest-day", "date": "this day's date" }, an xp boost carries { "type": "xp-boost", "multiplier": 1.25, "minutes": 30 }, a cooldown lift carries { "type": "lift-cooldown", "minutes": 60 }, and a shard exchange carries no effect field at all.
+- Do not sell an access unlock. The code cannot deliver a chain yet, and an item it cannot deliver takes the whole night down with it.
 - The decision line is one sentence on why this day is shaped this way. It goes into the decision log and the weekly review reads it.
 
 # Rules for the content
@@ -252,11 +254,11 @@ function planTemplate(date: string): string {
     {
       "id": "string",
       "name": "string",
-      "type": "streak-shield | quest-reroll | rest-day-pass | xp-boost | cooldown-lift | access-unlock | shard-exchange",
+      "type": "streak-shield | quest-reroll | rest-day-pass | xp-boost | cooldown-lift | shard-exchange",
       "price": 0,
       "currency": "gold | keys | shards",
       "description": "one line",
-      "effect": { "type": "shield-missed-day" }
+      "effect": { "type": "the effect shape that belongs to the type" }
     }
   ],
   "wakeTriggers": [

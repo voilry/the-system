@@ -56,6 +56,60 @@ describe('validatePlan', () => {
     expect(result.issues.some((issue) => issue.path === 'wakeTriggers.w1.condition')).toBe(true);
   });
 
+  it('rejects a reroll that names a quest the day does not have', () => {
+    // The shelf must not sell what the code cannot deliver.
+    const plan = validPlan();
+    plan.marketStock = [
+      {
+        id: 'm1',
+        name: 'Reroll',
+        type: 'quest-reroll',
+        price: 100,
+        currency: 'gold',
+        description: 'Swap a quest for its smaller version.',
+        effect: { type: 'reroll-quest', questId: 'nothing-here' },
+      },
+    ];
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'marketStock.m1.effect')).toBe(true);
+  });
+
+  it('accepts a reroll that names a quest of the day', () => {
+    const plan = validPlan();
+    plan.marketStock = [
+      {
+        id: 'm2',
+        name: 'Reroll',
+        type: 'quest-reroll',
+        price: 100,
+        currency: 'gold',
+        description: 'Swap a quest for its smaller version.',
+        effect: { type: 'reroll-quest', questId: 'f1' },
+      },
+    ];
+    const result = validatePlan(plan, context);
+    expect(result.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
+  });
+
+  it('rejects a rest-day pass that names another day', () => {
+    const plan = validPlan();
+    plan.marketStock = [
+      {
+        id: 'm3',
+        name: 'Rest day',
+        type: 'rest-day-pass',
+        price: 100,
+        currency: 'gold',
+        description: 'Withdraws the unfinished quests.',
+        effect: { type: 'rest-day', date: '2026-02-01' },
+      },
+    ];
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'marketStock.m3.effect')).toBe(true);
+  });
+
   it('rejects a broken clock inside a condition', () => {
     // The clock is read when the day runs. A broken one means the event
     // never fires and nobody can say why.

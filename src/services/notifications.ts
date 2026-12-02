@@ -12,6 +12,8 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
+import { colors } from '../theme/tokens';
+
 export const CHANNEL_SYSTEM = 'system';
 export const CHANNEL_INTERRUPT = 'interrupts';
 export const CHANNEL_REMINDER = 'reminders';
@@ -32,13 +34,14 @@ async function configureOnce(): Promise<void> {
       name: 'The System',
       importance: Notifications.AndroidImportance.DEFAULT,
       vibrationPattern: [0, 120, 80, 120],
-      lightColor: '#F5A524',
+      // The accent of the app. The channel carries no colour of its own.
+      lightColor: colors.ember,
     });
     await Notifications.setNotificationChannelAsync(CHANNEL_INTERRUPT, {
       name: 'Interrupts',
       importance: Notifications.AndroidImportance.HIGH,
       vibrationPattern: [0, 200, 100, 200],
-      lightColor: '#F5A524',
+      lightColor: colors.ember,
     });
     await Notifications.setNotificationChannelAsync(CHANNEL_REMINDER, {
       name: 'Reminders',

@@ -263,6 +263,13 @@ the history survives context loss.*
 | B-247 | services/scheduler | The auto-run lost the whole day when the model call failed | Fixed |
 | B-248 | services/scheduler | The worker closed the day after auto-run was turned off | Fixed |
 | B-249 | services/notifications | The last notification was replayed on every cold start | Fixed |
+| B-250 | engine/world | The market spent the coins before it checked the item could be delivered | Fixed |
+| B-251 | engine/validator | The market sold a reroll for a quest the day did not have | Fixed |
+| B-252 | ai/prompts | The market prompt taught one effect shape and offered a type the code refuses | Fixed |
+| B-253 | engine/world | The day total ignored the xp boost, so the ceremony under-reported | Fixed |
+| B-254 | domain/selectors | The Space offered nothing when a day was left open | Fixed |
+| B-255 | components/Forms | The input label fell back onto the text of a filled field | Fixed |
+| B-256 | theme/tokens | Raw colours lived outside the token file | Fixed |
 
 ---
 
@@ -5797,5 +5804,193 @@ and no arbitrary window is needed — the interrupt that a notice points at
 still has to be waiting for an answer.
 
 **Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-250 — The market spent the coins before it checked the item could be delivered
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** A market item was paid for and nothing happened. The gold left
+the purse, the sheet closed, the notice said the purchase went through, and
+the day was exactly as it was before.
+
+Three cases reach it:
+
+- A quest reroll for a quest that is not on the stage. The quest was never
+  written, it belongs to another day, or it was already rerolled once — the
+  reroll names the original id, and the rerolled quest has a new one.
+- A quest reroll for a quest that is already finished. The quest state
+  machine has no edge from `completed` to `rerolled`.
+- A rest-day pass for a day that is not in the book.
+
+**Root cause.** `buyMarketItem` called `purchase()` — which deducts the
+currency — and only then applied the effect. The effect application broke out
+of its switch when the target was missing, so the world came back with the
+economy changed and nothing else. The refusal never reached the user.
+
+**Fix.** The deliverability check runs first. `marketPurchaseReady` looks up
+the quest, the day and the pool, and refuses with a line the user can read
+before a single coin is spent. The currency is only touched when there is
+something to hand over.
+
+**Verification.** `tests/world.test.ts` — a reroll for a quest that is gone,
+a reroll for a finished quest and a pass for a day that is not in the book
+all keep the coins; a reroll for a quest that is on the stage sells.
+
+---
+
+## B-251 — The market sold a reroll for a quest the day did not have
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The model wrote a market item that pointed at a quest the plan
+never wrote, and the plan passed validation. The item appeared on the shelf,
+the user bought it, and the coins went nowhere.
+
+The validator checked that the effect *shape* matched the item type. It never
+checked that the effect pointed at something real.
+
+**Root cause.** The market effects name other objects — a quest id, a date —
+and the validator compared the shape but not the target. A day that does not
+exist in the book and a quest that does not exist in the plan are both
+undeliverable, and neither was refused at write time.
+
+**Fix.** Two new checks in the market section of the validator: a reroll has
+to name a quest of the plan (its own quests, its floors or its sealed
+quests), and a rest-day pass has to name the plan's own date. Both are
+errors, so the night is rewritten instead of shipping an item that steals.
+
+**Verification.** `tests/validator.test.ts` — a reroll for a quest that is
+not there is rejected, a reroll for a quest of the day is accepted, and a
+pass for another day is rejected.
+
+---
+
+## B-252 — The market prompt taught one effect shape and offered a type the code refuses
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** Any model-authored plan that stocked a quest reroll, a rest-day
+pass, an xp boost or a cooldown lift was rejected as a whole. The validator
+answered "The effect does not match the item type", and the night was thrown
+away for a reason the model had no way of knowing.
+
+The prompt showed one effect and one shape:
+
+```
+"effect": { "type": "shield-missed-day" }
+```
+
+and listed `access-unlock` as a type the code refuses to deliver at all.
+
+**Root cause.** The prompt and the schema had drifted apart. The schema knows
+six effect shapes; the prompt taught one. The type list still offered the
+access unlock that `marketItemSupported` rejects and that the validator
+treats as an error.
+
+**Fix.** The prompt now names the effect that belongs to every type it
+offers, the `access-unlock` type is gone from the list, and the bounds say
+plainly that an unlock cannot be sold in this version. The model can write a
+stock the code can honour.
+
+**Verification.** `npx tsc --noEmit`; the prompt text is asserted by the
+existing planner tests.
+
+---
+
+## B-253 — The day total ignored the xp boost, so the ceremony under-reported
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** A bought xp boost paid more xp than the day said. The quest
+screen showed the right number — the purse record — but the Complete Day
+ceremony and the day digest, which the planner reads the next morning, both
+showed the unboosted total. The wallet and the summary disagreed.
+
+**Root cause.** `dayRewards` recomputed the payment from the written reward
+and the roll. The engine pays the reward after the boost, so the two
+numbers differ whenever a boost was running.
+
+**Fix.** The purse is the record. `dayRewards` reads `runtime.paid` — what
+the engine wrote when the quest closed — and only falls back to the
+recomputed number for a day closed before the purse kept its record.
+
+**Verification.** `tests/world.test.ts` — the day total of a boosted quest
+is the number the quest paid.
+
+---
+
+## B-254 — The Space offered nothing when a day was left open
+
+**File:** `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** The user opened a day, walked away and came back the next
+morning. The Space said "Nothing scheduled." and offered no button at all.
+The day they had opened was still open, and there was no way to close it
+from the screen they were looking at.
+
+**Root cause.** The new day's plan waits while an older day is still open —
+two live days would share one quest-runtime table — so there is no plan for
+today. The Space's close action was tied to today's plan, and with no plan
+there was no action. The Return screen only covers the days that were never
+opened; a day that *was* opened and never closed is not a missed day, so the
+Return flow never ran either.
+
+**Fix.** When there is no live plan and a day is still open, the Space says
+"A day is still open." and offers the one thing that settles it: *Close the
+day*. The Core opens into its arch, because the day is waiting to be closed.
+`app/complete-day.tsx` already picks the open day for itself, so the button
+lands on the right day.
+
+**Verification.** `tests/selectors.test.ts` — the Space offers to close the
+day the user left open.
+
+---
+
+## B-255 — The input label fell back onto the text of a filled field
+
+**File:** `src/components/Forms.tsx`
+**Status:** Fixed
+
+**Symptom.** The user typed into a field, tapped away, and the label fell
+back on top of what they wrote. The label and the text sat on the same
+line, and the field looked broken.
+
+**Root cause.** The label only lifted while the field had focus. On blur it
+dropped back to its resting place, whatever the field held. The label was
+animated from focus alone and never from the content.
+
+**Fix.** The label stays out of the way when the field holds something. A
+controlled field is read from its value, an uncontrolled one from what was
+typed into it. The input's type also comes from the type scale now, so the
+field is set in the same body size as the text around it.
+
+**Verification.** `npx tsc --noEmit`; the input is exercised by the
+component code and read on the Settings and Complete Day screens.
+
+---
+
+## B-256 — Raw colours lived outside the token file
+
+**File:** `src/theme/tokens.ts`, `src/components/Forms.tsx`, `src/components/Shell.tsx`, `src/services/notifications.ts`
+**Status:** Fixed
+
+**Symptom.** The sheet scrim, the shadow under a floating surface and the
+notification accent were written as literal colours in three files. The
+token file says that nothing outside it may name a colour, and the literal
+shadow was a second name for the same black.
+
+**Root cause.** Depth colours have no name of their own, so each place that
+needed one wrote its own. The notification accent was a second copy of the
+ember colour.
+
+**Fix.** `colors.scrim` and `colors.shadow` are tokens now, and the
+notification channels use `colors.ember`. A colour is named in one place.
 
 

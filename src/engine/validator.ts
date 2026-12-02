@@ -648,6 +648,26 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
         severity: 'error',
       });
     }
+    // The effect has to point at something the day actually has. A reroll
+    // for a quest the plan does not write is an item the code cannot
+    // deliver, and a pass for a day that is not in the book is the same.
+    if (item.effect?.type === 'reroll-quest') {
+      const questIds = new Set([...quests, ...sealed].map((quest) => quest.id));
+      if (!questIds.has(item.effect.questId)) {
+        issues.push({
+          path: `marketStock.${item.id}.effect`,
+          message: 'The reroll names a quest this day does not have',
+          severity: 'error',
+        });
+      }
+    }
+    if (item.effect?.type === 'rest-day' && item.effect.date !== plan.date) {
+      issues.push({
+        path: `marketStock.${item.id}.effect`,
+        message: `The rest-day pass must name this day, ${plan.date}`,
+        severity: 'error',
+      });
+    }
   }
 
   /* ---------------- gate pool ---------------- */

@@ -36,6 +36,12 @@ export const colors = {
   rarityRare: '#8DB7E0',
   rarityEpic: '#B79CE6',
   rarityLegendary: '#F5A524',
+
+  // 4.4 Depth. These carry no meaning: one is the scrim under a sheet, the
+  // other is the shadow under a floating surface. They live here because
+  // nothing outside this file may name a colour.
+  scrim: 'rgba(8,6,5,0.72)',
+  shadow: '#000000',
 } as const;
 
 export type ColorToken = keyof typeof colors;

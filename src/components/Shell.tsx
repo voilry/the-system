@@ -201,7 +201,7 @@ const styles = StyleSheet.create({
     borderRadius: radii['r-full'],
     paddingHorizontal: spacing.x6,
     height: sizes.dockHeight,
-    shadowColor: '#000000',
+    shadowColor: colors.shadow,
     shadowOpacity: 0.35,
     shadowRadius: 22,
     shadowOffset: { width: 0, height: 8 },

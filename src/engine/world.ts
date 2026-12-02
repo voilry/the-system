@@ -43,7 +43,13 @@ import { mergeCodexSets, mergeGatePool, setsFromPool, STARTER_GATE_POOL } from '
 import { overrideRules } from './overrides';
 import { bookIds, uniquePlanIds } from './planIds';
 import { purchase } from './market';
-import { canTransitionDungeon, transitionDay, transitionDungeon, transitionQuest } from './stateMachines';
+import {
+  canTransitionDungeon,
+  canTransitionQuest,
+  transitionDay,
+  transitionDungeon,
+  transitionQuest,
+} from './stateMachines';
 import {
   addDays,
   clockToMinutes,
@@ -2117,6 +2123,11 @@ export function closeDay(
  * What the day's quests actually paid. The roll multiplier and the half
  * payment for a partial quest are the same numbers the engine paid, so the
  * digest and the ceremony always agree.
+ *
+ * The purse is the record. A bought xp boost changes the xp a quest pays,
+ * and the ceremony and the digest show what the purse received — not the
+ * written reward times the roll, which is what the purse would have paid
+ * without the boost.
  */
 export function dayRewards(
   quests: Quest[],
@@ -2129,6 +2140,16 @@ export function dayRewards(
     const runtime = runtimes[quest.id];
     if (!runtime) continue;
     if (runtime.state === 'completed' || runtime.state === 'partial') {
+      // What was paid is written down when the quest closed. It is the
+      // number the wallet holds.
+      if (runtime.paid) {
+        xp += runtime.paid.xp;
+        gold += runtime.paid.gold;
+        keys += runtime.paid.keys;
+        continue;
+      }
+      // A day closed before the purse kept its record: the reward and the
+      // roll are the best the engine can say.
       const partial = runtime.state === 'partial';
       const multiplier = partial ? 0.5 : rollMultiplier(runtime.roll ?? 'normal');
       xp += Math.round(quest.reward.xp * multiplier);
@@ -2540,6 +2561,60 @@ export function marketItemSupported(item: MarketStockItem): boolean {
   }
 }
 
+/**
+ * Can this item be delivered right now?
+ *
+ * plan.md 9.5 — the market sells effects the code can honour, and code sets
+ * the effects and the limits. The check runs *before* the coins are spent:
+ * a purchase that delivers nothing is a purchase that steals.
+ *
+ * The reasons are written the way the user reads them, because the market
+ * shows the refusal as a line.
+ */
+export function marketPurchaseReady(
+  state: WorldState,
+  item: MarketStockItem,
+): { ok: boolean; error?: string } {
+  switch (item.type) {
+    case 'streak-shield':
+      // A shield is a number in the purse. There is nothing to be ready for.
+      return { ok: true };
+
+    case 'quest-reroll': {
+      const questId = item.effect?.type === 'reroll-quest' ? item.effect.questId : undefined;
+      if (!questId) return { ok: false, error: 'That reroll has no quest to reroll.' };
+      const quest = findQuest(activePlan(state), questId);
+      if (!quest) return { ok: false, error: 'That quest is not on the stage any more.' };
+      const runtime = state.questRuntimes[questId];
+      if (!runtime) return { ok: false, error: 'That quest has not been offered yet.' };
+      if (!canTransitionQuest(runtime.state, 'rerolled')) {
+        return { ok: false, error: 'That quest cannot be rerolled now.' };
+      }
+      return { ok: true };
+    }
+
+    case 'rest-day-pass': {
+      const date = item.effect?.type === 'rest-day' ? item.effect.date : undefined;
+      if (!date) return { ok: false, error: 'That pass has no day to rest.' };
+      if (!state.plans[date]) return { ok: false, error: 'That day is not in the book.' };
+      return { ok: true };
+    }
+
+    case 'xp-boost':
+    case 'cooldown-lift':
+      // Both write into the world itself, so there is nothing to look up.
+      return { ok: true };
+
+    case 'shard-exchange':
+      if (state.gatePool.length === 0) return { ok: false, error: 'The Gate has nothing to give yet.' };
+      return { ok: true };
+
+    case 'access-unlock':
+    default:
+      return { ok: false, error: 'That item cannot be delivered yet.' };
+  }
+}
+
 export function buyMarketItem(state: WorldState, itemId: string, now: number = Date.now()): MarketPurchaseResult {
   const item = state.marketStock.find((entry) => entry.id === itemId);
   if (!item) return { ok: false, state, error: 'That item is no longer on the shelf.' };
@@ -2552,6 +2627,12 @@ export function buyMarketItem(state: WorldState, itemId: string, now: number = D
   if (item.type === 'shard-exchange' && state.gatePool.length === 0) {
     return { ok: false, state, error: 'The Gate has nothing to give yet.' };
   }
+
+  // The coins are only spent when there is something to hand over. A reroll
+  // for a quest that is gone, or a pass for a day that is not in the book,
+  // is refused before the purchase and not after it.
+  const ready = marketPurchaseReady(state, item);
+  if (!ready.ok) return { ok: false, state, error: ready.error };
 
   const result = purchase(state.economy, item);
   if (!result.ok) return { ok: false, state, error: result.error };

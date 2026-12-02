@@ -23,6 +23,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-na
 
 import { spring } from '../theme/springs';
 import { colors, radii, sizes, spacing } from '../theme/tokens';
+import { type as typeScale } from '../theme/typography';
 import { Glyph } from './Glyph';
 import { Text } from './Text';
 
@@ -42,7 +43,13 @@ export function Input({
   ...rest
 }: InputProps): React.ReactElement {
   const [focused, setFocused] = useState(false);
+  // Whether the field holds something. A controlled field is read from its
+  // value; an uncontrolled one is remembered as it is typed.
+  const [edited, setEdited] = useState(false);
   const lift = useSharedValue(0);
+
+  const controlled = typeof rest.value === 'string' ? rest.value.length > 0 : Boolean(rest.value);
+  const hasValue = controlled || edited;
 
   const animatedLabel = useAnimatedStyle(() => ({
     transform: [{ translateY: -lift.value * 14 }],
@@ -56,7 +63,15 @@ export function Input({
 
   const handleBlur = () => {
     setFocused(false);
-    lift.value = withSpring(0, spring('effects-fast'));
+    // The label stays out of the way when the field holds something. A
+    // label that falls back onto the text is a label that hides what the
+    // user wrote.
+    lift.value = withSpring(hasValue ? 1 : 0, spring('effects-fast'));
+  };
+
+  const handleChangeText = (text: string) => {
+    setEdited(text.length > 0);
+    rest.onChangeText?.(text);
   };
 
   const isLetter = variant === 'letter';
@@ -85,8 +100,9 @@ export function Input({
         {...rest}
         onFocus={handleFocus}
         onBlur={handleBlur}
+        onChangeText={handleChangeText}
         multiline={rest.multiline ?? isLetter}
-        placeholderTextColor={isLetter ? colors['text-3'] : colors['text-3']}
+        placeholderTextColor={colors['text-3']}
         selectionColor={colors.ember}
         cursorColor={colors.ember}
         style={[
@@ -178,16 +194,18 @@ const styles = StyleSheet.create({
     left: spacing.x4,
   },
   input: {
-    fontFamily: 'Figtree_400Regular',
-    fontSize: 16,
-    lineHeight: 24,
+    // design.md 5 — the field is set in the body size, the same size the
+    // type scale gives the text around it.
+    fontFamily: typeScale.body.fontFamily,
+    fontSize: typeScale.body.fontSize,
+    lineHeight: typeScale.body.lineHeight,
     paddingTop: spacing.x2,
     paddingBottom: spacing.x3,
   },
   backdrop: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(8,6,5,0.72)',
+    backgroundColor: colors.scrim,
   },
   backdropFill: {
     position: 'absolute',
@@ -206,7 +224,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x6,
     paddingBottom: spacing.x12,
     paddingTop: spacing.x4,
-    shadowColor: '#000000',
+    shadowColor: colors.shadow,
     shadowOpacity: 0.4,
     shadowRadius: 28,
     shadowOffset: { width: 0, height: -8 },

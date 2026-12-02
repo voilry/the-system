@@ -253,6 +253,22 @@ describe('the space', () => {
     expect(view.action).toBe('resume');
     expect(view.questId).toBe('iq1');
   });
+
+  it('offers to close a day the user left open', () => {
+    // The day the user opened is still open, and the new day's plan waits
+    // for it. The Space has to offer the one thing that settles it, or the
+    // user is stranded with a day they cannot close.
+    const state = active();
+    const tomorrow = validPlan({ date: '2026-01-02', state: 'validated' });
+    const stale = {
+      ...state,
+      plans: { ...state.plans, '2026-01-02': tomorrow },
+    };
+    const view = spaceView(stale, new Date(2026, 0, 2, 9, 0).getTime());
+    expect(view.action).toBe('close');
+    expect(view.actionLabel).toBe('Close the day');
+    expect(view.line).toBe('A day is still open.');
+  });
 });
 
 describe('the last open day', () => {

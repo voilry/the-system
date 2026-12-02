@@ -278,6 +278,27 @@ export function spaceView(state: WorldState, now: number): SpaceView {
     };
   }
 
+  // A day that was opened and never closed is still open, and the new day's
+  // plan waits for it: two live days at once would share one quest table.
+  //
+  // Without this the Space would say "Nothing scheduled" and offer nothing
+  // at all. The user would have no way to settle the day they left open,
+  // and the new day would never start. The Core opens into its arch,
+  // because the day is waiting to be closed.
+  if (!plan) {
+    const openDate = lastOpenDate(state);
+    if (openDate) {
+      return {
+        line: 'A day is still open.',
+        coreState: 'close',
+        action: 'close',
+        actionLabel: 'Close the day',
+        ...(overrideCaption ? { caption: overrideCaption } : caption ? { caption } : {}),
+        awaitingReveal,
+      };
+    }
+  }
+
   // The quest was accepted and never started. It is the one thing the
   // System is waiting for, so it is the one thing it offers.
   if (focusState === 'accepted' && focus) {

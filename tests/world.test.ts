@@ -4,7 +4,7 @@ import { CLOSED_PLAN_LIMIT, PLAN_LIMITS, QUESTION_RULES, WORLD_HISTORY_LIMIT } f
 import { mulberry32, rollMultiplier } from '../src/engine/economy';
 import { canTransitionQuest } from '../src/engine/stateMachines';
 import { addDaysKey } from '../src/engine/timers';
-import { activePlan, createWorld, dayQuests, findQuest, partialQuest } from '../src/engine/world';
+import { activePlan, createWorld, dayQuests, dayRewards, findQuest, partialQuest } from '../src/engine/world';
 import type { Plan } from '../src/engine/types';
 import {
   acceptQuest,
@@ -863,6 +863,124 @@ describe('the market', () => {
     expect(result.ok).toBe(true);
     // An hour is lifted, not the whole cooldown.
     expect(result.state.interrupts[0]?.cooldownUntil).toBe(NOW + 3 * 60 * 60_000);
+  });
+
+  it('refuses a reroll for a quest the day does not have, and keeps the coins', () => {
+    // The shelf must not sell what the code cannot hand over. The coins are
+    // only spent when there is something to deliver.
+    let state = start();
+    state = {
+      ...state,
+      marketStock: [
+        {
+          id: 'm4',
+          name: 'Reroll',
+          type: 'quest-reroll',
+          price: 100,
+          currency: 'gold',
+          description: 'Swap a quest for its smaller version.',
+          effect: { type: 'reroll-quest', questId: 'nothing-here' },
+        },
+      ],
+      economy: { ...state.economy, gold: 500 },
+    };
+    const result = buyMarketItem(state, 'm4', NOW);
+    expect(result.ok).toBe(false);
+    expect(result.state.economy.gold).toBe(500);
+    expect(result.error).toBeTruthy();
+  });
+
+  it('refuses a reroll for a quest that is already finished', () => {
+    let state = start();
+    state = acceptQuest(state, 'f1', NOW);
+    state = startQuest(state, 'f1', NOW);
+    state = completeQuest(state, 'f1', NOW, mulberry32(1));
+    state = {
+      ...state,
+      marketStock: [
+        {
+          id: 'm5',
+          name: 'Reroll',
+          type: 'quest-reroll',
+          price: 100,
+          currency: 'gold',
+          description: 'Swap a quest for its smaller version.',
+          effect: { type: 'reroll-quest', questId: 'f1' },
+        },
+      ],
+      economy: { ...state.economy, gold: 500 },
+    };
+    const result = buyMarketItem(state, 'm5', NOW);
+    expect(result.ok).toBe(false);
+    expect(result.state.economy.gold).toBe(500);
+  });
+
+  it('sells a reroll for a quest that is on the stage', () => {
+    let state = start();
+    state = {
+      ...state,
+      marketStock: [
+        {
+          id: 'm6',
+          name: 'Reroll',
+          type: 'quest-reroll',
+          price: 100,
+          currency: 'gold',
+          description: 'Swap a quest for its smaller version.',
+          effect: { type: 'reroll-quest', questId: 'f1' },
+        },
+      ],
+      economy: { ...state.economy, gold: 500 },
+    };
+    const result = buyMarketItem(state, 'm6', NOW);
+    expect(result.ok).toBe(true);
+    expect(result.state.economy.gold).toBe(400);
+    // The quest is the smaller one now, and it is on the stage again.
+    expect(result.state.questRuntimes.f1?.state).toBe('rerolled');
+    expect(result.state.questRuntimes['f1-rerolled']?.state).toBe('offered');
+    expect(findQuest(activePlan(result.state), 'f1-rerolled')?.title).toBe(
+      findQuest(activePlan(result.state), 'f1-rerolled')?.twoMinute.title,
+    );
+  });
+
+  it('refuses a rest-day pass for a day that is not in the book', () => {
+    let state = start();
+    state = {
+      ...state,
+      marketStock: [
+        {
+          id: 'm7',
+          name: 'Rest day',
+          type: 'rest-day-pass',
+          price: 100,
+          currency: 'gold',
+          description: 'Withdraws the unfinished quests.',
+          effect: { type: 'rest-day', date: '2026-02-01' },
+        },
+      ],
+      economy: { ...state.economy, gold: 500 },
+    };
+    const result = buyMarketItem(state, 'm7', NOW);
+    expect(result.ok).toBe(false);
+    expect(result.state.economy.gold).toBe(500);
+  });
+
+  it('shows what the boost paid in the day total', () => {
+    // The ceremony and the digest show the day total. A bought boost
+    // changes the xp a quest pays, and the total has to be the number the
+    // purse received.
+    let state = start();
+    state = { ...state, boost: { multiplier: 1.5, until: NOW + 60_000 } };
+    state = acceptQuest(state, 'f1', NOW);
+    state = startQuest(state, 'f1', NOW);
+    state = completeQuest(state, 'f1', NOW, mulberry32(1));
+    const paid = state.questRuntimes.f1?.paid;
+    const plan = activePlan(state);
+    const quests = plan ? dayQuests(state, plan) : [];
+    const rewards = dayRewards(quests, state.questRuntimes);
+    expect(rewards.xp).toBe(paid?.xp);
+    expect(rewards.gold).toBe(paid?.gold);
+    expect(rewards.keys).toBe(paid?.keys);
   });
 });
 
