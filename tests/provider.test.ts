@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { isLocalEndpoint, providerReady, type ProviderSettings } from '../src/ai/client';
+import { extractJson, isLocalEndpoint, providerReady, type ProviderSettings } from '../src/ai/client';
 
 function settings(overrides: Partial<ProviderSettings> = {}): ProviderSettings {
   return {
@@ -68,5 +68,40 @@ describe('the provider', () => {
 
   it('has no endpoint at all when the settings are empty', () => {
     expect(isLocalEndpoint('')).toBe(false);
+  });
+});
+
+describe('the model answer', () => {
+  it('is read from a fenced block', () => {
+    expect(extractJson('```json\n{"focus":"sleep"}\n```')).toEqual({ focus: 'sleep' });
+  });
+
+  it('is read from prose around one object', () => {
+    expect(extractJson('Here is the day: {"focus":"sleep"} — good luck.')).toEqual({
+      focus: 'sleep',
+    });
+  });
+
+  it('is read from prose around a list of days', () => {
+    // A two-day plan is a list. The prose around it must not cost the night
+    // its plan.
+    const answer = extractJson('Two days:\n[{"date":"2026-01-01"},{"date":"2026-01-02"}]');
+    expect(Array.isArray(answer)).toBe(true);
+    expect(answer).toHaveLength(2);
+  });
+
+  it('keeps a wrapper object whole', () => {
+    // The object may hold the list inside it. The list must not be read on
+    // its own.
+    const answer = extractJson('Here: {"plans":[{"date":"2026-01-01"}]}');
+    expect(answer).toEqual({ plans: [{ date: '2026-01-01' }] });
+  });
+
+  it('refuses an answer that is not JSON', () => {
+    expect(() => extractJson('the day is about sleep')).toThrow();
+  });
+
+  it('refuses an empty answer', () => {
+    expect(() => extractJson('   ')).toThrow();
   });
 });

@@ -227,10 +227,26 @@ export function extractJson(text: string): unknown {
   try {
     return JSON.parse(candidate);
   } catch {
+    // The model wrote prose around the answer. A plan is one object or a
+    // list of them, so both are looked for: the object first, because an
+    // object may hold the list inside it.
     const start = candidate.indexOf('{');
     const end = candidate.lastIndexOf('}');
     if (start >= 0 && end > start) {
-      return JSON.parse(candidate.slice(start, end + 1));
+      try {
+        return JSON.parse(candidate.slice(start, end + 1));
+      } catch {
+        // Not an object after all. The list is tried next.
+      }
+    }
+    const arrayStart = candidate.indexOf('[');
+    const arrayEnd = candidate.lastIndexOf(']');
+    if (arrayStart >= 0 && arrayEnd > arrayStart) {
+      try {
+        return JSON.parse(candidate.slice(arrayStart, arrayEnd + 1));
+      } catch {
+        // Not a list either.
+      }
     }
     throw new AIError('Model response was not valid JSON');
   }

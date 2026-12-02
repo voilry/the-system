@@ -75,7 +75,7 @@ import { answerLabel, findQuestionCard } from '../engine/questions';
 import { dateKey, dateWindow, daysBetween } from '../engine/timers';
 import { staleOpenDate, beforeWakeTime } from '../domain/selectors';
 import { hasHealthPermissions, isUsageAccessGranted } from '../native';
-import { journalAnswer, journalDay, journalReview, journalWorld } from '../memory/journal';
+import { journalAnswer, journalCodex, journalDay, journalReview, journalWorld } from '../memory/journal';
 import { setHapticsEnabled } from '../services/haptics';
 import { notifyPlanReady } from '../services/notifications';
 import { collectHealthDigest, collectUsageDigest } from '../services/signals';
@@ -701,15 +701,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         // updater: React may run an updater later, or twice, so a value
         // captured from one is not dependable.
         const current = stateRef.current;
-        const next = pullGate(current, rng);
+        const next = pullGate(current, now(), rng);
         if (next === current) return false;
         update(() => next);
+        // plan.md 9.4 and 10.3 — what the user won is written down. The
+        // codex is the user's collection and it belongs in the memory the
+        // next plan reads, not only in the state the app keeps.
+        setMemory((files) => journalCodex(files, next.codex, next.codexSets, now()));
         return true;
       },
       buyMarketItem: (itemId) => {
         const current = stateRef.current;
         const result = buyMarketItem(current, itemId, now());
         if (result.state !== current) update(() => result.state);
+        // The shard exchange wins an item from the Gate, so the collection
+        // grew. It is written down like any other win.
+        if (result.state.codex.length !== current.codex.length) {
+          setMemory((files) => journalCodex(files, result.state.codex, result.state.codexSets, now()));
+        }
         return result;
       },
       setMode: (mode) => {
@@ -887,9 +896,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           });
         })();
         syncRef.current = promise;
-        void promise.finally(() => {
-          if (syncRef.current === promise) syncRef.current = null;
-        });
+        // The cleanup runs whether the read worked or not, and the rejection
+        // is handled on both paths: a failed permission check is not an
+        // unhandled rejection.
+        void promise.then(
+          () => {
+            if (syncRef.current === promise) syncRef.current = null;
+          },
+          () => {
+            if (syncRef.current === promise) syncRef.current = null;
+          },
+        );
         return promise;
       },
       /**
@@ -917,9 +934,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           update((previous) => noteUsage(previous, facts, now()));
         })();
         usageRef.current = promise;
-        void promise.finally(() => {
-          if (usageRef.current === promise) usageRef.current = null;
-        });
+        void promise.then(
+          () => {
+            if (usageRef.current === promise) usageRef.current = null;
+          },
+          () => {
+            if (usageRef.current === promise) usageRef.current = null;
+          },
+        );
         return promise;
       },
     };

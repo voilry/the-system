@@ -679,18 +679,27 @@ describe('the gate', () => {
   it('pulls an item and files it in the codex', () => {
     let state = start();
     state = { ...state, economy: { ...state.economy, keys: 1 } };
-    state = pullGate(state, mulberry32(7));
+    state = pullGate(state, NOW, mulberry32(7));
     expect(state.lastPull).toBeDefined();
     expect(state.codex.length).toBe(1);
     expect(state.economy.keys).toBe(0);
   });
 
+  it('stamps the win with the time it was won', () => {
+    // The engine never reads a clock of its own: the time is passed in, so
+    // the codex says when the item was won and the test can say so too.
+    let state = start();
+    state = { ...state, economy: { ...state.economy, keys: 1 } };
+    state = pullGate(state, NOW, mulberry32(7));
+    expect(state.codex[0]?.earnedAt).toBe(new Date(NOW).toISOString());
+  });
+
   it('turns a duplicate into shards', () => {
     let state = start();
     state = { ...state, economy: { ...state.economy, keys: 2 } };
-    state = pullGate(state, mulberry32(7));
+    state = pullGate(state, NOW, mulberry32(7));
     const first = state.codex[0]?.id;
-    state = pullGate(state, mulberry32(7));
+    state = pullGate(state, NOW, mulberry32(7));
     expect(state.codex.length).toBe(1);
     expect(state.lastPull?.duplicate).toBe(true);
     expect(state.lastPull?.item.id).toBe(first);
@@ -699,7 +708,7 @@ describe('the gate', () => {
 
   it('never spends a key when there is none', () => {
     const state = start();
-    const next = pullGate(state, mulberry32(7));
+    const next = pullGate(state, NOW, mulberry32(7));
     expect(next).toBe(state);
   });
 });

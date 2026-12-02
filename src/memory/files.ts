@@ -220,7 +220,8 @@ export function appendToSection(
 }
 
 /** The seed file set. */
-export function createMemoryFiles(now: number): MemoryFile[] {  const files: Array<[string, string, string]> = [
+export function createMemoryFiles(now: number): MemoryFile[] {
+  const files: Array<[string, string, string]> = [
     [
       'core/frozen-prompt.md',
       'The frozen system prompt: identity, world rules, tool contract, design philosophy, memory protocol and the safety floor.',

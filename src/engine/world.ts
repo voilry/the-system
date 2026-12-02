@@ -2597,7 +2597,7 @@ function applyMarketPurchase(state: WorldState, item: MarketStockItem, now: numb
 
     case 'shard-exchange': {
       const pull = guaranteedPull(next.gatePool);
-      if (pull) next = grantGateItem(next, pull);
+      if (pull) next = grantGateItem(next, pull, now);
       break;
     }
 
@@ -2644,7 +2644,14 @@ function makeRestDay(state: WorldState, date: string): WorldState {
 }
 
 /** Open a Gate. Keys come only from completed quests. */
-export function pullGate(state: WorldState, rng: Rng = Math.random): WorldState {
+/**
+ * Open the Gate.
+ *
+ * The time is passed in, like everywhere else in the engine: the moment an
+ * item was won is written into the codex, and a wall clock read inside the
+ * engine would make that untestable.
+ */
+export function pullGate(state: WorldState, now: number, rng: Rng = Math.random): WorldState {
   if (state.economy.keys < 1) return state;
   const result = performPull(state.gatePool, state.economy.pityCount, rng);
   if (!result) return state;
@@ -2655,11 +2662,11 @@ export function pullGate(state: WorldState, rng: Rng = Math.random): WorldState 
     pityCount: result.pityCount,
   };
 
-  return grantGateItem({ ...state, economy }, result);
+  return grantGateItem({ ...state, economy }, result, now);
 }
 
 /** Put a won item in the codex, or turn it into shards when it repeats. */
-function grantGateItem(state: WorldState, result: GatePullResult): WorldState {
+function grantGateItem(state: WorldState, result: GatePullResult, now: number): WorldState {
   const existing = state.codex.find((entry) => entry.id === result.item.id);
   if (existing) {
     const shards = duplicateToShards(result.rarity);
@@ -2670,7 +2677,7 @@ function grantGateItem(state: WorldState, result: GatePullResult): WorldState {
     };
   }
 
-  const entry = toCodexEntry(result.item, new Date().toISOString());
+  const entry = toCodexEntry(result.item, new Date(now).toISOString());
   return {
     ...state,
     codex: [...state.codex, entry],
@@ -2752,7 +2759,17 @@ export function setOverride(
 }
 
 export function updateSettings(state: WorldState, patch: Partial<Settings>): WorldState {
-  return { ...state, settings: { ...state.settings, ...patch } };
+  const settings = { ...state.settings, ...patch };
+  // plan.md 16.4 — the summaries are only kept while the user shares the
+  // signal. Turning the signal off takes the numbers the app already read
+  // with it, so nothing the user stopped sharing is left behind to be used
+  // by a sealed condition or by the plan.
+  if (patch.sharedUsage === false && state.usage) {
+    const next: WorldState = { ...state, settings };
+    delete next.usage;
+    return next;
+  }
+  return { ...state, settings };
 }
 
 /**

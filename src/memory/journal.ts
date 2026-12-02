@@ -287,6 +287,66 @@ export function journalAnswer(
 }
 
 /**
+ * plan.md 9.4 and 10.3 — the codex is the user's collection.
+ *
+ * The world owns the list: the Gate writes an entry into it every time the
+ * user wins something. The file is rewritten with the whole list, so the
+ * memory and the world can never disagree, and an entry never disappears
+ * because a later plan wrote a smaller pool.
+ *
+ * The file has a budget. When the collection outgrows it, the oldest entries
+ * go: the newest win is the one the next plan should read.
+ */
+const CODEX_FILE_ENTRIES = 40;
+
+export function journalCodex(
+  files: MemoryFile[],
+  codex: Array<{ id: string; setId: string; name: string; description: string; rarity: string }>,
+  sets: Array<{ id: string; name: string; theme: string }> = [],
+  at: number = Date.now(),
+): MemoryFile[] {
+  const tools = new MemoryTools({
+    files,
+    budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
+    limits: LIMITS,
+    readPaths: new Set<string>(),
+    interruptCooldowns: {},
+  });
+
+  const write = (entries: typeof codex): boolean => {
+    const setLines = sets.map((set) => `- ${set.name} (${set.id}): ${set.theme}`);
+    const entryLines = entries.map(
+      (entry) => `- ${entry.setId} · ${entry.name} · ${entry.rarity} — ${entry.description}`,
+    );
+    const body = [
+      '## sets',
+      '',
+      ...(setLines.length > 0 ? setLines : ['- no sets yet']),
+      // The sub-heading is not a section of its own: the whole file is one
+      // section, and a patch replaces it from the top.
+      '',
+      '### entries',
+      '',
+      ...(entryLines.length > 0 ? entryLines : ['- nothing won yet']),
+    ].join('\n');
+    return tools.patchMemory('world/codex.md', 'sets', body).ok;
+  };
+
+  if (write(codex.slice(-CODEX_FILE_ENTRIES))) return stamp(tools.state.files, at);
+  // Still too big. The collection keeps the newest wins only.
+  if (write(codex.slice(-10))) return stamp(tools.state.files, at);
+  return files;
+}
+
+/** The file says when it was written, and the time is the one that was passed in. */
+function stamp(files: MemoryFile[], at: number): MemoryFile[] {
+  const updatedAt = new Date(at).toISOString();
+  return files.map((file) =>
+    file.path === 'world/codex.md' ? { ...file, updatedAt } : file,
+  );
+}
+
+/**
  * Fold a closed day into the memory files.
  *
  * The tool layer enforces the budgets, so a long history compacts into the

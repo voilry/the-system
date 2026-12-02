@@ -27,6 +27,15 @@ import { nightlyPlanningPrompt, weeklyReviewPrompt } from './prompts/tasks';
 
 export const MAX_PLAN_RETRIES = 2;
 
+/**
+ * How many codex entries the prompt carries.
+ *
+ * The collection grows for months. The prompt only needs the recent wins,
+ * and a prompt that grows without bound is a prompt that costs more and
+ * says less.
+ */
+const CODEX_PROMPT_ENTRIES = 12;
+
 export interface PlannerInput {
   state: WorldState;
   settings: ProviderSettings;
@@ -166,6 +175,73 @@ export function planCandidates(parsed: unknown): unknown[] {
 }
 
 /**
+ * The user message of the nightly call.
+ *
+ * It is built from parts, and the parts are the things the plan is written
+ * from: the map of the memory, the state, the digest of the day that closed,
+ * what the device worked out on its own, the profile, what the user said,
+ * what the user has won, and the task.
+ *
+ * It is a pure function so the prompt can be read in a test. A prompt that
+ * cannot be read cannot be checked.
+ */
+export interface PlanningPromptParts {
+  map: string;
+  snapshot: string;
+  digest?: DayDigest;
+  pre: { tags: string[]; notes: Array<{ path: string; text: string }> };
+  profile: unknown;
+  answers: Array<{ date: string; prompt: string; answer: string; reason: string }>;
+  codex: Array<{ setId: string; name: string; rarity: string; description: string }>;
+  task: string;
+}
+
+export function buildPlanningUserPrompt(parts: PlanningPromptParts): string {
+  return [
+    '# Map',
+    parts.map || '(no memory files yet)',
+    '',
+    '# State snapshot',
+    parts.snapshot,
+    '',
+    '# Digest of the day that closed',
+    parts.digest ? JSON.stringify(parts.digest, null, 2) : '(none, this is the first plan)',
+    ...(parts.pre.tags.length > 0 ? ['', '# On-device tags', parts.pre.tags.join(', ')] : []),
+    ...(parts.pre.notes.length > 0
+      ? ['', '# Relevant past notes', ...parts.pre.notes.map((note) => `- ${note.path}: ${note.text}`)]
+      : []),
+    '',
+    '# Profile',
+    JSON.stringify(parts.profile, null, 2),
+    // plan.md 7.4 — the answer the user gave is stored, and it feeds the
+    // plan. These are the lines the question cards produced.
+    ...(parts.answers.length > 0
+      ? [
+          '',
+          '# Answers the user gave',
+          ...parts.answers.map(
+            (note) => `- ${note.date} · ${note.prompt} → ${note.answer} (${note.reason})`,
+          ),
+        ]
+      : []),
+    // plan.md 9.4 — the codex is the user's collection. The plan may lean
+    // on what the user has already won, so the model is told what it is.
+    ...(parts.codex.length > 0
+      ? [
+          '',
+          '# What the user has won',
+          ...parts.codex
+            .slice(-CODEX_PROMPT_ENTRIES)
+            .map((entry) => `- ${entry.setId} · ${entry.name} · ${entry.rarity} — ${entry.description}`),
+        ]
+      : []),
+    '',
+    '# Task',
+    parts.task,
+  ].join('\n');
+}
+
+/**
  * Run the nightly planning call. Returns a validated plan or the scaled-down
  * fallback.
  */
@@ -230,37 +306,16 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     ...guide.examples.map((example) => `- ${example}`),
   ].join('\n');
 
-  const user = [
-    '# Map',
-    map || '(no memory files yet)',
-    '',
-    '# State snapshot',
+  const user = buildPlanningUserPrompt({
+    map,
     snapshot,
-    '',
-    '# Digest of the day that closed',
-    input.digest ? JSON.stringify(input.digest, null, 2) : '(none, this is the first plan)',
-    ...(pre.tags.length > 0 ? ['', '# On-device tags', pre.tags.join(', ')] : []),
-    ...(pre.notes.length > 0
-      ? ['', '# Relevant past notes', ...pre.notes.map((note) => `- ${note.path}: ${note.text}`)]
-      : []),
-    '',
-    '# Profile',
-    JSON.stringify(state.profile, null, 2),
-    // plan.md 7.4 — the answer the user gave is stored, and it feeds the
-    // plan. These are the lines the question cards produced.
-    ...(answers.length > 0
-      ? [
-          '',
-          '# Answers the user gave',
-          ...answers.map(
-            (note) => `- ${note.date} · ${note.prompt} → ${note.answer} (${note.reason})`,
-          ),
-        ]
-      : []),
-    '',
-    '# Task',
+    ...(input.digest ? { digest: input.digest } : {}),
+    pre,
+    profile: state.profile,
+    answers,
+    codex: state.codex,
     task,
-  ].join('\n');
+  });
 
   const issues: string[] = [];
   let attempts = 0;

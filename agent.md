@@ -161,7 +161,7 @@ Every file, with a one-line purpose.
 |---|---|
 | `src/ai/personas.ts` | The three persona style guides. |
 | `src/ai/client.ts` | OpenAI-compatible client, JSON-schema mode, JSON extraction, and the rule for when there is a model to talk to. |
-| `src/ai/planner.ts` | The nightly planning flow: pre-digest, prompt, validate, retry, fallback. The two-day plan set. The mid-day rewrite. The weekly review. |
+| `src/ai/planner.ts` | The nightly planning flow: pre-digest, prompt, validate, retry, fallback. The prompt is a pure function of its parts, so it can be read in a test. The two-day plan set. The mid-day rewrite. The weekly review. |
 | `src/ai/awakening.ts` | The awakening distillation: one call that reads the letter and writes down the profile, the needs map and the first stats. |
 | `src/ai/prompts/frozen.ts` | The frozen system prompt and the safety floor block. |
 | `src/ai/prompts/tasks.ts` | The nightly planning, weekly review and awakening task prompts. |
@@ -173,7 +173,7 @@ Every file, with a one-line purpose.
 | `src/memory/files.ts` | File model, size budgets, section reads, patch writes, the seed folder, and the migration that adds a file a later version introduced. |
 | `src/memory/map.ts` | The regenerated MAP and the tiny state snapshot. |
 | `src/memory/tools.ts` | The tool layer with permission tiers, budgets and read-before-write. The gated tier spends the live day's ledger. The free tier can search the memory by meaning. |
-| `src/memory/journal.ts` | Folds a closed day, the live world, a question answer and a weekly review into the memory files. The logs roll over instead of filling up. |
+| `src/memory/journal.ts` | Folds a closed day, the live world, a question answer, a Gate pull and a weekly review into the memory files. The logs roll over instead of filling up. |
 | `src/memory/embeddings.ts` | The embedder, the cosine index and the rebuildable sidecar. The search can look inside a known set of ids. |
 | `src/memory/compact.ts` | Memory compaction: merges near-duplicate observations and trims the logs that would otherwise fill. |
 
@@ -192,7 +192,7 @@ Every file, with a one-line purpose.
 | `src/services/haptics.ts` | The one place a haptic is fired. Owns the on/off preference so the Settings switch is honest. |
 | `src/services/scheduler.ts` | The background auto-run task that closes and plans the night. |
 | `src/services/signals.ts` | Reads the usage and health digests when the day closes. The usage window is the day itself. |
-| `src/services/interrupts.ts` | Delivers an interrupt: native overlay, then route, then notification. |
+| `src/services/interrupts.ts` | Delivers an interrupt: native overlay, then route, with the notification beside the route and never in front of it. |
 | `src/services/navigation.ts` | The one way out of a screen: back when there is history, the Space when there is not. |
 
 ### `src/components/` — the design system
@@ -260,6 +260,7 @@ Every file, with a one-line purpose.
 | `tests/planBook.test.ts` | The plan book: a day that waits for its date and a day that stays in the book. |
 | `tests/provider.test.ts` | The provider: when there is a model to talk to, and which endpoints need no key. |
 | `tests/dodges.test.ts` | The dodge: the stake, the returned quest, the broken chain and the collapse. |
+| `tests/codex.test.ts` | The Gate and the collection: the stamp on a win, the filing, the budget, the prompt and the opt-out. |
 | `tests/questions.test.ts` | The question cards: the label of an answer, the hidden reason, the filing and what the planner reads. |
 | `tests/calibration.test.ts` | The calibration verdict the planner and the review read. |
 | `tests/taper.test.ts` | The world phases and the fading of the game layer. |
@@ -305,13 +306,13 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 8. Intensity modes | done | Three modes, seven-day lock-in when lowering, percentage losses with weekly caps, streak shields. The lock-in starts with the choice in the Awakening. The mode owns what a dodge means: Standard notes it, Hard calls it out and raises the stake, No Mercy raises the stake and hands the same quest back until it is cleared. |
 | 9.1 The five reward layers | done | Instant roll, visible stats, Gate loot, access unlocks, insight line on close. |
 | 9.2 Gacha aimed at effort | done | Keys only from completed quests; the roll lands after the work. |
-| 9.3 Gates | done | Code-owned odds, visible pity, duplicates to shards, no real money. A pull falls back *down* the rarity ladder, never above the drawn rarity. |
-| 9.4 Collectibles and the codex | done | Sets, locked silhouettes, hints, rarity tiers. A code-owned starter pool is the floor so the Gate is never dead; the AI's pool is merged over it. A set the weekly review awarded survives the nightly plan. **Deviation** — logged in section 5. |
+| 9.3 Gates | done | Code-owned odds, visible pity, duplicates to shards, no real money. A pull falls back *down* the rarity ladder, never above the drawn rarity. The pull is recorded with the time it happened, the win is written into `world/codex.md`, and the Gate can be opened with a screen reader as well as by holding the pill. |
+| 9.4 Collectibles and the codex | done | Sets, locked silhouettes, hints, rarity tiers. A code-owned starter pool is the floor so the Gate is never dead; the AI's pool is merged over it. A set the weekly review awarded survives the nightly plan. The collection is the truth and the pool is only what is up for grabs: an item the user won never leaves the Codex. The recent wins go into the nightly prompt. **Deviation** — logged in section 5. |
 | 9.5 The market | done | Stock, price bounds, shard sink, light utilities only. Every sold item is actually delivered by code: streak shield, quest reroll, rest-day pass, xp boost, cooldown lift and the shard exchange. `access-unlock` is rejected because nothing can deliver it. |
 | 9.6 The taper | done | The world phases and the game-layer frequency multiplier live in `budgets.ts` and `taper.ts`. The phase moves when a day closes and when a day is missed, and it scales the odds of the bonus and the critical roll, so the game layer fades as the habit solidifies. The planner is told the phase. |
 | 10.1 Onboarding: the Awakening | done | Seven scenes, the letter, mode, persona, permission unlocks, and the daily rhythm: the Complete Day time, the plan length and auto-run. The letter is distilled into the profile by one model call (`src/ai/awakening.ts`), run as soon as a provider is configured. |
 | 10.2 What the System learns from | done | Letter, answers, completions, timings, debrief, usage, health, predictions. The question-card answers are filed in the memory and given to the planner, so what the user said is part of what the next day is written from. |
-| 10.3 What it writes down | done | The `user/`, `world/` and `ops/` folders with per-file budgets. The closed day is written down by `src/memory/journal.ts`, so the next plan reads the history back. The profile carries the goals, the constraints, what works, what fails and what to avoid. |
+| 10.3 What it writes down | done | The `user/`, `world/` and `ops/` folders with per-file budgets. The closed day is written down by `src/memory/journal.ts`, so the next plan reads the history back. The profile carries the goals, the constraints, what works, what fails and what to avoid. The codex is written down as well, so the collection the user is building is in the memory the next plan reads. |
 | 10.4 The needs map | done | Weighted areas with confidence and evidence, written by the awakening distillation and rewritten by the weekly review. |
 | 10.5 Prediction versus actual | done | Per-quest and per-day predictions are scored in the digest, and the closed days are scored against the mode's target in `src/engine/calibration.ts`. The nightly plan and the weekly review both get the verdict. |
 | 10.6 The weekly review | done | `runWeeklyReview` in `src/ai/planner.ts`, wired into the store: it runs once a week, `applyWeeklyReview` owns the limits and `journalReview` writes the result down. The review is given the week's digests and the memory files, because "reviews which quest types and timings worked" needs the evidence. |
@@ -327,7 +328,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 16.1 Android only | done | Usage Access, overlay, exact alarms, Health Connect, battery exemption, offline-first. |
 | 16.2 The AI stack | done | OpenAI-compatible endpoint, JSON-schema mode, caching of the frozen prompt, one call per day. A model on the user's own machine needs no key, so "is there a model" and "is there an API key" are two questions. |
 | 16.3 Small on-device models as stagehands | deviated | The pre-digest uses a deterministic local hashing embedder, not a learned small model. It is offline and free, but it is not a MiniLM. Logged in section 5. |
-| 16.4 Privacy | done | Digests only, on-device usage summaries, explicit signal toggles. The usage digest is read when the app comes back to the foreground and only when the user shared the signal; nothing is collected in the background, and no app list ever crosses the bridge. |
+| 16.4 Privacy | done | Digests only, on-device usage summaries, explicit signal toggles. The usage digest is read when the app comes back to the foreground and only when the user shared the signal; nothing is collected in the background, and no app list ever crosses the bridge. Turning the signal off takes the numbers the app already read with it. |
 | 17. Embeddings | deviated | The full embedding pipeline exists (index, cosine search, rebuildable sidecar) but ships a hashed bag-of-words model instead of a downloaded ONNX MiniLM. The search works off it: the index is per line, the fingerprint is a hash of the body, and a hit has to share a word with the question. Logged in section 5. |
 | 18. Failure handling | done | Retry, fallback, tool rejection, missed days, unreachable model, killed auto-run, map drift. |
 | 19. Risks | done | Addressed by the corresponding implementation. |
@@ -537,6 +538,14 @@ Choices the documents did not specify, or where a lean was needed.
 | 150 | An answer is filed, not stored. | plan.md 7.4: the answer goes into the memory at the location its hidden reason names, and the last answers are given to the planner. The label the user picked is what is written down, never the option id. |
 | 151 | A closed quest is never locked. | A quest that was put down or that ran out of time has nothing left to lock, even when its chain has collapsed. The screen says how it ended. |
 | 152 | A screen waits for the truth. | The Return screen says nothing until the missed days are marked. The Settings screen never writes a key it has not seen. The Complete Day screen runs its ceremony only for a day that is open, and only once. |
+| 153 | A gesture is not the only way in. | The Gate is opened by holding a pill, and a screen reader cannot hold. The button carries an accessibility action that opens the Gate, and the pull is one function both paths call. |
+| 154 | The takeover is the delivery, the notice is a nudge. | An interrupt goes to the native overlay, or to the in-app takeover. The notification rides beside the takeover and never in front of it: a device that will not post a notice still gets the interrupt. |
+| 155 | One job, one failure. | The notices and the auto-run worker are two jobs in the lifecycle effect. Each one fails on its own, so a device that will not schedule a notice still runs the worker. |
+| 156 | The collection is the truth. | The Gate pool is what is up for grabs now; the codex is what the user has won. The Codex screen shows both, the memory file holds the collection, and the nightly prompt carries the recent wins. |
+| 157 | The engine never reads a clock. | Every engine function takes the time it needs as an argument. A Gate item is stamped with the moment it was won, so the code can be tested against a known day. |
+| 158 | One launch is one signal. | The app-open signal is recorded once per launch and once per real return, with a gap between them. The event log holds one line for one event. |
+| 159 | A prompt is a value, not a step. | The nightly prompt is a pure function of its parts, so the map, the digest, the answers and the codex can be read in a test without a provider. |
+| 160 | Turning a signal off takes the numbers with it. | The usage facts are dropped when the user stops sharing the signal. A sealed condition and the next plan cannot read what the user no longer shares. |
 
 ---
 
@@ -577,7 +586,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. Also clean with `--noUnusedLocals --noUnusedParameters`. |
-| Engine | `npm test` | 400 tests, 22 files, all passing. |
+| Engine | `npm test` | 420 tests, 23 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Re-run after the second audit pass: the export succeeded. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -595,7 +604,7 @@ Choices the documents did not specify, or where a lean was needed.
    the workflow; the log branch and the job summary are not.
 2. **The audit pass continues.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 212 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 223 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen. What is left is
    the on-device pass: the drag gestures, the morning flow, 130% font scale
    and reduced motion.
@@ -654,3 +663,11 @@ Choices the documents did not specify, or where a lean was needed.
 17. The dodge is new. Dodge a floor in each mode and check that the stake
     chip is the price the dodge will cost, that the break is visible on
     Today, and that the floors under it cannot be opened.
+18. The codex filing is new. Open the Gate, win something, and check that
+    `world/codex.md` holds the win, that the Codex screen still shows it
+    after the next plan rewrites the pool, and that the next night's prompt
+    carries it. Open the Gate with a screen reader and check that the
+    button opens it.
+19. The opt-out is new. Turn Usage Access off after the app has read the
+    day's minutes and check that the numbers are gone from the world and
+    that no interrupt fires on them.

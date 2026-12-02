@@ -226,6 +226,17 @@ the history survives context loss.*
 | B-210 | app/return | The screen flashed the wrong headline | Fixed |
 | B-211 | app/interrupt | The interrupt quoted a stake the mode does not take | Fixed |
 | B-212 | app/quest | A closed quest could be shown as locked and unanswerable | Fixed |
+| B-213 | app/gate | The Gate could not be opened with a screen reader | Fixed |
+| B-214 | services/interrupts | An interrupt was swallowed when the notice failed to post | Fixed |
+| B-215 | hooks/useAppLifecycle | A failing notice took the auto-run worker down with it | Fixed |
+| B-216 | state/store, memory/journal | The Gate pull was never written down | Fixed |
+| B-217 | engine/world | The engine read a clock of its own | Fixed |
+| B-218 | app/codex | An earned item could vanish when the pool changed | Fixed |
+| B-219 | hooks/useAppLifecycle | One launch was recorded as two app-open signals | Fixed |
+| B-220 | ai/client | A two-day plan written with prose around it was never read | Fixed |
+| B-221 | engine/world | The usage numbers stayed after the user turned the signal off | Fixed |
+| B-222 | state/store | A failed permission read left an unhandled rejection | Fixed |
+| B-223 | ai/planner | The prompt was built inside the call and could not be read | Fixed |
 
 ---
 
@@ -4898,5 +4909,245 @@ entered anyway.
 "You put this one down." or "The clock ran out."
 
 **Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-213 — The Gate could not be opened with a screen reader
+
+**File:** `app/gate.tsx`
+**Status:** Fixed
+
+**Symptom.** The Gate is opened by holding a pill for eight hundred
+milliseconds. The button had no `onPress`, only the press-in and the
+press-out, so a screen reader had nothing to activate: the accessibility
+action fired no handler and the Gate stayed shut. The one moment the whole
+app is built around was unreachable for a blind user.
+
+**Root cause.** The hold gesture was treated as the only way in. A gesture
+is not an action a screen reader can perform.
+
+**Fix.** The button carries an accessibility action that opens the Gate, and
+the name of the button says what it costs. The hold is the way in for
+everyone else; the pull itself is one function, so the two paths cannot
+disagree about the price or the prize.
+
+**Verification.** `npx tsc --noEmit`; the screen was read against
+design.md §17 (every control is reachable and named).
+
+---
+
+## B-214 — An interrupt was swallowed when the notice failed to post
+
+**File:** `src/services/interrupts.ts`
+**Status:** Fixed
+
+**Symptom.** An interrupt is delivered by the native overlay, or by the
+in-app takeover with a notification beside it. The notification was posted
+first and nothing caught a failure, so a device that would not post the
+notice never reached the takeover either: the interrupt was marked as
+delivered and the user never saw it. The System called out and said
+nothing.
+
+**Root cause.** The notification was on the path to the takeover instead of
+beside it, and nothing on that path could fail quietly.
+
+**Fix.** The notice is best effort and the takeover is the delivery. A
+failure to post one is swallowed where it happens, and the takeover still
+opens.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-215 — A failing notice took the auto-run worker down with it
+
+**File:** `src/hooks/useAppLifecycle.ts`
+**Status:** Fixed
+
+**Symptom.** The effect that follows the settings configures the notices
+and then the auto-run worker. Nothing caught a failure, so a notice that
+could not be scheduled stopped the effect before the worker was ever
+registered. The day then had no background close, and the user found out
+the next morning.
+
+**Root cause.** Two unrelated jobs in one unguarded sequence.
+
+**Fix.** The notices are one job and the worker is another, and each one
+fails on its own. A device that will not schedule a notice still runs the
+worker.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-216 — The Gate pull was never written down
+
+**File:** `src/state/store.tsx`, `src/memory/journal.ts`, `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §9.3 and §9.4: the Gate is one of the five reward
+layers and the codex is the user's collection. The pull added an entry to
+the world state and to nothing else. `world/codex.md` was seeded with an
+empty section and stayed empty, so the planner read a blank page every
+night and the collection the user was working towards was invisible to the
+model.
+
+**Root cause.** The reward was written to the state and the memory was
+never told about it. The file set and the world had no link.
+
+**Fix.** The pull is filed in the memory the next plan reads, and the
+collection that the world holds is what the file says. The prompt also
+carries the recent wins, so the plan can lean on them without waiting for
+the retrieval to find them.
+
+**Verification.** `npx tsc --noEmit`; `tests/codex.test.ts` covers the
+filing and the prompt.
+
+---
+
+## B-217 — The engine read a clock of its own
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The engine stamps a won item with the moment it was won. It
+read that moment from the wall clock inside the function, while every other
+engine function takes the time as an argument. The code could not be tested
+against a known day, and the engine was not pure.
+
+**Root cause.** One call site was written before the rule was applied to
+the rest of the engine.
+
+**Fix.** The time is passed in, like everywhere else. The shard exchange in
+the market, which wins an item the same way, passes it too.
+
+**Verification.** `npx tsc --noEmit`; `tests/world.test.ts` and
+`tests/codex.test.ts` cover the stamp.
+
+---
+
+## B-218 — An earned item could vanish when the pool changed
+
+**File:** `app/codex.tsx`
+**Status:** Fixed
+
+**Symptom.** The Codex grid was built from the Gate pool, which is what is
+up for grabs now. A later plan can write a smaller pool. The item the user
+had already won was not in the new pool, so it was not in the grid: the
+collection the user had built shrank by itself.
+
+**Root cause.** The screen showed the pool and called it the collection.
+
+**Fix.** The collection is the truth and the pool is only what is up for
+grabs. The entries the pool no longer holds are shown as earned items of
+their own.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-219 — One launch was recorded as two app-open signals
+
+**File:** `src/hooks/useAppLifecycle.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §14.1: every signal is an event with a reason for the
+run. The launch recorded one signal and the foreground transition recorded
+another, with a different reason, and the platform reports the launch as a
+foreground transition. The event log held two lines for one launch, and the
+planner saw two app-open events for one session.
+
+**Root cause.** Two places recorded the same event with no shared rule.
+
+**Fix.** One launch is one signal. A return is a signal of its own, and it
+is only recorded when the last one was long enough ago to be a different
+event.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-220 — A two-day plan written with prose around it was never read
+
+**File:** `src/ai/client.ts`
+**Status:** Fixed
+
+**Symptom.** A plan for two days is a list. The answer was read as JSON
+first, and then as the object between the first brace and the last. A model
+that wrote a sentence around the list produced neither: the braces gave two
+objects side by side, which is not JSON, and the night was lost to a
+formatting habit.
+
+**Root cause.** The fallback knew about one shape.
+
+**Fix.** Both shapes are looked for. The object is tried first, because an
+object may hold the list inside it, and the list is read when the object is
+not there.
+
+**Verification.** `npx tsc --noEmit`; `tests/provider.test.ts` covers every
+shape.
+
+---
+
+## B-221 — The usage numbers stayed after the user turned the signal off
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §16.4: the summaries are only kept while the user
+shares the signal. Turning the signal off stopped the reading, but the
+numbers the app had already read stayed in the world, where a sealed
+condition and the next plan could still use them.
+
+**Root cause.** The setting and the data it governs were kept apart.
+
+**Fix.** Turning the signal off takes the numbers with it. The days that
+were closed while the signal was on keep what they were given then.
+
+**Verification.** `npx tsc --noEmit`; `tests/codex.test.ts` covers the
+opt-out.
+
+---
+
+## B-222 — A failed permission read left an unhandled rejection
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The two shared reads run one at a time, and the promise that
+holds the read was cleaned up with `finally`. A derived promise from
+`finally` rejects as well when the promise it watches rejects, and nothing
+was there to catch it, so a failed read became an unhandled rejection in
+the middle of the app.
+
+**Root cause.** The cleanup was chained in a way that carried the failure
+with it.
+
+**Fix.** The cleanup runs on both paths and the failure is handled on both
+paths.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-223 — The prompt was built inside the call and could not be read
+
+**File:** `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** The nightly prompt was assembled inline, between the map, the
+snapshot, the digest, the tags, the notes, the profile, the answers and the
+task. Nothing could be read without a live provider: the parts that make a
+plan — what the user said, what the user has won — could not be checked by
+a test, only by a model call.
+
+**Root cause.** The prompt was a step of the call rather than a value.
+
+**Fix.** The prompt is a pure function of its parts, and the parts are
+passed in. The call still does the same work; the difference is that the
+prompt can now be read.
+
+**Verification.** `npx tsc --noEmit`; `tests/codex.test.ts` reads the
+prompt.
 
 

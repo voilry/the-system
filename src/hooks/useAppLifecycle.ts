@@ -7,7 +7,7 @@
  */
 
 import { router } from 'expo-router';
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { planForSealedEvent } from '../domain/selectors';
@@ -50,6 +50,15 @@ import { useStore } from '../state/store';
 const COLD_START_WINDOW_MS = 10 * 60_000;
 
 /**
+ * How close together two app-open signals have to be to count as one.
+ *
+ * The launch is one event and the app coming back is another. The platform
+ * reports the launch as a foreground transition as well, so without this the
+ * event log held two lines for one launch.
+ */
+const APP_OPEN_MIN_GAP_MS = 30_000;
+
+/**
  * What the engine needs to know to evaluate a condition.
  *
  * The usage numbers come from the digest the phone read last. They are the
@@ -73,6 +82,25 @@ export function useAppLifecycle(): void {
   const { state, actions, ready, update } = useStore();
   const missedRef = useRef(false);
   const deliveredRef = useRef<Set<string>>(new Set());
+  const openedAtRef = useRef<number | null>(null);
+
+  /**
+   * plan.md 14.1 — the app opening is a signal, with a reason for the run.
+   *
+   * One launch is one signal. The app coming back from the background is a
+   * signal of its own, but the launch has already been recorded by then,
+   * and the platform reports the launch as a foreground transition too.
+   */
+  const recordAppOpen = useCallback(
+    (reason: string) => {
+      const now = Date.now();
+      const last = openedAtRef.current;
+      if (last !== null && now - last < APP_OPEN_MIN_GAP_MS) return;
+      openedAtRef.current = now;
+      update((previous) => noteSignal(previous, 'app_opened', reason, now));
+    },
+    [update],
+  );
 
   // Is there a day the user opened and has not closed? The uncompleted-day
   // notice only makes sense while there is one.
@@ -90,26 +118,37 @@ export function useAppLifecycle(): void {
     let cancelled = false;
 
     (async () => {
-      await configureNotifications();
-      // "Leave me alone" means no notices. The daily notices are cancelled
-      // and not scheduled again until the override is lifted.
-      const silent = overrideRules(state.settings.override).suppressNotifications;
-      if (state.settings.notifications && !silent) {
-        const granted = await requestNotificationPermission();
-        if (granted && !cancelled) {
-          await schedulePlanNotice(state.settings.wakeTime);
-          if (hasOpenDay) {
-            await scheduleUncompletedDayNotice(state.settings.completeDayTime);
-          } else {
-            // The day is sealed. A notice that fires now would ask the user
-            // to close a day they already closed.
-            await cancelUncompletedDayNotice();
+      try {
+        await configureNotifications();
+        // "Leave me alone" means no notices. The daily notices are cancelled
+        // and not scheduled again until the override is lifted.
+        const silent = overrideRules(state.settings.override).suppressNotifications;
+        if (state.settings.notifications && !silent) {
+          const granted = await requestNotificationPermission();
+          if (granted && !cancelled) {
+            await schedulePlanNotice(state.settings.wakeTime);
+            if (hasOpenDay) {
+              await scheduleUncompletedDayNotice(state.settings.completeDayTime);
+            } else {
+              // The day is sealed. A notice that fires now would ask the user
+              // to close a day they already closed.
+              await cancelUncompletedDayNotice();
+            }
           }
+        } else if (silent) {
+          await cancelAll();
         }
-      } else if (silent) {
-        await cancelAll();
+      } catch {
+        // A device that will not schedule a notice must not take the rest
+        // of the stage down with it. The notices are a convenience; the
+        // auto-run worker is the part the day depends on.
       }
-      await setAutoRun(state.settings.autoRun);
+
+      try {
+        await setAutoRun(state.settings.autoRun);
+      } catch {
+        // The worker is best effort. Complete Day is always the fallback.
+      }
     })();
 
     return () => {
@@ -127,7 +166,7 @@ export function useAppLifecycle(): void {
       // plan.md 14.1 — the app opening is a signal, with a reason for the
       // run. It is recorded once per return, so the planner can tell a day
       // the user kept open from a day they walked away from.
-      update((previous) => noteSignal(previous, 'app_opened', 'the app came back', Date.now()));
+      recordAppOpen('the app came back');
       // The permissions are granted outside the app. The app learns about
       // them when it comes back.
       void actions.syncSignals();
@@ -142,7 +181,7 @@ export function useAppLifecycle(): void {
 
     const subscription = AppState.addEventListener('change', onChange);
     return () => subscription.remove();
-  }, [ready, actions, update]);
+  }, [ready, actions, recordAppOpen, update]);
 
   // Mark missed days once per launch and send the user to the Return screen.
   useEffect(() => {
@@ -151,12 +190,10 @@ export function useAppLifecycle(): void {
     const today = dateKey(new Date());
     // The marking runs against the live world. The Return screen marks them
     // again when it opens, and marking is idempotent.
+    recordAppOpen('the app opened');
     let missed: string[] = [];
     update((previous) => {
-      // plan.md 14.1 — the app opening is a signal, with a reason for the
-      // run.
-      const opened = noteSignal(previous, 'app_opened', 'the app opened', Date.now());
-      const result = markMissedDays(opened, today, Date.now());
+      const result = markMissedDays(previous, today, Date.now());
       missed = result.missed;
       return result.state;
     });
@@ -214,7 +251,9 @@ export function useAppLifecycle(): void {
     // yesterday's minutes in today's line.
     const facts = usageFactsFor(state, dateKey(new Date()));
     const delivery = buildDelivery(pending, planForSealedEvent(state, pending.id), facts);
-    void deliverInterrupt(delivery);
+    // The delivery never rejects, but the guard is here so a broken device
+    // cannot take the stage down with an unhandled rejection.
+    void deliverInterrupt(delivery).catch(() => undefined);
   }, [ready, state.interrupts, state]);
 
   // The native overlay sits above the app. Its decision comes back here.

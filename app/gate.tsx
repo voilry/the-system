@@ -42,7 +42,6 @@ export default function GateScreen(): React.ReactElement {
   const [failed, setFailed] = useState(false);
   const hold = useSharedValue(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const completed = useRef(false);
 
   const pull = state.lastPull;
   const rarityColor = pull ? rarityColors[pull.rarity] : colors.bone;
@@ -59,9 +58,27 @@ export default function GateScreen(): React.ReactElement {
     }
   }, []);
 
+  /**
+   * Open the Gate.
+   *
+   * One function does the pull, so the hold and the assistive tap cannot
+   * disagree about what a pull costs or what it gives.
+   */
+  const open = useCallback(() => {
+    const pulled = actions.pullGate();
+    if (pulled) {
+      setRevealed(true);
+      setHolding(false);
+      haptics.impact('medium');
+      return;
+    }
+    // The pool was empty. Say so, rather than leaving the user holding a
+    // pill that did nothing.
+    setFailed(true);
+  }, [actions]);
+
   const startHold = useCallback(() => {
     if (!canPull || revealed) return;
-    completed.current = false;
     setHolding(true);
     setFailed(false);
     hold.value = 0;
@@ -71,19 +88,9 @@ export default function GateScreen(): React.ReactElement {
     clearTimer();
     timer.current = setTimeout(() => {
       timer.current = null;
-      completed.current = true;
-      setHolding(false);
-      haptics.impact('medium');
-      const pulled = actions.pullGate();
-      if (pulled) {
-        setRevealed(true);
-      } else {
-        // The pool was empty. Say so, rather than leaving the user holding a
-        // pill that did nothing.
-        setFailed(true);
-      }
+      open();
     }, HOLD_MS);
-  }, [actions, canPull, clearTimer, hold, reducedMotion, revealed]);
+  }, [canPull, clearTimer, hold, open, reducedMotion, revealed]);
 
   const cancelHold = useCallback(() => {
     clearTimer();
@@ -144,11 +151,21 @@ export default function GateScreen(): React.ReactElement {
       <View style={styles.footer}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={canPull ? 'Hold to open the Gate' : 'No keys'}
+          accessibilityLabel={canPull ? 'Open the Gate' : 'No keys'}
+          // The price is part of the name of the action: a screen reader
+          // user has to be told what the pull costs.
+          accessibilityHint={canPull ? 'Costs one key' : 'Clear a quest to earn a key'}
           accessibilityState={{ disabled: !canPull }}
           disabled={!canPull}
           onPressIn={startHold}
           onPressOut={cancelHold}
+          // The Gate is the biggest moment and it cannot be opened by a
+          // touch alone: a screen reader user activates the button, and the
+          // Gate opens. The hold is the way in for everyone else.
+          onAccessibilityTap={() => {
+            if (!canPull || revealed) return;
+            open();
+          }}
           style={styles.holdTarget}
         >
           <View style={[styles.holdPill, !canPull && styles.holdPillDisabled]}>

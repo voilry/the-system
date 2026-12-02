@@ -20,27 +20,54 @@ import { Text } from '../src/components/Text';
 import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
-import type { GatePoolItem } from '../src/engine/types';
+import type { Rarity } from '../src/engine/types';
+
+/** One cell of the grid: a pool item or an entry the user already won. */
+interface CodexSlot {
+  id: string;
+  name: string;
+  description: string;
+  rarity: Rarity;
+  glyph: string;
+  hint?: string;
+}
 
 const GLYPHS: GlyphName[] = ['space', 'today', 'vault', 'you', 'xp', 'gold', 'key', 'shard', 'flame'];
 
 export default function CodexScreen(): React.ReactElement {
   const { state } = useStore();
-  const [hint, setHint] = useState<GatePoolItem | undefined>(undefined);
+  const [hint, setHint] = useState<CodexSlot | undefined>(undefined);
 
   const earned = useMemo(() => new Set(state.codex.map((entry) => entry.id)), [state.codex]);
 
   // The sets the pool implies, in the order the pool lists them.
+  //
+  // The collection is the truth and the pool is only what is up for grabs
+  // now: a later plan can write a smaller pool, and an item the user has
+  // already won must not vanish because of it. The entries the pool no
+  // longer holds are shown as earned items of their own.
   const sets = useMemo(() => {
-    const bySet = new Map<string, GatePoolItem[]>();
+    const bySet = new Map<string, CodexSlot[]>();
     for (const item of state.gatePool) {
       const setId = item.id.split(':')[0] ?? item.id;
       const list = bySet.get(setId) ?? [];
-      list.push(item);
+      list.push({ id: item.id, name: item.name, description: item.description, rarity: item.rarity, glyph: item.glyph, hint: item.hint });
       bySet.set(setId, list);
     }
+    for (const entry of state.codex) {
+      if (bySet.has(entry.setId) && bySet.get(entry.setId)?.some((slot) => slot.id === entry.id)) continue;
+      const list = bySet.get(entry.setId) ?? [];
+      list.push({
+        id: entry.id,
+        name: entry.name,
+        description: entry.description,
+        rarity: entry.rarity,
+        glyph: entry.glyph,
+      });
+      bySet.set(entry.setId, list);
+    }
     return [...bySet.entries()];
-  }, [state.gatePool]);
+  }, [state.gatePool, state.codex]);
 
   // design.md 15.9 — set completion is shown by how full the grid is, not
   // by a count in the header and not by a progress bar.
@@ -129,7 +156,7 @@ function setName(setId: string, sets: { id: string; name: string }[]): string {
   return first.charAt(0).toUpperCase() + first.slice(1);
 }
 
-function glyphFor(item: GatePoolItem): GlyphName {
+function glyphFor(item: { glyph: string }): GlyphName {
   const candidate = item.glyph as GlyphName;
   return GLYPHS.includes(candidate) ? candidate : 'space';
 }

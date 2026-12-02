@@ -60,6 +60,12 @@ export function buildDelivery(
 /**
  * Deliver an interrupt. Returns the path that was used, so the caller can
  * decide whether to navigate.
+ *
+ * The strongest path wins: the native overlay, then the in-app takeover. The
+ * notification rides along with the takeover, but it is never the thing
+ * that decides: a device that will not post a notification must still get
+ * the interrupt, so a failure to post one is swallowed here rather than
+ * taking the takeover down with it.
  */
 export async function deliverInterrupt(delivery: InterruptDelivery): Promise<'overlay' | 'route' | 'notification'> {
   if (await isOverlayGranted()) {
@@ -73,13 +79,17 @@ export async function deliverInterrupt(delivery: InterruptDelivery): Promise<'ov
     if (shown) return 'overlay';
   }
 
-  await notifyInterrupt({
-    systemLine: delivery.systemLine,
-    questLine: delivery.questLine,
-    reward: delivery.reward,
-    stakes: delivery.stakes,
-    interruptId: delivery.id,
-  });
+  try {
+    await notifyInterrupt({
+      systemLine: delivery.systemLine,
+      questLine: delivery.questLine,
+      reward: delivery.reward,
+      stakes: delivery.stakes,
+      interruptId: delivery.id,
+    });
+  } catch {
+    // The notification is a nudge. The takeover is the delivery.
+  }
 
   router.push({ pathname: '/interrupt', params: { interruptId: delivery.id } });
   return 'route';
