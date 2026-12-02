@@ -671,6 +671,21 @@ Choices the documents did not specify, or where a lean was needed.
 
 ## 6. Next steps
 
+### The audit roadmap (where the sweep picks up)
+
+| Pass | Scope | State |
+|---|---|---|
+| 24 | Engine: the market, the day label, the boss rule, the planner's tags. | **Done** (`27634ea`). B-312…B-316. |
+| 25 | The last screens: `app/awakening.tsx`, `app/codex.tsx`, `app/vault.tsx`, `app/stat.tsx`, `app/question.tsx`, `app/settings.tsx`. UX, loading/empty/error states, accessibility, copy. | Todo. |
+| 26 | The memory layer and the prompts: `src/memory/journal.ts`, `src/memory/compact.ts`, `src/ai/prompts/*` — does every prompt still teach every shape the schema accepts? | Todo. |
+| 27 | The final conformance sweep: `docs/plan.md` §-by-§ and `docs/design.md` §16/§21 against the code, and the requirement tracker closed out. | Todo. |
+
+After pass 27 the code is as audited as static reading can make it. What
+remains is not another pass: the Kotlin compile, the on-device pass and the
+live-model runs are all blocked on hardware and tooling.
+
+### The list
+
 1. **The APK build is on hold at the user's request.** The current issues are
    written down in `docs/build-status.md`: the three CI runs, the
    log-visibility problem, the six most likely Kotlin failures, and the order
