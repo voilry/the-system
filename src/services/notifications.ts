@@ -16,12 +16,17 @@ export const CHANNEL_SYSTEM = 'system';
 export const CHANNEL_INTERRUPT = 'interrupts';
 export const CHANNEL_REMINDER = 'reminders';
 
-let configured = false;
+/**
+ * The one configuration, shared by every caller.
+ *
+ * The channels are set up once. A configuration that failed is not remembered
+ * as done: the next call tries again, because a device that refused the
+ * channels would keep refusing to show the interrupts, and the flag would
+ * have made the refusal permanent.
+ */
+let configuring: Promise<void> | undefined;
 
-export async function configureNotifications(): Promise<void> {
-  if (configured) return;
-  configured = true;
-
+async function configureOnce(): Promise<void> {
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(CHANNEL_SYSTEM, {
       name: 'The System',
@@ -49,6 +54,16 @@ export async function configureNotifications(): Promise<void> {
       shouldSetBadge: false,
     }),
   });
+}
+
+export function configureNotifications(): Promise<void> {
+  if (!configuring) {
+    configuring = configureOnce().catch((error) => {
+      configuring = undefined;
+      throw error;
+    });
+  }
+  return configuring;
 }
 
 export async function requestNotificationPermission(): Promise<boolean> {
@@ -178,6 +193,8 @@ export async function cancelAll(): Promise<void> {
 export interface NotificationTarget {
   /** The route, with the query it needs. */
   destination: string;
+  /** The interrupt the notice points at, when it points at one. */
+  interruptId?: string;
   /** When the notification was posted. */
   at?: number;
 }
@@ -196,6 +213,7 @@ function targetOf(data: unknown): NotificationTarget | undefined {
     : base;
   return {
     destination,
+    ...(interruptId ? { interruptId } : {}),
     ...(typeof record.at === 'number' ? { at: record.at } : {}),
   };
 }

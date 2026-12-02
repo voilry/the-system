@@ -119,6 +119,24 @@ describe('the tool layer', () => {
     expect(result.ok).toBe(true);
   });
 
+  it('refuses a stat proposal aimed at another file', () => {
+    // A read of the stats followed by a write somewhere else is not
+    // read-before-write: it is a read that was never used.
+    const tools = makeTools();
+    tools.readFile('world/stats.md');
+    const result = tools.proposeStat('world/lore.md', 'lore', '## lore\nSomething else.');
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe('permission');
+  });
+
+  it('refuses a codex proposal aimed at another file', () => {
+    const tools = makeTools();
+    tools.readFile('world/codex.md');
+    const result = tools.proposeSet('world/stats.md', 'stats', '## stats\nSomething else.');
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe('permission');
+  });
+
   it('enforces the interrupt budget', () => {
     const tools = makeTools();
     expect(tools.fireInterrupt('i1', 0).ok).toBe(true);

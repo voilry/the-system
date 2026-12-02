@@ -58,6 +58,14 @@ export interface PlannerInput {
    * for the first time.
    */
   rewrite?: boolean;
+  /**
+   * What the last plan was warned about.
+   *
+   * The validator's warnings do not block a day, so they would never reach
+   * the model on their own. They are carried into the next call, where they
+   * are the first thing the prompt asks the model to put right.
+   */
+  notes?: string[];
   signal?: AbortSignal;
 }
 
@@ -68,6 +76,14 @@ export interface PlannerResult {
   /** Every day the call produced, in order. */
   plans?: Plan[];
   issues: string[];
+  /**
+   * What the validator warned about in the plan that was accepted.
+   *
+   * A warning does not block the day, but it is not thrown away either: the
+   * next plan is written with these notes in front of the model, so the
+   * thing the code noticed is the thing the model is asked to fix.
+   */
+  notes?: string[];
   error?: string;
   usedFallback: boolean;
   usage?: CompletionResult['usage'];
@@ -193,6 +209,8 @@ export interface PlanningPromptParts {
   profile: unknown;
   answers: Array<{ date: string; prompt: string; answer: string; reason: string }>;
   codex: Array<{ setId: string; name: string; rarity: string; description: string }>;
+  /** What the last plan was warned about. */
+  notes?: string[];
   task: string;
 }
 
@@ -233,6 +251,17 @@ export function buildPlanningUserPrompt(parts: PlanningPromptParts): string {
           ...parts.codex
             .slice(-CODEX_PROMPT_ENTRIES)
             .map((entry) => `- ${entry.setId} · ${entry.name} · ${entry.rarity} — ${entry.description}`),
+        ]
+      : []),
+    // The warnings the validator raised on the last plan. They did not stop
+    // the day, but they are the code's opinion of the last plan and the next
+    // one is written with them in view.
+    ...(parts.notes && parts.notes.length > 0
+      ? [
+          '',
+          '# Notes on the last plan',
+          'Code noticed these last night. They did not stop the day, but the next plan should not have them.',
+          ...parts.notes.map((note) => `- ${note}`),
         ]
       : []),
     '',
@@ -314,10 +343,12 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     profile: state.profile,
     answers,
     codex: state.codex,
+    ...(input.notes && input.notes.length > 0 ? { notes: input.notes } : {}),
     task,
   });
 
   const issues: string[] = [];
+  const notes: string[] = [];
   let attempts = 0;
   let lastError: string | undefined;
 
@@ -376,6 +407,13 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
         issues.push(`date: the plan is for ${result.plan.date}, not ${expectedDate}`);
         continue;
       }
+      // The warnings of a plan that was accepted. They do not block the day,
+      // and they are not thrown away either.
+      notes.push(
+        ...result.issues
+          .filter((issue) => issue.severity === 'warning')
+          .map((issue) => `${issue.path}: ${issue.message}`),
+      );
       validated.push(result.plan);
     }
 
@@ -385,6 +423,7 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
         plan: validated[0],
         plans: validated,
         issues: issues.map((issue) => `${issue}`),
+        ...(notes.length > 0 ? { notes } : {}),
         usedFallback: false,
         usage: completion.usage,
         attempts,
@@ -407,6 +446,13 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
         plan: fallbackPlan,
         plans: [fallbackPlan],
         issues,
+        ...(validated.issues.some((issue) => issue.severity === 'warning')
+          ? {
+              notes: validated.issues
+                .filter((issue) => issue.severity === 'warning')
+                .map((issue) => `${issue.path}: ${issue.message}`),
+            }
+          : {}),
         error: lastError,
         usedFallback: true,
         attempts,

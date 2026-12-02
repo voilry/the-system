@@ -6,7 +6,11 @@
  * (permissions as unlocks: granting Usage Access is framed as the System
  * "gaining sight", optional and user-controlled).
  *
- * The Kotlin module lives in android/app/src/main/java/com/thesystem/app/.
+ * The Kotlin module lives in `native/system-native/`. The config plugin
+ * copies it into the generated project as
+ * `android/app/src/main/java/com/thesystem/app/`, so the sources are the
+ * ones in the repository and the generated tree is never committed.
+ *
  * Every call degrades safely when the native side is missing, so the app
  * still runs in a bare development build.
  */

@@ -241,6 +241,20 @@ the history survives context loss.*
 | B-225 | components/Text | The bold prop only worked on display variants and was never used | Fixed |
 | B-226 | components/Surfaces | The shape card wrapped its children in a pointless view | Fixed |
 | B-227 | engine/world | A comment described code that was not there | Fixed |
+| B-228 | engine/validator | A sealed quest could pay any amount | Fixed |
+| B-229 | engine/validator | The fallback plan could fail its own validator | Fixed |
+| B-230 | engine/validator | The fallback carried the stakes of another mode | Fixed |
+| B-231 | engine/world | A sealed quest that shared an id was counted twice | Fixed |
+| B-232 | app/interrupt | The screen offered a choice for an answered interrupt | Fixed |
+| B-233 | engine/world, app/question | An answer had no length cap | Fixed |
+| B-234 | memory/tools | The read-before-write rule could be bypassed | Fixed |
+| B-235 | engine/validator, ai/planner | The warnings never reached anyone | Fixed |
+| B-236 | services/notifications | A failed configuration was remembered as done | Fixed |
+| B-237 | services/interrupts | The overlay quoted only the xp | Fixed |
+| B-238 | ai/prompts | The template showed a shape the schema forbids | Fixed |
+| B-239 | app/index | A stale timer took the long-press line away | Fixed |
+| B-240 | state/store | The morning nudge could reject with no handler | Fixed |
+| B-241 | hooks/lifecycle | A tapped interrupt notice stopped working after ten minutes | Fixed |
 
 ---
 
@@ -5231,6 +5245,343 @@ such thing. The reader had to work out that the line was a leftover.
 
 **Fix.** The comment is gone. The behaviour it described happens where it
 happens, in the day list the engine owns.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-228 — A sealed quest could pay any amount
+
+**File:** `src/engine/validator.ts`, `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** A sealed event may carry a quest. The quest stays invisible
+until the event fires, and then it is a quest like any other: it is
+accepted, run, completed and paid. The validator checked the reward and the
+stake of every quest the day could see from the start, and checked neither
+of the sealed ones. A plan could write an interrupt whose quest paid
+999,999 xp, and the purse would have taken it.
+
+The daily reward budget had the same hole: it counted the quests of the day
+and not the sealed ones, so the day could pay twice its budget.
+
+**Root cause.** The sealed content was treated as content rather than as
+quests. The schema bounds a reward only to "not negative", and the
+validator never looked at the sealed payload.
+
+**Fix.** The economy bounds are checked for every quest, sealed or not, in
+one helper. The daily total counts the sealed quests too: a hidden quest
+joins the day when its window opens and an interrupt brings its own quest
+with it. The prompt says what the code will enforce, so the model writes
+inside the budget instead of guessing at it.
+
+plan.md §8 — "Every quest from every persona still has ... stakes and a
+reward inside the ceilings." A sealed quest is a quest.
+
+**Verification.** `npx tsc --noEmit`; `tests/validator.test.ts` covers the
+sealed reward, the sealed stake, the sealed total and the sealed id.
+
+---
+
+## B-229 — The fallback plan could fail its own validator
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §6.3b says that when the planning call fails, code
+runs a scaled-down version of the previous plan so the world never goes
+dark. The scaled-down plan was given a day prediction computed from the
+*previous* day's number and the mode target. The validator rejects a plan
+whose day prediction does not match the average of its quest predictions
+by more than 0.25. The fallback therefore failed the very check it was
+built for, was thrown away, and the night the model was unreachable was
+also the night the user got the starter plan instead of their own.
+
+**Root cause.** The prediction was a formula about the old plan rather than
+a fact about the plan that was actually produced.
+
+**Fix.** The fallback's day prediction is the average of the predictions of
+the quests it kept. It is the same number the validator computes, so the
+fallback passes by construction.
+
+**Verification.** `npx tsc --noEmit`; `tests/validator.test.ts` reads the
+prediction of a fallback and checks it against the quests it kept.
+
+---
+
+## B-230 — The fallback carried the stakes of another mode
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The fallback is built from the last plan, which may have been
+written for another mode. No Mercy stakes are above the Standard ceiling,
+and Standard mode never drops a rank. The scaled-down plan kept the old
+stakes, so the validator rejected it for the same reason it rejected a
+model answer — and the night the model was unreachable was the night the
+day went dark.
+
+**Root cause.** The fallback scaled the effort and the reward but not the
+stake, and the mode was a parameter it never read.
+
+**Fix.** The stakes are clamped to the ceiling of the mode the fallback is
+built for, and the rank flag is dropped in the modes that never drop a
+rank. The fallback is now a plan that is valid in the mode the user is in.
+
+**Verification.** `npx tsc --noEmit`; `tests/validator.test.ts` scales a
+No Mercy plan into Standard and checks that the fallback validates.
+
+---
+
+## B-231 — A sealed quest that shared an id was counted twice
+
+**File:** `src/engine/world.ts`, `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The runtime table is keyed by quest id. A sealed quest that
+shared an id with a quest of the day was the same quest in two places: the
+sealed one was swallowed when the event fired (the id was already known),
+and the day's list counted the quest twice — once as the day's quest and
+once as the revealed sealed quest.
+
+**Root cause.** The ids of the sealed quests were never compared with the
+ids of the day, and the day's list concatenated the two lists without
+looking at the ids.
+
+**Fix.** The validator rejects a sealed quest that shares an id with a
+quest of the day, so the model is told and the plan is written again. The
+day's list counts each id once as well, so a plan that somehow carries the
+collision cannot double the tally.
+
+**Verification.** `npx tsc --noEmit`; `tests/validator.test.ts` rejects the
+collision and `tests/world.test.ts` counts the quest once.
+
+---
+
+## B-232 — The screen offered a choice for an answered interrupt
+
+**File:** `app/interrupt.tsx`
+**Status:** Fixed
+
+**Symptom.** The takeover screen asked for the interrupt's runtime and
+checked only that it existed. An interrupt that had been accepted or
+declined keeps its runtime in the world, so tapping the notification again
+showed the full takeover with Accept and Decline for an interrupt the user
+had already answered. The taps did nothing: the engine refuses an
+interrupt that is not waiting for an answer.
+
+An interrupt that had not fired yet was the same: its runtime exists from
+the moment the day goes live, in the state `armed`.
+
+**Root cause.** The screen read the presence of the interrupt, not its
+state.
+
+**Fix.** The screen reads the state. A waiting interrupt gets the choice.
+An accepted one says the quest is on the list and offers the way there. A
+declined one says the user said no. An expired one says it is too late,
+and an armed one says the System has not asked yet.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-233 — An answer had no length cap
+
+**File:** `src/engine/world.ts`, `app/question.tsx`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** `QUESTION_RULES.maxTextLength` existed and nothing read it. A
+user could paste a page into the answer field. The answer was stored in the
+world — which is written to disk on every change — and filed into
+`user/answers.md`, a file with a 6,000 byte budget. A long answer made the
+write fail, and the journal silently kept the old file: the answer was in
+the world and nowhere else, and the next plan never read it.
+
+**Root cause.** The limit was declared in the one place that holds the
+limits and was never wired to the field, the engine or the journal.
+
+**Fix.** The engine caps and trims the answer, the field stops where the
+limit is, and the journal writes the answer that was filed rather than the
+one that was typed, so the memory and the world hold the same words.
+
+**Verification.** `npx tsc --noEmit`; `tests/world.test.ts` caps a long
+answer.
+
+---
+
+## B-234 — The read-before-write rule could be bypassed
+
+**File:** `src/memory/tools.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §14.4 puts "propose a new stat, set or class" in the
+validated tier, and says code "requires prior reads". The tool checked that
+`world/stats.md` had been read and then patched whatever path it was
+given. Reading the stats and then writing a different file passed the
+check: a read that was never used.
+
+**Root cause.** The gate named one file and the write named another.
+
+**Fix.** The validated tier writes the file it names and only that file,
+and only after that file was read. The stats live in `world/stats.md` and
+the codex in `world/codex.md`, so there is one place for each.
+
+**Verification.** `npx tsc --noEmit`; `tests/memory.test.ts` refuses a stat
+proposal aimed at the lore and a codex proposal aimed at the stats.
+
+---
+
+## B-235 — The warnings never reached anyone
+
+**File:** `src/engine/validator.ts`, `src/ai/planner.ts`, `src/state/store.tsx`,
+`src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** The validator produces warnings: a title too long, a decision
+line missing, a day prediction far from the mode target. Its own comment
+said "warnings are recorded and shown to the planner but do not block the
+day". They were shown to nobody. The planner only read the issues of a
+plan it had rejected, so a plan that was accepted with warnings took its
+warnings to the grave, and the next night was written without knowing that
+the code had noticed something.
+
+**Root cause.** The warning channel was never connected to anything. The
+planner read `result.issues` only on the failure path.
+
+**Fix.** The warnings of the accepted plan are collected and carried into
+the next prompt, under "Notes on the last plan". The notes live in the
+world, so the background worker — which reads the world and nothing else —
+plans the next day with them too.
+
+**Verification.** `npx tsc --noEmit`; `tests/codex.test.ts` reads the prompt
+with notes in it.
+
+---
+
+## B-236 — A failed configuration was remembered as done
+
+**File:** `src/services/notifications.ts`
+**Status:** Fixed
+
+**Symptom.** `configureNotifications` set its "configured" flag before it
+awaited the channels. A device that refused the channels — or any failure
+while creating them — left the flag set, so every later call skipped the
+setup. The channels were never created and the interrupts were never
+posted, for the rest of the app's life.
+
+**Root cause.** The flag was set on the way in rather than on the way out.
+
+**Fix.** The setup runs once and the promise is shared, so two callers do
+not configure twice. A setup that fails clears the promise, so the next
+call tries again.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-237 — The overlay quoted only the xp
+
+**File:** `src/services/interrupts.ts`, `src/domain/currency.ts`
+**Status:** Fixed
+
+**Symptom.** The native overlay and the notification quoted the reward and
+the stake as "40 xp". The screen showed all three currencies in a chip, so
+the overlay said less than the app did about the same numbers: a reward of
+40 xp, 20 gold and a key was announced as "40 xp".
+
+**Root cause.** The overlay takes plain strings, and the plain string was
+written by hand for one currency.
+
+**Fix.** One formatter writes the amounts the way the app shows them —
+"40 xp · 20 gold · 1 key" — and the zeroes are left out, because a stake
+of no gold is no gold. The overlay, the notification and the screen now
+quote the same numbers.
+
+**Verification.** `npx tsc --noEmit`; `tests/codex.test.ts` covers the
+line.
+
+---
+
+## B-238 — The template showed a shape the schema forbids
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The plan template told the model to write `"quest": {}` and
+`"question": {}` inside a sealed event. Both are objects with required
+fields, so the shape in the template was a shape the schema rejects. A
+model that followed the template exactly produced a plan that could never
+validate.
+
+**Root cause.** The template was written as a sketch of the keys, and an
+empty object is the shortest sketch of an object.
+
+**Fix.** The template says what the fields are: a whole quest object when
+the event carries one, a whole question card object when it carries one.
+The bounds above it spell out what "whole" means.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-239 — A stale timer took the long-press line away
+
+**File:** `app/index.tsx`
+**Status:** Fixed
+
+**Symptom.** A long press on the Core shows the streak for 2.6 seconds.
+Two long presses in a row started two timers, and the first one took the
+line away while the user was still reading the second.
+
+**Root cause.** The timer was started and never held, so nothing could
+cancel it.
+
+**Fix.** The timer is held, the previous one is cancelled, and it is
+cancelled when the screen goes away.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-240 — The morning nudge could reject with no handler
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The "tomorrow is written" nudge was fired with `void`, which
+does not handle a rejection. A device that refused the notification left
+an unhandled promise rejection behind.
+
+**Root cause.** `void` is for a promise nobody waits on, not for a promise
+that can fail.
+
+**Fix.** The nudge catches its own failure. A notice is a convenience; it
+never takes the plan down with it.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-241 — A tapped interrupt notice stopped working after ten minutes
+
+**File:** `src/hooks/useAppLifecycle.ts`, `src/services/notifications.ts`
+**Status:** Fixed
+
+**Symptom.** A tapped notification was followed only if it had been posted
+less than ten minutes ago. The timestamp in the notice is the moment the
+notice was *posted*, not the moment it was tapped. An interrupt that fired
+at one in the afternoon and was tapped at four — or the next morning, from
+the lock screen — did nothing at all. The user tapped the notice and the
+app opened on the Space with no explanation.
+
+**Root cause.** The freshness check was written as if the timestamp were the
+time of the tap, and the window was long enough for a launch and short
+enough for a day.
+
+**Fix.** The check asks the only question that matters: is the interrupt
+still waiting for an answer? An interrupt that was answered or that expired
+with its day is not acted on, and a notice that is still live is followed
+however long ago it was posted.
 
 **Verification.** `npx tsc --noEmit`.
 

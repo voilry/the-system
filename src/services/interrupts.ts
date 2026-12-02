@@ -14,6 +14,7 @@ import { NativeEventEmitter, NativeModules } from 'react-native';
 
 import type { InterruptRuntime, Plan, Quest } from '../engine/types';
 import type { UsageFacts } from '../engine/world';
+import { currencyLine } from '../domain/currency';
 import { systemLineFor } from '../domain/lines';
 import { hideInterruptOverlay, isOverlayGranted, showInterruptOverlay } from '../native';
 import { notifyInterrupt } from './notifications';
@@ -47,8 +48,11 @@ export function buildDelivery(
   return {
     id: runtime.id,
     ...(quest ? { quest } : {}),
-    reward: quest ? `${quest.reward.xp} xp` : '',
-    stakes: quest?.stakes ? `${quest.stakes.xp} xp` : '',
+    // The overlay and the notification show plain text, so the amounts are
+    // written out. The chip in the app shows the same numbers with their
+    // glyphs.
+    reward: currencyLine(quest?.reward),
+    stakes: currencyLine(quest?.stakes),
     // design.md 15.4 — the line carries a fact. The plan writes it; code
     // derives it from the condition when the plan did not, and code owns the
     // number when the condition is about the user's usage.

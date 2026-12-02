@@ -61,6 +61,10 @@ export const TOOL_LIMITS: ToolLimits = {
   maxMidDayWakes: DAY_BUDGET_LIMITS.midDayWakes,
 };
 
+/** The files the validated tier may write, and only after they were read. */
+export const STATS_FILE = 'world/stats.md';
+export const CODEX_FILE = 'world/codex.md';
+
 /** Which counter of the run each budget reads. */
 const BUDGET_COUNTER: Record<BudgetKind, keyof ToolBudgets> = {
   nudges: 'nudgesUsed',
@@ -328,12 +332,19 @@ export class MemoryTools {
 
   /**
    * Propose a new stat. Code checks bounds and requires a prior read of the
-   * world bible.
+   * stats before they are changed.
+   *
+   * The read has to be of the file that is written. A read of the stats
+   * followed by a write somewhere else is not read-before-write: it is a
+   * read that was never used.
    */
   proposeStat(path: string, heading: string, replacement: string): ToolResult {
     if (isCoreFile(path)) return fail('core/ is read-only', 'permission');
-    if (!this.state.readPaths.has('world/stats.md')) {
-      return fail('Read world/stats.md before changing the stats', 'not-read');
+    if (path !== STATS_FILE) {
+      return fail(`Stats are proposed in ${STATS_FILE}, not ${path}`, 'permission');
+    }
+    if (!this.state.readPaths.has(STATS_FILE)) {
+      return fail(`Read ${STATS_FILE} before changing the stats`, 'not-read');
     }
     return this.patchMemory(path, heading, replacement);
   }
@@ -341,8 +352,11 @@ export class MemoryTools {
   /** Propose a new set or codex entry. Requires a prior read of the codex. */
   proposeSet(path: string, heading: string, replacement: string): ToolResult {
     if (isCoreFile(path)) return fail('core/ is read-only', 'permission');
-    if (!this.state.readPaths.has('world/codex.md')) {
-      return fail('Read world/codex.md before changing the codex', 'not-read');
+    if (path !== CODEX_FILE) {
+      return fail(`Codex entries are proposed in ${CODEX_FILE}, not ${path}`, 'permission');
+    }
+    if (!this.state.readPaths.has(CODEX_FILE)) {
+      return fail(`Read ${CODEX_FILE} before changing the codex`, 'not-read');
     }
     return this.patchMemory(path, heading, replacement);
   }

@@ -162,7 +162,15 @@ export default function QuestionScreen(): React.ReactElement {
 
             {card.type === 'short-text' ? (
               <View style={styles.textBlock}>
-                <Input label="Your answer" value={text} onChangeText={setText} />
+                <Input
+                  label="Your answer"
+                  value={text}
+                  onChangeText={setText}
+                  // The answer is filed into a file with a budget of its own,
+                  // so the field stops where the file stops.
+                  maxLength={QUESTION_RULES.maxTextLength}
+                  multiline
+                />
                 <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ disabled: text.trim().length === 0 }}

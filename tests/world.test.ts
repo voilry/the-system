@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { CLOSED_PLAN_LIMIT, PLAN_LIMITS, WORLD_HISTORY_LIMIT } from '../src/engine/budgets';
+import { CLOSED_PLAN_LIMIT, PLAN_LIMITS, QUESTION_RULES, WORLD_HISTORY_LIMIT } from '../src/engine/budgets';
 import { mulberry32, rollMultiplier } from '../src/engine/economy';
 import { canTransitionQuest } from '../src/engine/stateMachines';
 import { addDaysKey } from '../src/engine/timers';
-import { activePlan, createWorld, findQuest, partialQuest } from '../src/engine/world';
+import { activePlan, createWorld, dayQuests, findQuest, partialQuest } from '../src/engine/world';
 import type { Plan } from '../src/engine/types';
 import {
   acceptQuest,
@@ -211,6 +211,31 @@ describe('the return flow', () => {
 });
 
 describe('sealed events', () => {
+  it('counts a quest once, even when a sealed quest shares its id', () => {
+    // The runtime table is keyed by id, so a sealed quest that shares an id
+    // with a quest of the day is the same quest in two places. The day would
+    // count it twice in the tally.
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'i1',
+      kind: 'hidden-quest',
+      window: { start: '13:00', end: '14:00' },
+      quest: { ...plan.dungeons[0]!.floors[0]!, timer: { kind: 'start-within', minutes: 30 } },
+    });
+    let state = start(plan);
+    state = evaluateSealedEvents(state, {
+      now: new Date(2026, 0, 1, 13, 30).getTime(),
+      scrollMinutes: 0,
+      idleMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    const live = activePlan(state);
+    expect(live).toBeDefined();
+    const quests = dayQuests(state, live as Plan);
+    expect(quests.filter((quest) => quest.id === 'f1')).toHaveLength(1);
+  });
+
   it('fires an interrupt inside its window and applies a cooldown on decline', () => {
     const plan = validPlan();
     plan.sealed.push({
@@ -381,6 +406,22 @@ describe('question cards', () => {
     state = answerQuestion(state, 'c1', 'high', NOW);
     expect(state.questionQueue).not.toContain('c1');
     expect(state.questionAnswers[0]?.cardId).toBe('c1');
+  });
+
+  it('caps a written answer at the length the question allows', () => {
+    // The answer is filed into a file with a budget of its own. A long
+    // answer that does not fit the file would be filed nowhere, and the user
+    // would never know.
+    const plan = validPlan();
+    plan.questionCards = [
+      { id: 'c1', type: 'short-text', prompt: 'What got in the way?', reason: 'learning: blockers' },
+    ];
+    let state = start(plan);
+    const long = 'x'.repeat(QUESTION_RULES.maxTextLength * 3);
+    state = answerQuestion(state, 'c1', long, NOW);
+    const filed = state.questionAnswers[0]?.answer;
+    expect(typeof filed).toBe('string');
+    expect((filed as string).length).toBe(QUESTION_RULES.maxTextLength);
   });
 
   it('never asks a card the user skipped again', () => {

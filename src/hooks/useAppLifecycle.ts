@@ -43,13 +43,6 @@ import { setAutoRun } from '../services/scheduler';
 import { useStore } from '../state/store';
 
 /**
- * How long after a notification was posted a cold start still follows it.
- * Ten minutes is enough to cover the tap and the launch, and short enough
- * that yesterday's notification is not opened today.
- */
-const COLD_START_WINDOW_MS = 10 * 60_000;
-
-/**
  * How close together two app-open signals have to be to count as one.
  *
  * The launch is one event and the app coming back is another. The platform
@@ -276,14 +269,21 @@ export function useAppLifecycle(): void {
 
     const handle = (target: NotificationTarget) => {
       if (!target.destination) return;
+      // An interrupt has to be waiting for an answer. A notice that was
+      // posted at one in the afternoon and tapped at four points at an
+      // interrupt that has been answered or has expired, and walking the
+      // user into a dead screen is worse than doing nothing at all.
+      if (target.interruptId) {
+        const live = state.interrupts.find((entry) => entry.id === target.interruptId);
+        if (!live || live.state !== 'shown') return;
+      }
       router.push(target.destination as never);
     };
 
     // A notification tapped while the app was dead opens the app cold, and
-    // the listener never sees it. A tap from another day is not acted on.
+    // the listener never sees it.
     void lastNotificationTarget().then((target) => {
       if (cancelled || !target) return;
-      if (target.at !== undefined && Date.now() - target.at > COLD_START_WINDOW_MS) return;
       handle(target);
     });
 
@@ -292,5 +292,5 @@ export function useAppLifecycle(): void {
       cancelled = true;
       subscription();
     };
-  }, [ready]);
+  }, [ready, state.interrupts]);
 }

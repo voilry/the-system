@@ -16,6 +16,7 @@ import {
   MODE_RULES,
   NO_BUDGET_USE,
   PLAN_LIMITS,
+  QUESTION_RULES,
   TWO_MINUTE_TARGET_MINUTES,
   USAGE_SIGNAL_RULES,
   WORLD_HISTORY_LIMIT,
@@ -208,6 +209,15 @@ export interface WorldState {
   lastPlan?: Plan;
   /** Set while a planning call is in flight. */
   planning: boolean;
+  /**
+   * What the validator warned about in the last plan.
+   *
+   * A warning does not block the day, so without this the code's opinion of
+   * the last plan would never reach the model. The notes live in the world
+   * because the background worker plans the next day too, and it reads the
+   * world and nothing else.
+   */
+  planNotes?: string[];
   /** Mid-day AI wakes used today. plan.md 14.3: they are rare. */
   midDayWakes: number;
   /** The wake triggers that already fired today. */
@@ -449,10 +459,18 @@ export function sealedQuests(plan: Plan): Quest[] {
  * Every quest the day actually held: the plan's own quests and the sealed
  * quests that were revealed. A sealed quest nobody ever saw is not part of
  * the day, so it is not in the tally and it carries no stakes.
+ *
+ * The ids are unique. A sealed quest that shares an id with a quest of the
+ * day is the same quest in two places, and the day would count it twice.
  */
 export function dayQuests(state: WorldState, plan: Plan): Quest[] {
   const revealed = sealedQuests(plan).filter((quest) => state.questRuntimes[quest.id]);
-  return [...planQuests(plan), ...revealed];
+  const seen = new Set<string>();
+  return [...planQuests(plan), ...revealed].filter((quest) => {
+    if (seen.has(quest.id)) return false;
+    seen.add(quest.id);
+    return true;
+  });
 }
 
 export function findQuest(plan: Plan | undefined, questId: string): Quest | undefined {
@@ -1863,16 +1881,25 @@ export function declineInterrupt(state: WorldState, interruptId: string, now: nu
   return emit(updated, 'quest_declined', 'interrupt declined', { interruptId });
 }
 
-/** File an answer to a question card. */
+/**
+ * File an answer to a question card.
+ *
+ * plan.md 7.4 — the answer is stored and it feeds the plan. The free text is
+ * capped: an answer is a sentence the user wrote, not a document, and the
+ * file it is written into has a budget of its own. A long answer that does
+ * not fit the file would be filed nowhere and the user would never know.
+ */
 export function answerQuestion(
   state: WorldState,
   cardId: string,
   answer: QuestionAnswer['answer'],
   now: number,
 ): WorldState {
+  const filed: QuestionAnswer['answer'] =
+    typeof answer === 'string' ? answer.trim().slice(0, QUESTION_RULES.maxTextLength) : answer;
   const updated: WorldState = {
     ...state,
-    questionAnswers: [...state.questionAnswers, { cardId, answer, at: now }],
+    questionAnswers: [...state.questionAnswers, { cardId, answer: filed, at: now }],
     questionQueue: state.questionQueue.filter((id) => id !== cardId),
   };
   return emit(updated, 'question_answered', 'question answered', { cardId });

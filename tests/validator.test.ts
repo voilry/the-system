@@ -245,6 +245,91 @@ describe('validatePlan', () => {
     expect(result.ok).toBe(true);
     expect(result.issues.some((issue) => issue.severity === 'warning')).toBe(true);
   });
+
+  it('rejects a sealed quest that pays more than the ceiling', () => {
+    // A sealed quest is paid when it is cleared. A reward written outside
+    // the ceiling would be a real payout outside the economy.
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'i1',
+      kind: 'interrupt',
+      window: { start: '13:00', end: '14:00' },
+      quest: {
+        ...plan.dungeons[0]!.floors[0]!,
+        id: 'iq1',
+        timer: { kind: 'start-within', minutes: 3 },
+        reward: { xp: 5000, gold: 20, keys: 1 },
+      },
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path.includes('iq1') && issue.path.endsWith('reward'))).toBe(true);
+  });
+
+  it('rejects a sealed quest whose stake is above the ceiling', () => {
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'i1',
+      kind: 'interrupt',
+      window: { start: '13:00', end: '14:00' },
+      quest: {
+        ...plan.dungeons[0]!.floors[0]!,
+        id: 'iq1',
+        timer: { kind: 'start-within', minutes: 3 },
+        stakes: { xp: 5000, gold: 0, keys: 0 },
+      },
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path.includes('iq1') && issue.path.endsWith('stakes'))).toBe(true);
+  });
+
+  it('counts the sealed quests in the daily reward budget', () => {
+    // The day can pay the sealed quests as well: a hidden quest joins the
+    // day when its window opens and an interrupt brings its own quest.
+    const plan = validPlan();
+    for (let i = 0; i < 6; i += 1) {
+      plan.quests.push({
+        ...plan.dungeons[0]!.floors[0]!,
+        id: `x${i}`,
+        title: `Stand ${i}`,
+        reward: { xp: 120, gold: 60, keys: 1 },
+      });
+    }
+    const before = validatePlan(plan, context);
+    expect(before.ok).toBe(false);
+    expect(before.issues.some((issue) => issue.message.includes('Daily reward total'))).toBe(true);
+
+    plan.sealed.push({
+      id: 'i1',
+      kind: 'interrupt',
+      window: { start: '13:00', end: '14:00' },
+      quest: {
+        ...plan.dungeons[0]!.floors[0]!,
+        id: 'iq1',
+        timer: { kind: 'start-within', minutes: 3 },
+        reward: { xp: 120, gold: 60, keys: 1 },
+      },
+    });
+    const after = validatePlan(plan, context);
+    expect(after.ok).toBe(false);
+    expect(after.issues.some((issue) => issue.message.includes('sealed quests included'))).toBe(true);
+  });
+
+  it('rejects a sealed quest that shares its id with a quest of the day', () => {
+    // The runtime table is keyed by id, so one of the two is swallowed and
+    // the day counts the quest twice.
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'i1',
+      kind: 'hidden-quest',
+      window: { start: '13:00', end: '14:00' },
+      quest: { ...plan.dungeons[0]!.floors[0]!, timer: { kind: 'start-within', minutes: 30 } },
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.message.includes('share its id'))).toBe(true);
+  });
 });
 
 describe('jaccardSimilarity', () => {
@@ -264,6 +349,36 @@ describe('scaleDownPlan', () => {
     expect(fallback.dungeons[0]!.floors[0]!.timer.minutes).toBeLessThan(
       plan.dungeons[0]!.floors[0]!.timer.minutes,
     );
+    const result = validatePlan(fallback, context);
+    expect(result.ok).toBe(true);
+  });
+
+  it('keeps the day prediction in step with the quests it kept', () => {
+    // The validator checks the prediction against the average of the
+    // quests. A fallback that failed its own check was no fallback at all.
+    const plan = validPlan();
+    const fallback = scaleDownPlan(plan, 'standard');
+    const quests = [...fallback.dungeons.flatMap((dungeon) => dungeon.floors), ...fallback.quests];
+    const mean = quests.reduce((sum, quest) => sum + quest.predictedCompletion, 0) / quests.length;
+    expect(Math.abs(fallback.predictions.dayCompletion - mean)).toBeLessThan(0.01);
+    const result = validatePlan(fallback, context);
+    expect(result.issues.some((issue) => issue.path === 'predictions.dayCompletion')).toBe(false);
+  });
+
+  it('keeps the stakes inside the ceiling of the mode it is built for', () => {
+    // The previous plan may have been written for a harder mode. A fallback
+    // that carried the old stakes would fail the validator it is supposed
+    // to pass, and the day would go dark on the one night the model was
+    // unreachable.
+    const plan = validPlan();
+    for (const floor of plan.dungeons[0]!.floors) {
+      floor.stakes = { xp: 180, gold: 90, keys: 1, rankStep: true };
+    }
+    const fallback = scaleDownPlan(plan, 'standard');
+    for (const floor of fallback.dungeons[0]!.floors) {
+      expect(floor.stakes?.xp).toBeLessThanOrEqual(60);
+      expect(floor.stakes?.rankStep).toBeUndefined();
+    }
     const result = validatePlan(fallback, context);
     expect(result.ok).toBe(true);
   });

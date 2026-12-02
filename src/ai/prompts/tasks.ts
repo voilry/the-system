@@ -10,7 +10,7 @@
  * It is the single most important text in the project.
  */
 
-import { PLAN_LIMITS, TIMER_BOUNDS, REWARD_CEILINGS } from '../../engine/budgets';
+import { PLAN_LIMITS, TIMER_BOUNDS, REWARD_CEILINGS, DAILY_REWARD_MULTIPLIER } from '../../engine/budgets';
 import { overrideRules } from '../../engine/overrides';
 import { phaseNote } from '../../engine/taper';
 import type { DayDigest, IntensityMode, PersonaId, UserOverride, WorldPhase } from '../../engine/types';
@@ -52,6 +52,12 @@ export function nightlyPlanningPrompt(options: {
   phase?: WorldPhase;
 }): string {
   const ceilings = REWARD_CEILINGS[options.mode];
+  // The day has a budget of its own, not only a per-quest one.
+  const dailyCeiling = {
+    xp: ceilings.xp * DAILY_REWARD_MULTIPLIER[options.mode],
+    gold: ceilings.gold * DAILY_REWARD_MULTIPLIER[options.mode],
+    keys: ceilings.keys * DAILY_REWARD_MULTIPLIER[options.mode],
+  };
   const override = overrideRules(options.override);
   // The prompt says what code will actually enforce, so the model writes
   // around the override instead of guessing at it.
@@ -104,9 +110,11 @@ ${outputShape}
 - Total daily effort at most ${options.maxDailyEffortMinutes} minutes.
 - Timer minutes between ${TIMER_BOUNDS['start-within'].min} and ${TIMER_BOUNDS['start-within'].max} for start-within, ${TIMER_BOUNDS['finish-by'].min} and ${TIMER_BOUNDS['finish-by'].max} for finish-by. A finish-by quest also carries a deadline clock time.
 - Per quest reward at most xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys}.
+- The whole day pays at most xp ${dailyCeiling.xp}, gold ${dailyCeiling.gold}, keys ${dailyCeiling.keys}, sealed quests included.
 - At most ${PLAN_LIMITS.maxInterruptEventsPerDay} interrupts and ${PLAN_LIMITS.maxQuestionCardsPerDay} question cards a day.
 - Every quest needs a measurable target, a timer inside the bounds, a verification method, a cue, a two-minute version, an identity vote and a need tag.
-- Every quest needs a set of reply lines.
+- Every quest needs a set of reply lines. A quest sealed behind an event needs them too.
+- A sealed event that carries a quest carries a whole quest: target, timer, reward, stakes, cue, two-minute version, identity vote, need tag and reply lines. Its id is its own.
 - An interrupt carries a system line: one or two short sentences with a fact in them ("You have been scrolling for 47 minutes."). No filler, no announcement that the System noticed something.
 - An interrupt that waits on the user's usage does not write the number itself. Code writes the real minutes into the line, so the line says what happened, not what you hoped would happen.
 - The day prediction must match the average of the quest predictions.
@@ -197,8 +205,8 @@ function planTemplate(date: string): string {
       "kind": "hidden-quest | interrupt | question",
       "window": { "start": "HH:mm", "end": "HH:mm" },
       "condition": { "type": "always | scroll-minutes-after | idle-minutes-after | time-after | time-before | completion-count | all-quests-done-by | quest-completed | streak-at-least" },
-      "quest": {},
-      "question": {},
+      "quest": "a whole quest object, when the event carries one",
+      "question": "a whole question card object, when the event carries one",
       "cooldownMinutes": 240,
       "systemLine": "one or two short sentences, for an interrupt, with a fact in them"
     }

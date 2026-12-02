@@ -47,6 +47,8 @@ export default function SpaceScreen(): React.ReactElement {
   const attemptedRef = useRef<string | undefined>(undefined);
   // The question card that was already shown, so it is never shown twice.
   const presentedRef = useRef<string | undefined>(undefined);
+  // The timer that takes the long-press line away again.
+  const contextTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useAppLifecycle();
 
@@ -161,8 +163,18 @@ export default function SpaceScreen(): React.ReactElement {
   const showContext = useCallback(() => {
     const streak = state.economy.streak;
     setContext(streak > 0 ? `${streak} days in a row` : 'No streak yet');
-    setTimeout(() => setContext(undefined), 2600);
+    // One timer at a time. A second long press started a second timer, and
+    // the first one took the line away while the user was still reading it.
+    if (contextTimer.current) clearTimeout(contextTimer.current);
+    contextTimer.current = setTimeout(() => setContext(undefined), 2600);
   }, [state.economy.streak]);
+
+  // The line goes away when the screen does.
+  useEffect(() => {
+    return () => {
+      if (contextTimer.current) clearTimeout(contextTimer.current);
+    };
+  }, []);
 
   return (
     <Screen glow={view.coreState !== 'resting'}>

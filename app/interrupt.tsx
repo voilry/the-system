@@ -78,16 +78,41 @@ export default function InterruptScreen(): React.ReactElement {
     opacity: ripple.value * 0.14,
   }));
 
+  /**
+   * What the screen has to say.
+   *
+   * The takeover is only a choice while the interrupt is waiting for one. An
+   * interrupt that was already answered keeps its runtime in the world, so
+   * the screen has to read the state and not the mere presence: a screen
+   * that offers Accept and Decline for an interrupt the user already
+   * declined is a lie, and the taps do nothing.
+   */
+  const answered = interrupt?.state ?? 'gone';
+
   // The interrupt is gone: it was declined elsewhere, or the notification was
   // stale. The screen still has to let the user out.
-  if (!interrupt) {
+  if (!interrupt || answered !== 'shown') {
+    const copy =
+      answered === 'accepted'
+        ? 'The quest is on your list.'
+        : answered === 'declined'
+          ? 'You said no.'
+          : answered === 'expired'
+            ? 'Too late for that one.'
+            : answered === 'armed'
+              ? 'The System has not asked yet.'
+              : 'Nothing to interrupt.';
     return (
       <View style={styles.screen}>
         <View style={styles.body}>
           <Text variant="display-l" align="center">
-            Nothing to interrupt.
+            {copy}
           </Text>
-          <Button label="Back" onPress={leave} variant="secondary" />
+          <Button
+            label={answered === 'accepted' ? 'Go to today' : 'Back'}
+            onPress={() => leaveScreen(answered === 'accepted' ? '/today' : '/')}
+            variant="secondary"
+          />
         </View>
       </View>
     );

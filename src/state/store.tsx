@@ -537,6 +537,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
             daysMissed,
             digest: current.history[current.history.length - 1],
             memory: { files: memoryRef.current, notes: [] },
+            ...(current.planNotes && current.planNotes.length > 0 ? { notes: current.planNotes } : {}),
           });
           setLastPlanResult(result);
 
@@ -558,6 +559,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
             // A plan that already landed for the day is never overwritten.
             if (previous.plans[date]) return previous;
             const [first, ...rest] = plans;
+            // The notes the validator raised are written into the world: the
+            // next plan is written with them, and so is the one the
+            // background worker writes.
+            const notes = result.notes ?? [];
             // A plan for a later day waits for its date. The day opens when
             // it arrives: opening it the night before would make the day
             // look lived in before the user has touched it, and the
@@ -568,6 +573,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
             if (planWaits(previous, date, now())) {
               return {
                 ...previous,
+                planNotes: notes,
                 plans: stagePlans(previous.plans, [first as Plan, ...rest]),
               };
             }
@@ -579,14 +585,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
             // date. They are not active yet.
             return {
               ...activated,
+              planNotes: notes,
               plans: stagePlans(activated.plans, rest),
             };
           });
 
           // The plan is written but held for the morning. The user gets one
-          // quiet nudge so the morning is not a blank surprise.
+          // quiet nudge so the morning is not a blank surprise. The nudge is
+          // a convenience: a device that will not post it says nothing.
           if (current.settings.revealPlanAt === 'morning' && result.plan) {
-            void notifyPlanReady(result.plan.focus);
+            void notifyPlanReady(result.plan.focus).catch(() => undefined);
           }
         } catch {
           // The provider threw. The starter plan keeps the day running.
@@ -668,7 +676,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         // says where it belongs.
         const card = findQuestionCard(stateRef.current, cardId);
         if (!card) return;
-        const label = answerLabel(card, answer);
+        // The label is read from the filed answer, not from what was typed:
+        // the engine caps a long answer, and the memory has to hold the same
+        // words the world holds.
+        const filed = stateRef.current.questionAnswers.find((entry) => entry.cardId === cardId)?.answer;
+        const label = answerLabel(card, filed ?? answer);
         setMemory((files) => journalAnswer(files, card, label, now()));
       },
       skipQuestion: (cardId) => update((previous) => skipQuestion(previous, cardId)),

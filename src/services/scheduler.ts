@@ -105,8 +105,13 @@ try {
             // The background plan reads the memory too. A plan written
             // without the user's own words is a stranger's plan.
             memory: { files: memory, notes: [] },
+            // The notes the validator raised on the last plan. The worker
+            // reads the world and nothing else, so the notes have to live in
+            // the world for the night plan to see them.
+            ...(world.planNotes && world.planNotes.length > 0 ? { notes: world.planNotes } : {}),
           });
           plans = planned.plans ?? (planned.plan ? [planned.plan] : []);
+          if (planned.notes) world = { ...world, planNotes: planned.notes };
         }
 
         // The world never goes dark. Without a plan, the starter plan runs.

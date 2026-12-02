@@ -124,6 +124,64 @@ function allQuests(plan: Plan): Quest[] {
   return [...plan.dungeons.flatMap((d) => d.floors), ...plan.quests];
 }
 
+/**
+ * The quests carried by sealed events.
+ *
+ * A sealed quest is a quest like any other once its event fires: it is
+ * accepted, run, completed and paid.
+ */
+function sealedQuests(plan: Plan): Quest[] {
+  return plan.sealed.flatMap((event) => (event.quest ? [event.quest] : []));
+}
+
+/**
+ * The economy bounds of one quest.
+ *
+ * A quest carries these whether the user can see it from the start or it is
+ * sealed behind an event that fires later. The reward and the stake of a
+ * sealed quest are paid and lost the same way, so they carry the same
+ * ceilings.
+ *
+ * plan.md 6.3 — code checks the plan against budgets and bounds. plan.md
+ * 8 — "Every quest from every persona still has ... stakes and a reward
+ * inside the ceilings."
+ */
+function questEconomyIssues(
+  quest: Quest,
+  path: string,
+  mode: IntensityMode,
+  issues: ValidationIssue[],
+): void {
+  const ceilings = REWARD_CEILINGS[mode];
+  const stakeCeilings = STAKE_CEILINGS[mode];
+  if (quest.reward.xp > ceilings.xp || quest.reward.gold > ceilings.gold || quest.reward.keys > ceilings.keys) {
+    issues.push({
+      path: `${path}.reward`,
+      message: `Reward exceeds the ${mode} ceiling (xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys})`,
+      severity: 'error',
+    });
+  }
+  if (!quest.stakes) return;
+  if (
+    quest.stakes.xp > stakeCeilings.xp ||
+    quest.stakes.gold > stakeCeilings.gold ||
+    quest.stakes.keys > stakeCeilings.keys
+  ) {
+    issues.push({
+      path: `${path}.stakes`,
+      message: `Stakes exceed the ${mode} ceiling (xp ${stakeCeilings.xp}, gold ${stakeCeilings.gold}, keys ${stakeCeilings.keys})`,
+      severity: 'error',
+    });
+  }
+  if (quest.stakes.rankStep && mode === 'standard') {
+    issues.push({
+      path: `${path}.stakes.rankStep`,
+      message: 'Standard mode never drops a rank',
+      severity: 'error',
+    });
+  }
+}
+
 function containsAny(text: string, phrases: readonly string[]): string | undefined {
   const lower = text.toLowerCase();
   return phrases.find((phrase) => lower.includes(phrase));
@@ -173,8 +231,8 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
   const plan: Plan = { ...(parsed.data as Omit<Plan, 'state'>), state: 'validated' };
   const mode = context.mode;
   const ceilings = REWARD_CEILINGS[mode];
-  const stakeCeilings = STAKE_CEILINGS[mode];
   const quests = allQuests(plan);
+  const sealed = sealedQuests(plan);
 
   /* ---------------- identity ---------------- */
 
@@ -323,33 +381,7 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
         severity: 'warning',
       });
     }
-    if (quest.reward.xp > ceilings.xp || quest.reward.gold > ceilings.gold || quest.reward.keys > ceilings.keys) {
-      issues.push({
-        path: `${path}.reward`,
-        message: `Reward exceeds the ${mode} ceiling (xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys})`,
-        severity: 'error',
-      });
-    }
-    if (quest.stakes) {
-      if (
-        quest.stakes.xp > stakeCeilings.xp ||
-        quest.stakes.gold > stakeCeilings.gold ||
-        quest.stakes.keys > stakeCeilings.keys
-      ) {
-        issues.push({
-          path: `${path}.stakes`,
-          message: `Stakes exceed the ${mode} ceiling (xp ${stakeCeilings.xp}, gold ${stakeCeilings.gold}, keys ${stakeCeilings.keys})`,
-          severity: 'error',
-        });
-      }
-      if (quest.stakes.rankStep && mode === 'standard') {
-        issues.push({
-          path: `${path}.stakes.rankStep`,
-          message: 'Standard mode never drops a rank',
-          severity: 'error',
-        });
-      }
-    }
+    questEconomyIssues(quest, path, mode, issues);
     if (quest.verification === 'usage-data' && context.sharedUsage === false) {
       issues.push({
         path: `${path}.verification`,
@@ -406,7 +438,15 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
     });
   }
 
-  const totals = sumRewards(quests.map((quest) => quest.reward));
+  /**
+   * What the day can pay.
+   *
+   * The sealed quests are counted with the rest: a hidden quest joins the
+   * day when its window opens and an interrupt brings its own quest with it.
+   * The budget is for the whole day, not for the part of it the user can see
+   * from the start.
+   */
+  const totals = sumRewards([...quests, ...sealed].map((quest) => quest.reward));
   const dailyCeiling = {
     xp: ceilings.xp * DAILY_REWARD_MULTIPLIER[mode],
     gold: ceilings.gold * DAILY_REWARD_MULTIPLIER[mode],
@@ -415,7 +455,7 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
   if (totals.xp > dailyCeiling.xp || totals.gold > dailyCeiling.gold || totals.keys > dailyCeiling.keys) {
     issues.push({
       path: 'quests.reward',
-      message: `Daily reward total exceeds the ${mode} daily budget`,
+      message: `Daily reward total exceeds the ${mode} daily budget (xp ${dailyCeiling.xp}, gold ${dailyCeiling.gold}, keys ${dailyCeiling.keys}), sealed quests included`,
       severity: 'error',
     });
   }
@@ -463,6 +503,30 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
       issues.push({
         path: `sealed.${interrupt.id}.condition`,
         message: clockIssue,
+        severity: 'error',
+      });
+    }
+  }
+
+  /**
+   * Every sealed quest carries the same bounds as a quest the user can see
+   * from the start.
+   *
+   * A sealed quest is paid when it is cleared and it loses its stake when it
+   * is dodged, so a reward written outside the ceiling would be a real
+   * payout outside the economy. The daily budget counts them too: a hidden
+   * quest joins the day when its window opens, and an interrupt brings its
+   * own quest with it.
+   */
+  for (const quest of sealed) {
+    questEconomyIssues(quest, `sealed.${quest.id}.quest`, mode, issues);
+    // A sealed quest that shares an id with a quest of the day is the same
+    // quest in two places: the runtime table is keyed by id, so one of them
+    // is swallowed and the day counts it twice.
+    if (ids.has(quest.id)) {
+      issues.push({
+        path: `sealed.${quest.id}.quest.id`,
+        message: 'A sealed quest cannot share its id with a quest of the day',
         severity: 'error',
       });
     }
@@ -792,9 +856,18 @@ export function modeTargetCompletion(mode: IntensityMode): number {
 /**
  * plan.md 6.3b — when the planning call fails, code runs a scaled-down
  * version of the previous plan so the world never goes dark.
+ *
+ * The fallback is built for the mode the user is in now. The previous plan
+ * may have been written for another one: the stakes of a No Mercy day are
+ * above the Standard ceiling, and a Standard day never drops a rank. A
+ * fallback that carries the old numbers would fail the validator it is
+ * supposed to pass, and the day would go dark on the one night the model was
+ * unreachable.
  */
 export function scaleDownPlan(previous: Plan, mode: IntensityMode): Plan {
   const factor = 0.6;
+  const ceilings = REWARD_CEILINGS[mode];
+  const stakeCeilings = STAKE_CEILINGS[mode];
   const scaleQuest = (quest: Quest): Quest => ({
     ...quest,
     timer: {
@@ -802,10 +875,21 @@ export function scaleDownPlan(previous: Plan, mode: IntensityMode): Plan {
       minutes: Math.max(TIMER_BOUNDS[quest.timer.kind]?.min ?? 5, Math.round(quest.timer.minutes * factor)),
     },
     reward: {
-      xp: Math.max(1, Math.round(quest.reward.xp * factor)),
-      gold: Math.max(1, Math.round(quest.reward.gold * factor)),
-      keys: quest.reward.keys,
+      xp: Math.min(ceilings.xp, Math.max(1, Math.round(quest.reward.xp * factor))),
+      gold: Math.min(ceilings.gold, Math.max(1, Math.round(quest.reward.gold * factor))),
+      keys: Math.min(ceilings.keys, quest.reward.keys),
     },
+    ...(quest.stakes
+      ? {
+          stakes: {
+            xp: Math.min(stakeCeilings.xp, quest.stakes.xp),
+            gold: Math.min(stakeCeilings.gold, quest.stakes.gold),
+            keys: Math.min(stakeCeilings.keys, quest.stakes.keys),
+            // Standard mode never drops a rank. The flag is dropped with it.
+            ...(quest.stakes.rankStep && mode !== 'standard' ? { rankStep: true } : {}),
+          },
+        }
+      : {}),
     predictedCompletion: Math.min(1, quest.predictedCompletion + 0.1),
   });
 
@@ -851,6 +935,24 @@ export function scaleDownPlan(previous: Plan, mode: IntensityMode): Plan {
     if (floors.length >= PLAN_LIMITS.minFloors) finalDungeonFloors.set(dungeon.id, floors);
   }
 
+  const keptDungeonFloors = dungeons
+    .filter((dungeon) => finalDungeonFloors.has(dungeon.id))
+    .map((dungeon) => finalDungeonFloors.get(dungeon.id) as Quest[]);
+  const keptQuests = [...keptDungeonFloors.flat(), ...trimmed];
+
+  /**
+   * The day prediction is the average of the quests that are actually in the
+   * plan.
+   *
+   * The validator checks exactly that, and a fallback that fails its own
+   * check is no fallback at all: the day would fall through to the starter
+   * plan and the user's own context would be lost.
+   */
+  const dayPrediction =
+    keptQuests.length === 0
+      ? previous.predictions.dayCompletion
+      : keptQuests.reduce((sum, quest) => sum + quest.predictedCompletion, 0) / keptQuests.length;
+
   return {
     ...previous,
     id: `${previous.id}-fallback`,
@@ -863,7 +965,7 @@ export function scaleDownPlan(previous: Plan, mode: IntensityMode): Plan {
     quests: trimmed,
     dayType: totalMinutes > PLAN_LIMITS.maxDailyEffortMinutes ? 'recovery' : previous.dayType,
     predictions: {
-      dayCompletion: Math.min(1, (previous.predictions.dayCompletion + 0.1) * modeTargetCompletion(mode) * 2),
+      dayCompletion: Math.min(1, dayPrediction),
     },
   };
 }

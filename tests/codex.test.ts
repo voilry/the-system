@@ -14,6 +14,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildPlanningUserPrompt } from '../src/ai/planner';
+import { currencyLine } from '../src/domain/currency';
 import { mulberry32 } from '../src/engine/economy';
 import { STARTER_GATE_POOL } from '../src/engine/gatePool';
 import {
@@ -200,5 +201,30 @@ describe('what the plan reads', () => {
     const prompt = buildPlanningUserPrompt(parts);
     expect(prompt).not.toContain('# What the user has won');
     expect(prompt).not.toContain('# Answers the user gave');
+  });
+
+  it('carries the notes the last plan was warned about', () => {
+    // A warning does not block the day, so without this the code's opinion
+    // of the last plan would never reach the model.
+    const prompt = buildPlanningUserPrompt({
+      ...parts,
+      notes: ['quests.f1.title: Titles are four words or fewer'],
+    });
+    expect(prompt).toContain('# Notes on the last plan');
+    expect(prompt).toContain('Titles are four words or fewer');
+  });
+});
+
+describe('the currency in plain text', () => {
+  it('writes the amounts the way the app shows them', () => {
+    // The overlay and the notification cannot show a glyph, so they write
+    // the name. The numbers are the same numbers.
+    expect(currencyLine({ xp: 40, gold: 20, keys: 1 })).toBe('40 xp · 20 gold · 1 key');
+  });
+
+  it('leaves out what is not there', () => {
+    expect(currencyLine({ xp: 40, gold: 0, keys: 0 })).toBe('40 xp');
+    expect(currencyLine({ xp: 0, gold: 0, keys: 0 })).toBe('');
+    expect(currencyLine(undefined)).toBe('');
   });
 });
