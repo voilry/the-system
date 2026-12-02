@@ -258,6 +258,10 @@ Every file, with a one-line purpose.
 | `tests/budgets.test.ts` | The ledger of the live day: the caps, the hidden quest, the rewrite and the gated tool tier. |
 | `tests/planBook.test.ts` | The plan book: a day that waits for its date and a day that stays in the book. |
 | `tests/provider.test.ts` | The provider: when there is a model to talk to, and which endpoints need no key. |
+| `tests/dodges.test.ts` | The dodge: the stake, the returned quest, the broken chain and the collapse. |
+| `tests/calibration.test.ts` | The calibration verdict the planner and the review read. |
+| `tests/taper.test.ts` | The world phases and the fading of the game layer. |
+| `tests/reviewSchema.test.ts` | The shapes the review and the Awakening have to answer in. |
 
 ### CI
 
@@ -281,7 +285,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 4. A day in the life | done | The example flow is the Space → Today → Quest → interrupt → Complete Day loop. |
 | 5.1 The loop | done | `activatePlan` → play → `closeDay` → plan → the plan waits in the book for its date. A plan written for a later day is staged, not activated: the day opens when the user comes back for it. |
 | 5.2 What Complete Day means | done | `closeDay` seals the day; the tally is per quest; the debrief is optional free text. |
-| 5.3 Day states | done | `planned → active → closed`, plus `missed` in `stateMachines.ts`. |
+| 5.3 Day states | done | `planned → active → closed`, plus `missed` in `stateMachines.ts`. Unfinished quests expire at the close and the stakes apply, but a floor the System kept locked expires without a stake: it does not bill for a door it kept closed. |
 | 5.4 Auto-run and notifications | done | The daily notices are scheduled; the background task closes the day at or after the auto-run time, journals it and plans the next one, falling back to the starter plan if the provider is unreachable; the battery exemption is offered in Settings. Best effort by design. The worker settles the day the user actually left open, not the calendar day. |
 | 5.5 Missed days and return flow | done | `markMissedDays`, `app/return.tsx`, one planning call with `days_missed`. A day that was never opened is missed even when a plan was written for it, because a written plan does not open the day. A day closed in the past does not plan for a day in the past: the next day the user can live is today. |
 | 6.1 What a plan contains | done | Every field is in `src/engine/types.ts` and the zod schema. |
@@ -290,13 +294,13 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 6.3b If the planning call fails | done | `scaleDownPlan` runs the lighter version of the previous plan; `buildStarterPlan` covers the first run. A mid-day rewrite has no fallback: the day stays as it is. |
 | 6.4 Mid-day AI wakes | done | The plan's wake triggers are evaluated by the same condition evaluator the contingency rules use. A trigger rewrites the rest of the day once, inside the budget, and the plan becomes `amended`. The user can also wake the System by setting an override. |
 | 6.5 Random-time behaviour | done | Sealed events carry a window; code rolls the exact moment inside it. |
-| 7.1 Quests | done | Full anatomy, eight states, two timer kinds, quiet-hour pausing, three verification methods. A finish-by quest shows its deadline, not its length, and the two-minute version has its own two-minute clock. |
-| 7.2 Dungeons | done | 2–5 floors, boss last, one active dungeon, collapse and reopen. The floor lock lives in the engine, so a locked floor cannot be accepted or started by any path. |
+| 7.1 Quests | done | Full anatomy, eight states, two timer kinds, quiet-hour pausing, three verification methods. A finish-by quest shows its deadline, not its length, and the two-minute version has its own two-minute clock. A quest can be dodged: the quest screen offers the way out of a quest without doing it, the stakes are on the screen first, and the engine records what the dodge actually cost. |
+| 7.2 Dungeons | done | 2–5 floors, boss last, one active dungeon, collapse and reopen. The floor lock lives in the engine, so a locked floor cannot be accepted or started by any path. The chain's own states run: taking a floor enters the dungeon, clearing a floor moves it on, the boss floor is entered as `boss` and clearing it ends the chain. A chain that is broken by a dodge, or that was not cleared when the day closed, collapses — and the digest says so, so the planner can reopen it smaller. |
 | 7.3 Hidden, event and interrupt quests | done | Sealed events, contingencies, interrupt cap, decline cooldown, quiet hours, native overlay delivery. A sealed quest is a quest like any other once it is revealed: it can be accepted, run, completed and paid, and it counts in the day it belongs to. All three kinds of sealed event fire on their own schedule when they have no rule. The usage conditions — scrolling and idling — are evaluated against the real minutes the phone read, and the System line names the real number. |
 | 7.4 Question cards | done | Five input types, hidden learning reason, daily cap, a real delivery path: the plan's cards are queued on activation, the Space shows them over the top, and a skipped card is never asked again. A card that was already waiting survives a rewrite. |
 | 7.5 Stats, ranks, classes and titles | done | Ranks from the code curve; stat evidence is declared; at most one stat per week is enforced by the cap. The first stats come from the awakening distillation, so they exist from day one. Classes are earned through behavior: the weekly review may award one, the unlock window opens once, and the world bible keeps the list. |
 | 7.6 Personas and voice | done | The System, Sarcastic and Cute; style guides in `core/personas/`. The pre-written reply lines (plan.md 6.1) are picked and shown when a quest ends: on time, late, partial, streak, personal best or dodged. |
-| 8. Intensity modes | done | Three modes, seven-day lock-in when lowering, percentage losses with weekly caps, streak shields. |
+| 8. Intensity modes | done | Three modes, seven-day lock-in when lowering, percentage losses with weekly caps, streak shields. The lock-in starts with the choice in the Awakening. The mode owns what a dodge means: Standard notes it, Hard calls it out and raises the stake, No Mercy raises the stake and hands the same quest back until it is cleared. |
 | 9.1 The five reward layers | done | Instant roll, visible stats, Gate loot, access unlocks, insight line on close. |
 | 9.2 Gacha aimed at effort | done | Keys only from completed quests; the roll lands after the work. |
 | 9.3 Gates | done | Code-owned odds, visible pity, duplicates to shards, no real money. A pull falls back *down* the rarity ladder, never above the drawn rarity. |
@@ -519,6 +523,12 @@ Choices the documents did not specify, or where a lean was needed.
 | 138 | A tick that changes nothing writes nothing. | The stage ticks every thirty seconds. The evaluation hands back the same world when nothing happened, so the app does not write its whole state to the disk on every tick. |
 | 139 | The journal mark is a date, not a count. | The world writes each closed day down to the memory files. The mark that says so lives in the world as a date key, so it survives a restart and keeps working when the history reaches its limit. |
 | 140 | A day is read for the day it belongs to. | The usage digest and the health digest are both windowed to the day that is closing. A day settled late reports its own steps and sleep, not the days in between. |
+| 141 | A quest can be dodged. | plan.md 7.1 and 8: the quest screen offers the way out of a quest without doing it. The stakes are on the screen first, the engine records what the dodge actually cost, and the day marks the floor as dodged. |
+| 142 | The mode owns what a dodge means. | Standard notes it, Hard calls it out and raises the stake, No Mercy raises the stake and hands the same quest back until it is cleared. Every dodge raises the stake by a code-owned step, capped by the mode's ceiling. |
+| 143 | The chain's states run. | plan.md 7.2 and 14.2: taking a floor enters the dungeon, clearing a floor moves it on, the boss floor is entered as `boss`. A chain broken by a dodge, or not cleared when the day closed, collapses — and the digest says so. |
+| 144 | A closed door is not billed. | plan.md 7.3: the stakes are visible before the choice. A floor the System kept locked expires without a stake; the floor that was on the table still costs. |
+| 145 | The lock-in starts with the choice. | plan.md 8: the Awakening picks the mode through the locked action, and the profile patch refuses to carry the mode at all. |
+| 146 | A screen never invents content. | design.md 16.11: with no plan to show, the reveal says there is no plan. It does not fill the beat with words that were in no plan. |
 
 ---
 
@@ -559,7 +569,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. Also clean with `--noUnusedLocals --noUnusedParameters`. |
-| Engine | `npm test` | 367 tests, 20 files, all passing. |
+| Engine | `npm test` | 381 tests, 21 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Re-run after the second audit pass: the export succeeded. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -577,7 +587,7 @@ Choices the documents did not specify, or where a lean was needed.
    the workflow; the log branch and the job summary are not.
 2. **The audit pass continues.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 187 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 196 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen. What is left is
    the on-device pass: the drag gestures, the morning flow, 130% font scale
    and reduced motion.

@@ -96,13 +96,17 @@ export function buildDayDigest(input: DigestInput): DayDigest {
  * plan.md 5.5 edge case — a day the user opened but did nothing in is
  * labelled so the AI does not read it as strong evidence about ability.
  * A quest that was only offered, and then expired at close, is not activity.
+ * A quest that was dodged is: the user made a choice about it, and the
+ * System wrote that choice down.
  */
 export function dayLabel(
   quests: QuestRuntime[],
   day: DayRuntime,
 ): string | undefined {
   const anyActivity = quests.some(
-    (runtime) => runtime.state !== 'offered' && runtime.state !== 'rerolled',
+    (runtime) =>
+      (runtime.state !== 'offered' && runtime.state !== 'rerolled') ||
+      (runtime.declines ?? 0) > 0,
   );
   if (!anyActivity && day.openedAt) return 'opened, no activity';
   return undefined;

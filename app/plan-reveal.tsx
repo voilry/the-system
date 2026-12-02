@@ -65,17 +65,48 @@ export default function PlanRevealScreen(): React.ReactElement {
   const countLabel = floors > 0 ? `${floors} floors` : quests > 0 ? `${quests} quests` : 'A quiet day';
   // The title is the dungeon name when there is one. Without a dungeon the
   // focus takes its place, and the line under it is left empty rather than
-  // repeated.
-  const title = dungeon?.name ?? plan?.focus ?? 'Tomorrow';
+  // repeated. The focus is never empty: the plan is validated before it
+  // reaches the world.
+  const title = dungeon?.name ?? plan?.focus ?? '';
   const description = dungeon ? plan?.focus : undefined;
 
   // The beat plays itself. The button is there for anyone who wants it now.
+  // There is nothing to play when there is no plan, so the screen waits.
   useEffect(() => {
+    if (!plan) return;
     if (entered.current) return;
     entered.current = true;
     const timer = setTimeout(enter, BEAT_MS);
     return () => clearTimeout(timer);
-  }, [enter]);
+  }, [enter, plan]);
+
+  // There is no plan to show. The screen says so plainly and gets out of
+  // the way: it never invents a dungeon to fill the beat.
+  if (!plan) {
+    return (
+      <View style={styles.screen}>
+        <View style={styles.body}>
+          <Animated.View entering={FadeIn.duration(400)}>
+            <Core
+              state="idle"
+              rank={state.economy.rank}
+              size={Math.round(width * 0.38)}
+              accessibilityLabel="No plan"
+            />
+          </Animated.View>
+          <Text variant="display-l" align="center">
+            No plan yet.
+          </Text>
+          <Text variant="body-l" color={colors['text-2']} align="center">
+            The next day is written when the day closes.
+          </Text>
+        </View>
+        <View style={styles.actions}>
+          <Button label="Back" onPress={() => router.replace('/')} variant="primary" />
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.screen}>

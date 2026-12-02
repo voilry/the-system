@@ -13,6 +13,7 @@ import {
   DAY_BUDGET_LIMITS,
   DAY_RULES,
   INTERRUPT_RULES,
+  MODE_RULES,
   NO_BUDGET_USE,
   PLAN_LIMITS,
   TWO_MINUTE_TARGET_MINUTES,
@@ -27,10 +28,12 @@ import { daysSinceStart, phaseForDays, rollOddsFor } from './taper';
 import {
   applyQuestReward,
   closeDayStreak,
+  collapsedDungeonPenalty,
   createEconomy,
   missDayStreak,
   missedDayPenalty,
   questStakesPenalty,
+  raisedQuestStakes,
   rollMultiplier,
   rollTier,
   type Rng,
@@ -62,6 +65,7 @@ import type {
   DebriefInput,
   Dungeon,
   DungeonRuntime,
+  DungeonState,
   EconomyState,
   IntensityMode,
   InterruptRuntime,
@@ -713,17 +717,39 @@ export function activatePlan(state: WorldState, rawPlan: Plan, now: number): Wor
 /**
  * A floor beyond the current one is locked. The rule lives in the engine, so
  * the UI cannot offer a floor the dungeon has not opened yet.
+ *
+ * A floor that was already cleared is never locked: the work is done and the
+ * screen has to show it as done, not as a closed door. A broken chain stays
+ * closed — the floors under it cannot be entered.
  */
 export function isFloorLocked(state: WorldState, quest: Quest | undefined): boolean {
   if (!quest || !quest.floorId) return false;
+  const questRuntime = state.questRuntimes[quest.id];
+  if (questRuntime && (questRuntime.state === 'completed' || questRuntime.state === 'partial')) {
+    return false;
+  }
   const runtime = state.dungeonRuntimes[quest.floorId];
   if (!runtime) return true;
-  if (runtime.state === 'cleared' || runtime.state === 'collapsed') return false;
+  if (runtime.state === 'cleared') return false;
+  // The chain broke: the floors under it are closed for good.
+  if (runtime.state === 'collapsed') return true;
   const dungeon = findDungeon(activePlan(state), quest.floorId);
   if (!dungeon) return false;
   const index = dungeon.floors.findIndex((floor) => floor.id === quest.id);
   if (index < 0) return false;
   return index > runtime.currentFloorIndex;
+}
+
+/**
+ * The chain this floor belongs to broke.
+ *
+ * The screen asks the engine why a floor is closed: a floor under a broken
+ * chain is closed for a different reason than one under a floor that was
+ * never cleared.
+ */
+export function chainBroken(state: WorldState, quest: Quest | undefined): boolean {
+  if (!quest?.floorId) return false;
+  return state.dungeonRuntimes[quest.floorId]?.state === 'collapsed';
 }
 
 export function acceptQuest(state: WorldState, questId: string, now: number): WorldState {
@@ -744,6 +770,8 @@ export function acceptQuest(state: WorldState, questId: string, now: number): Wo
       [questId]: { ...runtime, state: next.state, acceptedAt: now, ...(expiresAt ? { expiresAt } : {}) },
     },
   };
+  // Taking a floor enters the dungeon: the chain's own state moves with it.
+  updated = enterDungeonForFloor(updated, quest);
   updated = emit(updated, 'quest_accepted', 'quest accepted', { questId });
   return updated;
 }
@@ -757,13 +785,14 @@ export function startQuest(state: WorldState, questId: string, now: number): Wor
     if (!next.ok) return state;
     const quest = findQuest(activePlan(state), questId);
     const expiresAt = quest && runtime.expiresAt ? runtime.expiresAt : quest ? computeExpiry(quest, now) : undefined;
-    return {
+    const started: WorldState = {
       ...state,
       questRuntimes: {
         ...state.questRuntimes,
         [questId]: { ...runtime, state: next.state, startedAt: now, ...(expiresAt ? { expiresAt } : {}) },
       },
     };
+    return enterDungeonForFloor(started, quest);
   }
   return state;
 }
@@ -859,27 +888,91 @@ export function declineQuest(state: WorldState, questId: string, now: number): W
   if (!next.ok) return state;
 
   const quest = findQuest(activePlan(state), questId);
+  const mode = state.profile.mode;
+  const rules = MODE_RULES[mode];
+  // plan.md 8 — No Mercy hands the quest back. The dodge is not the end of
+  // the bet: the quest returns and the stakes rise with every dodge.
+  const returns = rules.dodgedQuestReturns;
+  const declines = (runtime.declines ?? 0) + 1;
+
   let economy = state.economy;
+  let paidStakes: QuestReward | undefined;
   // An override voids the stakes. Declining is not a failure today.
   if (quest?.stakes && !overrideRules(state.settings.override).voidStakes) {
+    const stakes = returns
+      ? raisedQuestStakes(quest.stakes, declines - 1, mode)
+      : quest.stakes;
     const penalty = questStakesPenalty(
       economy,
-      quest.stakes,
-      state.profile.mode,
+      stakes,
+      mode,
       weekKey(new Date(now)),
     );
     economy = penalty.economy;
+    // What was actually taken, not what the stake said. The weekly cap and
+    // the purse decide the real number, and the screen shows this one.
+    paidStakes = {
+      xp: penalty.xpLost,
+      gold: penalty.goldLost,
+      keys: Math.max(0, economy.keys - penalty.economy.keys),
+    };
   }
+
+  // plan.md 7.2 — a chain that is broken mid-day collapses there and then.
+  // The quest that comes back is a different matter: the chain waits.
+  const dungeonRuntimes = returns
+    ? state.dungeonRuntimes
+    : collapseDungeon(state.dungeonRuntimes, quest?.floorId, now);
 
   const updated: WorldState = {
     ...state,
     economy,
+    dungeonRuntimes,
     questRuntimes: {
       ...state.questRuntimes,
-      [questId]: { ...runtime, state: next.state },
+      [questId]: {
+        ...runtime,
+        // The quest that comes back is offered again. The state machine never
+        // sees an illegal state: the dodge is validated, and the mode says
+        // the quest stays on the table.
+        state: returns ? 'offered' : next.state,
+        declines,
+        ...(paidStakes ? { paidStakes } : {}),
+      },
     },
   };
-  return emit(updated, 'quest_declined', 'quest declined', { questId });
+  return emit(updated, 'quest_declined', 'quest declined', { questId, declines });
+}
+
+/**
+ * Collapse one chain.
+ *
+ * plan.md 7.2: the floors under a broken chain are closed. The transition
+ * table decides whether the state can move; a dungeon that was never
+ * entered cannot collapse from 'locked'.
+ */
+function collapseDungeon(
+  runtimes: Record<string, DungeonRuntime>,
+  floorId: string | undefined,
+  now: number,
+): Record<string, DungeonRuntime> {
+  if (!floorId) return runtimes;
+  const runtime = runtimes[floorId];
+  if (!runtime) return runtimes;
+  if (runtime.state === 'collapsed' || runtime.state === 'cleared' || runtime.state === 'locked') {
+    return runtimes;
+  }
+  let state: DungeonState = runtime.state;
+  if (state === 'discovered') {
+    const opened = transitionDungeon(state, 'open');
+    if (opened.ok) state = opened.state;
+  }
+  const transition = transitionDungeon(state, 'collapsed');
+  if (!transition.ok) return runtimes;
+  return {
+    ...runtimes,
+    [floorId]: { ...runtime, state: transition.state, collapsedAt: now },
+  };
 }
 
 /**
@@ -895,17 +988,18 @@ export function useTwoMinuteVersion(state: WorldState, questId: string, now: num
 
   const accepted = transitionQuest(runtime.state, 'accepted');
   if (!accepted.ok) return state;
-  const started = transitionQuest(accepted.state, 'in-progress');
-  if (!started.ok) return state;
+  const running = transitionQuest(accepted.state, 'in-progress');
+  if (!running.ok) return state;
 
   const expiresAt = now + TWO_MINUTE_TARGET_MINUTES * MINUTE_MS;
-  return {
+  const quest = findQuest(activePlan(state), questId);
+  const smaller: WorldState = {
     ...state,
     questRuntimes: {
       ...state.questRuntimes,
       [questId]: {
         ...runtime,
-        state: started.state,
+        state: running.state,
         usedTwoMinute: true,
         acceptedAt: runtime.acceptedAt ?? now,
         startedAt: now,
@@ -913,6 +1007,9 @@ export function useTwoMinuteVersion(state: WorldState, questId: string, now: num
       },
     },
   };
+  // The smaller quest still enters the dungeon: the chain moved when the
+  // work was taken on, not when the full version was.
+  return enterDungeonForFloor(smaller, quest);
 }
 
 /** Reroll a quest. A rerolled quest keeps its reward intent but changes framing. */
@@ -947,6 +1044,52 @@ export function rerollQuest(state: WorldState, questId: string, replacement: Que
  * Dungeon progression
  * ------------------------------------------------------------------ */
 
+/**
+ * plan.md 7.2 — the dungeon opens when the user enters it.
+ *
+ * The chain has its own states and they only mean something if they run:
+ * discovered, open, entered, floor-cleared, boss, cleared. Taking a floor
+ * is what moves the dungeon on, so the state is advanced here and not left
+ * at 'discovered' for the whole day.
+ */
+function enterDungeonForFloor(state: WorldState, quest: Quest | undefined): WorldState {
+  if (!quest?.floorId) return state;
+  const dungeon = findDungeon(activePlan(state), quest.floorId);
+  if (!dungeon) return state;
+  const runtime = state.dungeonRuntimes[dungeon.id];
+  if (!runtime) return state;
+
+  const isBoss = bossFloorId(dungeon) === quest.id;
+  let nextState = runtime.state;
+
+  if (nextState === 'discovered') {
+    const opened = transitionDungeon(nextState, 'open');
+    if (opened.ok) nextState = opened.state;
+  }
+  if (nextState === 'open') {
+    const entered = transitionDungeon(nextState, 'entered');
+    if (entered.ok) nextState = entered.state;
+  } else if (nextState === 'floor-cleared') {
+    const entered = transitionDungeon(nextState, isBoss ? 'boss' : 'entered');
+    if (entered.ok) nextState = entered.state;
+  }
+
+  if (nextState === runtime.state) return state;
+  return {
+    ...state,
+    dungeonRuntimes: {
+      ...state.dungeonRuntimes,
+      [dungeon.id]: { ...runtime, state: nextState },
+    },
+  };
+}
+
+/** The floor that ends the chain: the flagged boss floor, or the last one. */
+function bossFloorId(dungeon: Dungeon): string | undefined {
+  const flagged = dungeon.floors.find((floor) => floor.isBoss === true);
+  return (flagged ?? dungeon.floors[dungeon.floors.length - 1])?.id;
+}
+
 function advanceDungeonForFloor(state: WorldState, quest: Quest): WorldState {
   const plan = activePlan(state);
   if (!plan || !quest.floorId) return state;
@@ -964,10 +1107,20 @@ function advanceDungeonForFloor(state: WorldState, quest: Quest): WorldState {
 
   let nextState = runtime.state;
   if (isBoss) {
-    const transition = transitionDungeon(runtime.state, 'cleared');
+    const transition = transitionDungeon(nextState, 'cleared');
     if (transition.ok) nextState = transition.state;
   } else {
-    const transition = transitionDungeon(runtime.state, 'floor-cleared');
+    // The chain's own states run: a cleared floor moves the dungeon on,
+    // whatever it was doing before.
+    if (nextState === 'discovered') {
+      const opened = transitionDungeon(nextState, 'open');
+      if (opened.ok) nextState = opened.state;
+    }
+    if (nextState === 'open') {
+      const entered = transitionDungeon(nextState, 'entered');
+      if (entered.ok) nextState = entered.state;
+    }
+    const transition = transitionDungeon(nextState, 'floor-cleared');
     if (transition.ok) nextState = transition.state;
   }
 
@@ -977,6 +1130,41 @@ function advanceDungeonForFloor(state: WorldState, quest: Quest): WorldState {
   };
 
   return { ...state, dungeonRuntimes };
+}
+
+/**
+ * plan.md 7.2 — a dungeon that is not cleared in time collapses.
+ *
+ * The chain does not stay open after the day is over. A dungeon the user
+ * never entered collapses too: it was on the table and it was not cleared.
+ * The digest says so, and the planner reads it.
+ */
+function collapseDungeons(
+  runtimes: Record<string, DungeonRuntime>,
+  now: number,
+): { runtimes: Record<string, DungeonRuntime>; collapsed: string[] } {
+  const next: Record<string, DungeonRuntime> = {};
+  const collapsed: string[] = [];
+
+  for (const [id, runtime] of Object.entries(runtimes)) {
+    let state = runtime.state;
+    const finished =
+      state === 'locked' || state === 'cleared' || state === 'collapsed' || state === 'abandoned';
+    if (!finished) {
+      if (state === 'discovered') {
+        const opened = transitionDungeon(state, 'open');
+        if (opened.ok) state = opened.state;
+      }
+      const transition = transitionDungeon(state, 'collapsed');
+      if (transition.ok) {
+        state = transition.state;
+        collapsed.push(id);
+      }
+    }
+    next[id] = state === runtime.state ? runtime : { ...runtime, state, collapsedAt: now };
+  }
+
+  return { runtimes: next, collapsed };
 }
 
 /** Open a dungeon so its floors can be entered. */
@@ -1757,11 +1945,24 @@ export function closeDay(
     if (runtime.state === 'completed' || runtime.state === 'partial') continue;
     if (runtime.state === 'declined' || runtime.state === 'expired') continue;
 
+    // A quest that was dodged and came back already paid for the attempt:
+    // the stake was taken at the dodge, not again at the close.
+    const dodgedAndWaiting = (runtime.declines ?? 0) > 0 && runtime.state === 'offered';
+    // A floor the System kept locked was never handed to the user. It
+    // expires without a stake: the System does not charge for a door it
+    // kept closed.
+    const neverOpened = isFloorLocked(state, quest);
+
     const questTransition = transitionQuest(runtime.state, 'expired');
     if (questTransition.ok) {
       questRuntimes[quest.id] = { ...runtime, state: questTransition.state };
     }
-    if (quest.stakes && !overrideRules(state.settings.override).voidStakes) {
+    if (
+      quest.stakes &&
+      !dodgedAndWaiting &&
+      !neverOpened &&
+      !overrideRules(state.settings.override).voidStakes
+    ) {
       const penalty = questStakesPenalty(
         economy,
         quest.stakes,
@@ -1771,6 +1972,21 @@ export function closeDay(
       economy = penalty.economy;
       rankDrop = rankDrop || penalty.rankDrop;
     }
+  }
+
+  // plan.md 7.2 — a dungeon that was not cleared in time collapses. The
+  // mode decides what the collapse costs: in No Mercy the rank slips, in
+  // the other modes the chain simply reopens smaller, and the planner reads
+  // that from the digest.
+  const collapse = collapseDungeons(state.dungeonRuntimes, now);
+  if (collapse.collapsed.length > 0) {
+    const penalty = collapsedDungeonPenalty(
+      economy,
+      state.profile.mode,
+      weekKey(new Date(now)),
+    );
+    economy = penalty.economy;
+    rankDrop = rankDrop || penalty.rankDrop;
   }
 
   const done = quests.filter((quest) => {
@@ -1804,7 +2020,7 @@ export function closeDay(
     quests: quests
       .map((quest) => questRuntimes[quest.id])
       .filter((runtime): runtime is QuestRuntime => Boolean(runtime)),
-    dungeons: Object.values(state.dungeonRuntimes),
+    dungeons: Object.values(collapse.runtimes),
     ...(debrief ? { debrief } : {}),
     ...(options.usage ? { usage: options.usage } : {}),
     ...(options.health ? { health: options.health } : {}),
@@ -1819,6 +2035,8 @@ export function closeDay(
     economy,
     days,
     questRuntimes,
+    // plan.md 7.2 — the chain that was not cleared collapses with the day.
+    dungeonRuntimes: collapse.runtimes,
     plans: trimClosedPlans({ ...state.plans, [date]: { ...plan, state: 'closed' } }),
     history: [...state.history, digest].slice(-WORLD_HISTORY_LIMIT),
     // The day is sealed. An interrupt that never fired belongs to the day it
@@ -2534,8 +2752,18 @@ export function updateSettings(state: WorldState, patch: Partial<Settings>): Wor
   return { ...state, settings: { ...state.settings, ...patch } };
 }
 
+/**
+ * The profile is edited in place, but not the mode.
+ *
+ * plan.md 8: the mode has a lock-in. It is changed through `setMode`, which
+ * enforces the lock, and never through a profile patch — otherwise any
+ * screen that edits the profile could quietly drop the mode.
+ */
 export function updateProfile(state: WorldState, patch: Partial<Profile>): WorldState {
-  return { ...state, profile: { ...state.profile, ...patch } };
+  const next: Profile = { ...state.profile, ...patch };
+  next.mode = state.profile.mode;
+  next.modeLockedUntil = state.profile.modeLockedUntil;
+  return { ...state, profile: next };
 }
 
 /** plan.md 10.7 — world phases across the taper. */

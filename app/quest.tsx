@@ -19,8 +19,9 @@ import { CurrencyChip, Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { currentPlan } from '../src/domain/selectors';
 import { replyLine, replyMomentFor } from '../src/domain/replies';
+import { raisedQuestStakes } from '../src/engine/economy';
 import { formatClock, questProgress, questTimerLabel, remainingMinutes } from '../src/engine/timers';
-import { findQuest, isFloorLocked } from '../src/engine/world';
+import { chainBroken, findQuest, isFloorLocked } from '../src/engine/world';
 import { haptics } from '../src/services/haptics';
 import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
@@ -32,6 +33,7 @@ export default function QuestScreen(): React.ReactElement {
   const { width } = useWindowDimensions();
   const [now, setNow] = useState(Date.now());
   const [celebrate, setCelebrate] = useState(false);
+  const [dodged, setDodged] = useState(false);
 
   const plan = useMemo(() => currentPlan(state, now), [state, now]);
   const quest = useMemo(
@@ -88,6 +90,9 @@ export default function QuestScreen(): React.ReactElement {
   const closed = runtime?.state === 'declined' || runtime?.state === 'expired';
   const partial = runtime?.state === 'partial';
   const locked = isFloorLocked(state, quest);
+  // The chain this floor belongs to broke. The reason a floor is closed is
+  // not always the same one, and the screen says the true one.
+  const broken = chainBroken(state, quest);
   // The two-minute version is a smaller quest with its own title, target and
   // clock. Once it is taken, the screen shows the smaller thing.
   const small = runtime?.usedTwoMinute === true;
@@ -95,6 +100,16 @@ export default function QuestScreen(): React.ReactElement {
   const target = small ? quest.twoMinute.target : quest.target;
   const remaining = runtime ? remainingMinutes(runtime, now) : quest.timer.minutes;
   const progress = running && runtime ? questProgress(runtime, quest, now) : 0;
+
+  // plan.md 8 — every dodge raises the stake. The number the user sees is
+  // the number the next dodge will cost, capped by the mode's own ceiling.
+  const dodgeCount = runtime?.declines ?? 0;
+  const stakes = quest.stakes
+    ? raisedQuestStakes(quest.stakes, dodgeCount, state.profile.mode)
+    : undefined;
+  // No Mercy hands the quest back. The screen has to say so, or the quest
+  // looks like it was never touched.
+  const returned = dodgeCount > 0 && runtime?.state === 'offered';
 
   // One step at a time. Accepting and starting in the same tap started the
   // timer before the user had read the quest.
@@ -137,6 +152,32 @@ export default function QuestScreen(): React.ReactElement {
     haptics.notification('success');
     setCelebrate(true);
   };
+
+  /**
+   * plan.md 7.1 and 8 — the quest can be dodged.
+   *
+   * The stakes are on the screen before the choice is made, so the dodge is
+   * an informed one. The System's line about it is written by the plan; in
+   * Standard the dodge is only noted.
+   */
+  const handleDecline = () => {
+    actions.declineQuest(quest.id);
+    haptics.notification('warning');
+    setDodged(true);
+  };
+
+  // The line for the dodge is read after the fact, so it is taken from the
+  // moment itself rather than from the quest's state.
+  const dodgeLine = useMemo(() => {
+    if (!dodged) return undefined;
+    return replyLine({
+      moment: 'dodged',
+      ...(runtime ? { runtime } : {}),
+      ...(plan ? { plan } : {}),
+      quest,
+      state,
+    });
+  }, [dodged, runtime, plan, quest, state]);
 
   return (
     <View style={styles.screen}>
@@ -192,18 +233,26 @@ export default function QuestScreen(): React.ReactElement {
           {quest.cue}
         </Text>
 
+        {returned ? (
+          // plan.md 8 — No Mercy hands the quest back. The line says it
+          // plainly, and the stake chip below shows the new price.
+          <Text variant="caption" color={colors.ember} align="center">
+            {dodgeCount === 1 ? 'Dodged once. It comes back.' : `Dodged ${dodgeCount} times. It comes back.`}
+          </Text>
+        ) : null}
+
         <View style={styles.chips}>
           {quest.reward.xp + quest.reward.gold + quest.reward.keys > 0 ? (
             <CurrencyChip amounts={quest.reward} tone="reward" />
           ) : null}
-          {quest.stakes ? <CurrencyChip amounts={quest.stakes} tone="stakes" /> : null}
+          {stakes ? <CurrencyChip amounts={stakes} tone="stakes" /> : null}
         </View>
       </Animated.View>
 
       <View style={styles.actions}>
         {locked && !running && !done ? (
           <Text variant="caption" color={colors['text-3']} align="center">
-            The floor above has to be cleared first.
+            {broken ? 'The chain broke here.' : 'The floor above has to be cleared first.'}
           </Text>
         ) : null}
         <Button
@@ -221,6 +270,11 @@ export default function QuestScreen(): React.ReactElement {
             onPress={() => actions.useTwoMinuteVersion(quest.id)}
             variant="secondary"
           />
+        ) : null}
+        {!running && !done && !closed && !locked ? (
+          // The way out of the quest without doing it. The stakes are on
+          // screen, so the choice is informed.
+          <Button label="Decline" onPress={handleDecline} variant="quiet" />
         ) : null}
       </View>
 
@@ -255,6 +309,33 @@ export default function QuestScreen(): React.ReactElement {
           {line ? (
             <Text variant="body" align="center" color={colors['text-2']}>
               {line}
+            </Text>
+          ) : null}
+        </View>
+      </Moment>
+
+      <Moment
+        visible={dodged}
+        importance="small"
+        bloom={colors.clay}
+        haptic="warning"
+        onDone={() => {
+          setDodged(false);
+          leaveScreen('/today');
+        }}
+      >
+        <View style={styles.celebration}>
+          <Text variant="display-m" align="center" color={colors.bone}>
+            Dodged.
+          </Text>
+          {runtime?.paidStakes ? (
+            // What the dodge actually cost. The engine knows: the mode's
+            // multiplier, the weekly cap and the purse all applied.
+            <CurrencyChip amounts={runtime.paidStakes} tone="stakes" />
+          ) : null}
+          {dodgeLine ? (
+            <Text variant="body" align="center" color={colors['text-2']}>
+              {dodgeLine}
             </Text>
           ) : null}
         </View>

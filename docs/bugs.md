@@ -201,6 +201,15 @@ the history survives context loss.*
 | B-185 | engine/world | Every tick wrote the whole world to the disk | Fixed |
 | B-186 | state/store, services/scheduler | The journal marker was a counter, and the world stopped writing days down | Fixed |
 | B-187 | services/signals, native, native/system-native | The health digest reported today's steps for a day settled late | Fixed |
+| B-188 | app/quest, domain/replies | The user could never decline a quest | Fixed |
+| B-189 | engine/world, engine/economy | No Mercy never brought the dodged quest back | Fixed |
+| B-190 | engine/world | The dungeon state machine never ran | Fixed |
+| B-191 | engine/world, engine/economy | A dungeon never collapsed | Fixed |
+| B-192 | domain/replies | Hard never called out a dodge | Fixed |
+| B-193 | engine/world | The System billed for floors it kept locked | Fixed |
+| B-194 | app/plan-reveal | The reveal invented a plan | Fixed |
+| B-195 | app/awakening, engine/world | The lock-in never started | Fixed |
+| B-196 | engine/world | A cleared floor could be shown as locked | Fixed |
 
 ---
 
@@ -4283,5 +4292,242 @@ the day is passed to it. The change mirrors `getUsageDigest` exactly.
 
 **Verification.** `npx tsc --noEmit`; the Kotlin cannot be compiled on this
 machine — it is listed in `docs/build-status.md` §5.
+
+---
+
+## B-188 — The user could never decline a quest
+
+**File:** `app/quest.tsx`, `src/domain/replies.ts`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §7.1 lists `declined` as one of the four ways a quest
+ends, §8 gives every mode a row for the dodged quest, and §14.1 lists
+`quest_declined` as a signal. The engine had `declineQuest`, the store had
+the action, the plan wrote the "dodged" reply line — and no screen ever
+called it. A quest could only be accepted, started, half done or completed.
+The whole dodged-quest half of the design was unreachable: no dodge, no
+stakes, no call-out, no "skipped" line, no signal.
+
+**Root cause.** The engine was written from the plan document and the screen
+was written from design.md §15.3, which lists the primary action and the
+two-minute pill and says nothing about refusing. The two were never checked
+against each other.
+
+**Fix.** The quest screen offers the way out of a quest without doing it: a
+quiet **Decline** at the bottom, below the two-minute version, shown only
+while the quest is still on the table. The stakes are on the screen before
+the choice is made, so the dodge is informed. The engine records what the
+dodge actually cost (`paidStakes`), the System's line for it is written by
+the plan, and the Today screen marks the floor as dodged so the day reads
+honestly.
+
+**Verification.** `npx tsc --noEmit`; `tests/dodges.test.ts` covers the
+dodge, the stake and the record of what was paid.
+
+---
+
+## B-189 — No Mercy never brought the dodged quest back
+
+**File:** `src/engine/world.ts`, `src/engine/economy.ts`,
+`src/engine/budgets.ts`, `src/engine/types.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §8, the "Dodged quest" row: Standard notes it, Hard
+calls it out and raises the stakes, No Mercy raises the stakes **and the
+same quest returns until it is cleared**. `MODE_RULES.dodgedQuestReturns`
+was written, typed, and read by nothing. A dodged quest was gone for the
+day in every mode.
+
+**Root cause.** The mode rules were written as a table of what the modes
+*mean*. Only the parts that had an engine behind them — the stake
+multiplier — were ever wired to the behaviour.
+
+**Fix.** A dodge is counted. In No Mercy the quest goes back on the table
+in the `offered` state with the count attached, and it stays there until it
+is cleared. Every dodge raises the stake by a code-owned step, capped by the
+mode's own stake ceiling, so the same bet is never offered twice at the same
+price. The close does not take the same stake a second time for the attempt
+that was already paid for. A dodge is activity: the day is not labelled
+"opened, no activity" when the user made a choice about a quest.
+
+**Verification.** `npx tsc --noEmit`; `tests/dodges.test.ts` covers the
+return, the rising stake, the ceiling and the single payment.
+
+---
+
+## B-190 — The dungeon state machine never ran
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §14.2 lists the dungeon states: locked, discovered,
+open, entered, floor-cleared, boss, cleared, collapsed, abandoned. The
+transition table was written and tested. In the app, a dungeon was created
+as `discovered` and stayed `discovered` for the whole day: `openDungeon` was
+never called, and the transition out of `discovered` into `entered` was
+illegal, so clearing a floor could not move the chain. Every digest the
+planner ever read said the dungeon was `discovered`, whether the user had
+cleared the boss or touched nothing.
+
+**Root cause.** The state machine was written as a table, and the code that
+had to *drive* it was never written. `openDungeon` existed and had no
+caller.
+
+**Fix.** The chain's states now run. Taking a floor enters the dungeon
+(discovered → open → entered), clearing a floor moves it on
+(entered → floor-cleared), the boss floor is entered as `boss` and clearing
+it ends the chain as `cleared`. The floor index and the state move together,
+so the lock and the state can never disagree.
+
+**Verification.** `npx tsc --noEmit`; `tests/dodges.test.ts` covers the
+chain's progress and the cleared chain at the close.
+
+---
+
+## B-191 — A dungeon never collapsed
+
+**File:** `src/engine/world.ts`, `src/engine/economy.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §7.2: "A dungeon that is not cleared in time collapses.
+Depending on mode, the consequence is that it reopens smaller, or the user's
+rank slips." Nothing collapsed. A chain that was broken in the middle of the
+day left its remaining floors locked with no reason given, and a chain that
+was never cleared simply ended with the day, with the digest saying
+`discovered`.
+
+**Root cause.** Same as B-190: the failure rule was written in the
+document and never in the engine.
+
+**Fix.** Two moments collapse a chain, both code-owned:
+- A floor that is dodged breaks the chain there and then. The floors under
+  it are closed, and the screen says the chain broke.
+- A chain that was not cleared when the day closes collapses with the day.
+  The digest says so, and the planner reads it.
+
+The mode decides what the collapse costs. In No Mercy the rank slips; in the
+other modes the chain reopens smaller, and that is the planner's job — the
+digest is the evidence.
+
+**Verification.** `npx tsc --noEmit`; `tests/dodges.test.ts` covers the
+mid-day break, the close-time collapse and the cleared chain.
+
+---
+
+## B-192 — Hard never called out a dodge
+
+**File:** `src/domain/replies.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §8: in Standard a dodged quest is "Noted"; in Hard and
+No Mercy it is "Called out". `MODE_RULES.callsOutDodges` was written and
+read by nothing, so the "dodged" reply line was treated the same in every
+mode — and the line was never spoken anyway, because the quest screen had
+no way to dodge a quest (B-188).
+
+**Root cause.** The reply lines were written per moment, not per mode. The
+mode's opinion about a dodge had nowhere to live.
+
+**Fix.** The mode owns whether the System rubs it in. The dodged line is
+written by the plan and spoken only in the modes that call out dodges; in
+Standard the dodge is noted by the stake, not by a line.
+
+**Verification.** `npx tsc --noEmit`; `tests/replies.test.ts` covers both
+sides of the rule.
+
+---
+
+## B-193 — The System billed for floors it kept locked
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** At the close of the day every unfinished quest expired and its
+stake was taken — including the floors under a floor the user had not
+cleared yet. Those floors were never open: the System itself had kept them
+locked, and their stakes were never shown to the user. A user who cleared
+the first floor of a three-floor chain was charged for the two floors they
+were not allowed to enter.
+
+**Root cause.** The close walked the day's quest list and charged every
+quest that was not finished. It did not ask whether the quest had ever been
+handed to the user.
+
+**Fix.** A floor the System kept locked expires without a stake. The floor
+that was on the table still costs: that one was the user's to take. The
+engine asks the same question the screen asks — `isFloorLocked` — so the
+two can never disagree about what was open.
+
+**Verification.** `npx tsc --noEmit`; `tests/dodges.test.ts` covers the
+locked floor and the open one at the same close.
+
+---
+
+## B-194 — The reveal invented a plan
+
+**File:** `app/plan-reveal.tsx`
+**Status:** Fixed
+
+**Symptom.** The Plan reveal shows the dungeon name, a line and the number
+of floors. Opened with no plan to show, it displayed the title "Tomorrow"
+and the count "A quiet day" — words that were not in any plan and described
+nothing. The route is reachable without a plan: a plan for a date in the
+past is never written, and a day that is still open holds the next one back.
+
+**Root cause.** The screen had a default for every field and no state for
+"there is nothing here". The defaults read like content.
+
+**Fix.** With no plan the screen says so plainly — "No plan yet." and one
+line about when the next day is written — and offers the way back. It never
+invents a dungeon to fill the beat, and the automatic beat does not play
+when there is nothing to show.
+
+**Verification.** `npx tsc --noEmit`; the screen was read against
+design.md §16.11 (no placeholder tone) and §16.4 (short, real copy).
+
+---
+
+## B-195 — The lock-in never started
+
+**File:** `app/awakening.tsx`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §8: "Once the user picks Hard or No Mercy they cannot
+drop down for 7 days." The Awakening is where the mode is picked, and it
+wrote the mode straight into the profile. The lock lives in the mode's own
+fields, so the first commitment — the one the whole ritual is about — set
+no lock at all. The user could pick No Mercy in the Awakening and be in
+Standard a minute later.
+
+**Root cause.** The profile patch was a blind merge and the Awakening used
+it for everything, the mode included.
+
+**Fix.** The Awakening goes through the locked action, so the seven days
+start with the choice. The profile patch itself now refuses to carry the
+mode: the mode is changed through `setMode`, which enforces the lock, and
+nowhere else.
+
+**Verification.** `npx tsc --noEmit`; `tests/dodges.test.ts` covers the
+patch refusing the mode; the lock itself was already covered.
+
+---
+
+## B-196 — A cleared floor could be shown as locked
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** `isFloorLocked` looked only at the chain, never at the quest.
+A floor that had been cleared and a floor that was closed were the same
+thing to it, so a screen that asked "is this floor locked?" about a cleared
+floor got "yes" whenever the chain had broken. The work the user had done
+was hidden behind a lock.
+
+**Root cause.** The lock answers "may this floor be entered", and the
+question was asked about floors that could not be entered anyway.
+
+**Fix.** A floor that was cleared is never locked, and a chain that broke
+keeps the floors under it closed. The engine answers both questions, so
+the screen shows the right one.
 
 

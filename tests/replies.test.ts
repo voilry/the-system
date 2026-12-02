@@ -41,7 +41,8 @@ describe('the reply lines', () => {
   });
 
   it('picks the dodged line for a declined quest', () => {
-    const state = start();
+    // plan.md 8 — Hard calls a dodge out. Standard only notes it.
+    const state = { ...start(), profile: { ...start().profile, mode: 'hard' as const } };
     const plan = state.plans['2026-01-01'];
     const quest = plan!.dungeons[0]!.floors[0]!;
     const line = replyLine({
@@ -52,6 +53,22 @@ describe('the reply lines', () => {
       state,
     });
     expect(line).toBe('Skipped.');
+  });
+
+  it('keeps the dodge quiet in Standard', () => {
+    // plan.md 8 — Standard notes the dodge. The line is written, but the
+    // System does not rub it in.
+    const state = start();
+    const plan = state.plans['2026-01-01'];
+    const quest = plan!.dungeons[0]!.floors[0]!;
+    const line = replyLine({
+      moment: 'dodged',
+      runtime: runtime({ state: 'declined' }),
+      plan,
+      quest,
+      state,
+    });
+    expect(line).toBeUndefined();
   });
 
   it('picks the partial line for a half-cleared quest', () => {

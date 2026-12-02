@@ -371,6 +371,21 @@ export interface QuestRuntime {
   usedTwoMinute?: boolean;
   /** Set when the quest came from sealed content. */
   sealed?: boolean;
+  /**
+   * How many times the user dodged this quest today.
+   *
+   * plan.md 8: in No Mercy the same quest comes back until it is cleared.
+   * The count is what raises the stakes and what tells the System that the
+   * dodge was a choice.
+   */
+  declines?: number;
+  /**
+   * What the last dodge actually cost.
+   *
+   * The engine knows the exact numbers — the mode's multiplier, the weekly
+   * cap and what was in the purse. The screen shows this, never a guess.
+   */
+  paidStakes?: QuestReward;
 }
 
 export interface DungeonRuntime {

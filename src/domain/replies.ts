@@ -13,6 +13,7 @@
 
 import type { Plan, Quest, QuestRuntime, ReplyLineSet } from '../engine/types';
 import type { WorldState } from '../engine/world';
+import { MODE_RULES } from '../engine/budgets';
 
 /** The six moments a quest can end in. */
 export type ReplyMoment =
@@ -72,7 +73,13 @@ export function replyLine(context: ReplyContext): string | undefined {
   const lines: ReplyLineSet | undefined = plan?.replyLines[quest.id];
   if (!lines) return undefined;
 
-  if (moment === 'dodged') return lines.dodged;
+  if (moment === 'dodged') {
+    // plan.md 8 — Standard notes a dodge; Hard and No Mercy call it out.
+    // The mode owns whether the System rubs it in, so the line is written
+    // but not spoken when the mode only notes it.
+    if (state && !MODE_RULES[state.profile.mode].callsOutDodges) return undefined;
+    return lines.dodged;
+  }
 
   if (moment === 'partial') return lines.partial;
 

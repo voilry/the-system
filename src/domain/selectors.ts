@@ -78,7 +78,8 @@ export function isLivePlan(plan: Plan): boolean {
 export function nextPlan(state: WorldState, now: number): Plan | undefined {
   const tomorrow = addDaysKey(dateKey(new Date(now)), 1);
   const written = state.plans[tomorrow];
-  if (written) return written;
+  // A closed plan is history, not the next thing to live.
+  if (written && written.state !== 'closed') return written;
   const dates = Object.keys(state.plans).sort();
   for (let index = dates.length - 1; index >= 0; index -= 1) {
     const key = dates[index];

@@ -113,6 +113,15 @@ export const STAKE_CEILINGS: Record<IntensityMode, QuestReward> = {
 /** Weekly cap for quest-level stakes, applied in every mode. */
 export const QUEST_STAKE_WEEKLY_CAP = 0.25;
 
+/**
+ * How much a dodge raises the stakes.
+ *
+ * plan.md 8: in No Mercy the same quest comes back until it is cleared, and
+ * the stakes are raised. Each dodge adds this fraction of the written
+ * stake, capped by the mode's stake ceiling.
+ */
+export const DODGE_STAKE_STEP = 0.25;
+
 /** Daily totals may not exceed this multiple of the per-quest ceiling. */
 export const DAILY_REWARD_MULTIPLIER: Record<IntensityMode, number> = {
   standard: 6,

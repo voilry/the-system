@@ -21,7 +21,7 @@ import { Dock, Screen, routeFor } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
 import { currentPlan } from '../src/domain/selectors';
 import { formatTimeOfDay, questTimerLabel } from '../src/engine/timers';
-import { isFloorLocked } from '../src/engine/world';
+import { chainBroken, isFloorLocked } from '../src/engine/world';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 import type { Quest } from '../src/engine/types';
@@ -36,6 +36,10 @@ export default function TodayScreen(): React.ReactElement {
   const dungeonFinished = runtime?.state === 'cleared' || runtime?.state === 'collapsed';
 
   const floors = dungeon?.floors ?? [];
+
+  // plan.md 7.2 — a chain that broke mid-day says so. The floors under it
+  // are closed, and the screen does not pretend the day is still a chain.
+  const broken = dungeon ? chainBroken(state, dungeon.floors[0]) : false;
 
   // The boss floor is the flagged one, or the last floor when none is flagged.
   const bossId = useMemo(() => {
@@ -111,6 +115,13 @@ export default function TodayScreen(): React.ReactElement {
           </Text>
         ) : null}
 
+        {broken ? (
+          // The chain broke. One line, no scolding: the facts are enough.
+          <Text variant="caption" color={colors.clay}>
+            The chain broke.
+          </Text>
+        ) : null}
+
         {plan.amendedAt ? (
           // The day was rewritten mid-flight. The user should know that the
           // plan in front of them is not the one they woke up to.
@@ -166,6 +177,9 @@ function Floor({
 }): React.ReactElement {
   const cleared = state === 'completed' || state === 'partial';
   const current = state === 'accepted' || state === 'in-progress';
+  // A dodged floor is not cleared and not locked: it is done with. The
+  // caption says so, because the shape alone cannot.
+  const dodged = state === 'declined';
 
   const background = locked
     ? colors['surface-1']
@@ -175,7 +189,9 @@ function Floor({
         ? colors['ember-container']
         : current
           ? colors.bone
-          : colors['surface-2'];
+          : dodged
+            ? colors['surface-1']
+            : colors['surface-2'];
 
   const textColor = current ? colors.ink : colors['text-1'];
   const secondary = current ? colors.ink : colors['text-2'];
@@ -189,7 +205,9 @@ function Floor({
       ? `${quest.title}, cleared`
       : current
         ? `${quest.title}, in progress, ${questTimerLabel(quest)}`
-        : `${quest.title}, ${questTimerLabel(quest)}`;
+        : dodged
+          ? `${quest.title}, dodged`
+          : `${quest.title}, ${questTimerLabel(quest)}`;
 
   return (
     <Animated.View entering={FadeIn.duration(220).delay(index * 50)}>
@@ -205,7 +223,7 @@ function Floor({
             backgroundColor: background,
             borderRadius: radii['r-lg'],
             transform: [{ scale }],
-            opacity: cleared ? 0.9 : 1,
+            opacity: cleared ? 0.9 : dodged ? 0.75 : 1,
           },
         ]}
       >
@@ -220,9 +238,13 @@ function Floor({
           <Text variant="title" color={locked ? colors['text-2'] : textColor}>
             {quest.title}
           </Text>
-          {!locked ? (
+          {!locked && !dodged ? (
             <Text variant="caption" color={secondary}>
               {quest.target.value} {quest.target.unit} · {questTimerLabel(quest)}
+            </Text>
+          ) : dodged ? (
+            <Text variant="caption" color={colors['text-3']}>
+              Dodged.
             </Text>
           ) : (
             <Text variant="caption" color={colors['text-3']}>

@@ -9,12 +9,14 @@
  */
 
 import {
+  DODGE_STAKE_STEP,
   LEVEL_CURVE,
   MODE_RULES,
   QUEST_STAKE_WEEKLY_CAP,
   RANK_THRESHOLDS,
   ROLL_MULTIPLIER,
   ROLL_ODDS,
+  STAKE_CEILINGS,
 } from './budgets';
 import type { EconomyState, IntensityMode, QuestReward, Rank, RollTier } from './types';
 
@@ -343,6 +345,55 @@ export function questStakesPenalty(
   return {
     ...result,
     economy: { ...result.economy, keys: economy.keys - keys },
+  };
+}
+
+/**
+ * plan.md 7.2 — the consequence of a collapsed dungeon.
+ *
+ * A chain that was not cleared in time either reopens smaller or costs the
+ * user a rank step, depending on the mode. The reopen is the planner's job:
+ * the digest says the dungeon collapsed and the next plan is written from
+ * that. The rank slip is code, because the mode owns it.
+ */
+export function collapsedDungeonPenalty(
+  economy: EconomyState,
+  mode: IntensityMode,
+  weekKey: string,
+): PenaltyResult {
+  const rules = MODE_RULES[mode];
+  if (!rules.rankCanDrop) {
+    return { economy, xpLost: 0, goldLost: 0, rankDrop: false, absorbed: false };
+  }
+  return applyPenalty(economy, {
+    xp: 0,
+    gold: 0,
+    rankStep: true,
+    weekKey,
+    weeklyCutCap: QUEST_STAKE_WEEKLY_CAP,
+  });
+}
+
+/**
+ * plan.md 8 — the stakes rise with every dodge.
+ *
+ * The quest that comes back is not the same bet as the first time: the
+ * System raises the stake each time the user puts it down. The ceiling is
+ * the mode's own stake ceiling, so the rise never breaks the plan's caps.
+ */
+export function raisedQuestStakes(
+  stakes: { xp: number; gold: number; keys: number; rankStep?: boolean },
+  declines: number,
+  mode: IntensityMode,
+): { xp: number; gold: number; keys: number; rankStep?: boolean } {
+  if (declines <= 0) return stakes;
+  const factor = 1 + DODGE_STAKE_STEP * declines;
+  const ceiling = STAKE_CEILINGS[mode];
+  return {
+    ...stakes,
+    xp: Math.min(ceiling.xp, Math.round(stakes.xp * factor)),
+    gold: Math.min(ceiling.gold, Math.round(stakes.gold * factor)),
+    keys: Math.min(ceiling.keys, stakes.keys),
   };
 }
 

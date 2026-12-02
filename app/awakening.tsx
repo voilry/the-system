@@ -94,9 +94,13 @@ export default function AwakeningScreen(): React.ReactElement {
       schedule,
       failures,
       persona,
-      mode,
       onboarded: true,
     });
+    // plan.md 8 — the lock-in starts here. Picking Hard or No Mercy in the
+    // Awakening means the mode cannot be dropped for seven days, so the
+    // choice goes through the locked action and not through the profile
+    // patch.
+    actions.setMode(mode);
     actions.updateSettings({
       completeDayTime: closeTime,
       planLengthDays: planLength,
