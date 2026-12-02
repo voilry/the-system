@@ -19,7 +19,7 @@ const worker = vi.hoisted(() => ({
   world: undefined as unknown,
   memory: undefined as unknown,
   saved: [] as Array<{ world: unknown; memory: unknown }>,
-  planNextDay: vi.fn(async () => {
+  planNextDay: vi.fn(async (): Promise<unknown> => {
     throw new Error('the model is unreachable');
   }),
 }));
@@ -113,6 +113,32 @@ describe('the auto-run worker', () => {
     const saved = worker.saved[0]?.world as WorldState;
     expect(saved.plans[TOMORROW]).toBeDefined();
     expect(saved.plans[TOMORROW]?.state).toBe('validated');
+  });
+
+  it('fills in the day the model did not write', async () => {
+    // The model answered with one day of a two-day request. The night that
+    // was written in the background is the night the app would have written:
+    // both days are in the book.
+    const world = openWorld(true);
+    worker.world = {
+      ...world,
+      settings: { ...world.settings, planLengthDays: 2 },
+    };
+    const written = validPlan({ date: TOMORROW });
+    worker.planNextDay.mockImplementation(async () => ({
+      ok: true,
+      plan: written,
+      plans: [written],
+      issues: [],
+      usedFallback: false,
+      attempts: 1,
+    }));
+
+    await runWorker();
+
+    const saved = worker.saved[0]?.world as WorldState;
+    expect(saved.plans[TOMORROW]?.focus).toBe(written.focus);
+    expect(saved.plans[addDaysKey(TOMORROW, 1)]).toBeDefined();
   });
 
   it('does not close anything when the user turned auto-run off', async () => {

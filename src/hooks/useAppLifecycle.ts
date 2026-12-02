@@ -21,7 +21,7 @@ import {
   type EventContext,
   type WorldState,
 } from '../engine/world';
-import { dateKey } from '../engine/timers';
+import { dateKey, nextWakeDateKey } from '../engine/timers';
 import {
   buildDelivery,
   deliverInterrupt,
@@ -30,6 +30,7 @@ import {
 } from '../services/interrupts';
 import {
   cancelAll,
+  cancelPlanNotice,
   cancelUncompletedDayNotice,
   configureNotifications,
   requestNotificationPermission,
@@ -105,6 +106,23 @@ export function useAppLifecycle(): void {
     [state.days],
   );
 
+  /**
+   * The morning notice announces a plan.
+   *
+   * It is only true when the plan for the morning it would fire in is in the
+   * book. A day that was left open has no plan behind it, so the notice is
+   * taken back and the uncompleted-day notice takes its place: the user is
+   * told to close the day, not that floors are waiting.
+   *
+   * The notice is a daily trigger, so it is armed and withdrawn as the book
+   * changes: the plan for the next morning is written in the evening, and
+   * the notice is armed then.
+   */
+  const morningHasPlan = useMemo(() => {
+    const key = nextWakeDateKey(new Date(), state.settings.wakeTime);
+    return Boolean(state.plans[key]);
+  }, [state.plans, state.settings.wakeTime]);
+
   // Notifications and auto-run follow the settings.
   useEffect(() => {
     if (!ready) return;
@@ -119,7 +137,13 @@ export function useAppLifecycle(): void {
         if (state.settings.notifications && !silent) {
           const granted = await requestNotificationPermission();
           if (granted && !cancelled) {
-            await schedulePlanNotice(state.settings.wakeTime);
+            if (morningHasPlan) {
+              await schedulePlanNotice(state.settings.wakeTime);
+            } else {
+              // There is no plan for the morning the notice would announce.
+              // The notice would say the plan is live, and it would be wrong.
+              await cancelPlanNotice();
+            }
             if (hasOpenDay) {
               await scheduleUncompletedDayNotice(state.settings.completeDayTime);
             } else {
@@ -128,8 +152,16 @@ export function useAppLifecycle(): void {
               await cancelUncompletedDayNotice();
             }
           }
-        } else if (silent) {
-          await cancelAll();
+        } else {
+          // The notices are off, or the user asked for silence. The daily
+          // notices are taken back: a setting that does not stop the notices
+          // is not a setting.
+          await cancelPlanNotice();
+          await cancelUncompletedDayNotice();
+          if (silent) {
+            // Silence takes the interrupts' notices with it.
+            await cancelAll();
+          }
         }
       } catch {
         // A device that will not schedule a notice must not take the rest
@@ -148,7 +180,7 @@ export function useAppLifecycle(): void {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, state.settings.notifications, state.settings.autoRun, state.settings.wakeTime, state.settings.completeDayTime, state.settings.override, hasOpenDay]);
+  }, [ready, state.settings.notifications, state.settings.autoRun, state.settings.wakeTime, state.settings.completeDayTime, state.settings.override, hasOpenDay, morningHasPlan]);
 
   // Expire timers and evaluate sealed content whenever the app comes back.
   useEffect(() => {

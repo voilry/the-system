@@ -140,15 +140,15 @@ Every file, with a one-line purpose.
 | `src/engine/validator.ts` | Bounds, budgets, safety floor, anti-repetition, scaled-down fallback. |
 | `src/engine/economy.ts` | XP curve, levels, ranks, rolls, rewards, penalties, streak. |
 | `src/engine/stateMachines.ts` | Quest, dungeon, day and plan transition tables. |
-| `src/engine/timers.ts` | Clock helpers, local date keys, quiet hours, expiry, date and week keys. |
+| `src/engine/timers.ts` | Clock helpers, local date keys, quiet hours, expiry, date and week keys, the morning a notice is about. |
 | `src/engine/gates.ts` | Rarity odds, pity, duplicates to shards, the guaranteed shard-exchange pull. |
 | `src/engine/gatePool.ts` | The starter Gate pool, the merge with the AI's pool, and the codex sets the pool implies. |
 | `src/engine/overrides.ts` | The user overrides: what each one voids, holds back or quiets, and what the planner writes around it. |
 | `src/engine/planIds.ts` | The day-scoped identifiers: which ids belong to one day, and the renaming that keeps two days in the book from sharing one runtime table. |
-| `src/engine/planBook.ts` | The plan book: how a day written ahead of time waits for its date. |
+| `src/engine/planBook.ts` | The plan book: how a day written ahead of time waits for its date, and how the days a request did not answer are filled in. |
 | `src/engine/market.ts` | Prices, purchases and market effects. |
 | `src/engine/digest.ts` | The day digest compiled for the planner. |
-| `src/engine/calibration.ts` | Scores the closed days against the mode's target and writes the verdict the planner reads. |
+| `src/engine/calibration.ts` | Scores the last fourteen closed days against the mode's target and writes the verdict the planner reads. |
 | `src/engine/taper.ts` | The world phases and the fading of the game layer (plan.md 9.6, 10.7). |
 | `src/engine/reviewSchema.ts` | The shapes the weekly review and the Awakening hand back, with the bounds code owns (plan.md 10.1, 10.6, 13, 17). |
 | `src/engine/starterPlan.ts` | The locally authored plan used when no model is reachable. |
@@ -293,10 +293,10 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 5.1 The loop | done | `activatePlan` → play → `closeDay` → plan → the plan waits in the book for its date. A plan written for a later day is staged, not activated: the day opens when the user comes back for it. |
 | 5.2 What Complete Day means | done | `closeDay` seals the day; the tally is per quest; the debrief is optional free text. The screen never claims the day is closed before the button that closes it has been pressed. |
 | 5.3 Day states | done | `planned → active → closed`, plus `missed` in `stateMachines.ts`. Unfinished quests expire at the close and the stakes apply, but a floor the System kept locked expires without a stake: it does not bill for a door it kept closed. |
-| 5.4 Auto-run and notifications | done | The daily notices are scheduled; the background task closes the day at or after the auto-run time, journals it and plans the next one, falling back to the starter plan if the provider is unreachable; the battery exemption is offered in Settings. Best effort by design. The worker settles the day the user actually left open, not the calendar day. It reads the auto-run setting before it closes anything, it writes the world down even when the model call fails, and Settings says whether the worker is really registered. |
+| 5.4 Auto-run and notifications | done | The daily notices are scheduled; the background task closes the day at or after the auto-run time, journals it and plans the next one, falling back to the starter plan if the provider is unreachable; the battery exemption is offered in Settings. Best effort by design. The worker settles the day the user actually left open, not the calendar day. It reads the auto-run setting before it closes anything, it writes the world down even when the model call fails, and Settings says whether the worker is really registered. The morning notice is armed only while the morning it announces has a plan behind it, so the first thing the user reads is never a lie, and the notices can be turned off in Settings: the setting takes the scheduled notices back. |
 | 5.5 Missed days and return flow | done | `markMissedDays`, `app/return.tsx`, one planning call with `days_missed`. A day that was never opened is missed even when a plan was written for it, because a written plan does not open the day. A day closed in the past does not plan for a day in the past: the next day the user can live is today. |
 | 6.1 What a plan contains | done | Every field is in `src/engine/types.ts` and the zod schema. |
-| 6.2 Plan length | done | `settings.planLengthDays` is a user setting (one or two days). The planner asks for one or two days, the answer carries a list, and the second day waits for its date. The days are matched by the date each plan claims, and a day the model did not write is filled in by the starter plan, so the book always holds every day of the request. Two days can sit in the book at once, so their ids are kept apart by `src/engine/planIds.ts`, and the book itself is `src/engine/planBook.ts`. **Deviation** — logged in section 5. |
+| 6.2 Plan length | done | `settings.planLengthDays` is a user setting (one or two days). The planner asks for one or two days, the answer carries a list, and the second day waits for its date. The days are matched by the date each plan claims, and a day the model did not write is filled in by the starter plan, so the book always holds every day of the request — in the app and in the background worker alike, because one function fills the window for both. Two days can sit in the book at once, so their ids are kept apart by `src/engine/planIds.ts`, and the book itself is `src/engine/planBook.ts`. **Deviation** — logged in section 5. |
 | 6.3 The nightly planning flow | done | Digest → pre-digest → prompt → validate → retry → fallback, in `src/ai/planner.ts`. The digest names every quest the day held, sealed content included. The plan carries the decision line and the journal writes it into `ops/decisions-log.md`. The warnings the validator raised on the last plan travel with the world and are handed to the next prompt. The prompt teaches every market effect shape the schema accepts, so a stock the code can honour survives the night. The days are matched by the date the plan claims, not by the position of the answer, and the retry prompt carries the errors of the attempt it is fixing. |
 | 6.3b If the planning call fails | done | `scaleDownPlan` runs the lighter version of the previous plan; `buildStarterPlan` covers the first run. The fallback carries the average of its own quest predictions and the stakes of the mode it is built for, so it passes the validator it exists to satisfy. A mid-day rewrite has no fallback: the day stays as it is. |
 | 6.4 Mid-day AI wakes | done | The plan's wake triggers are evaluated by the same condition evaluator the contingency rules use. A trigger rewrites the rest of the day once, inside the budget, and the plan becomes `amended`. The user can also wake the System by setting an override. |
@@ -312,13 +312,13 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 9.2 Gacha aimed at effort | done | Keys only from completed quests; the roll lands after the work. |
 | 9.3 Gates | done | Code-owned odds, visible pity, duplicates to shards, no real money. A pull falls back *down* the rarity ladder, never above the drawn rarity. The pull is recorded with the time it happened, the win is written into `world/codex.md`, and the Gate can be opened with a screen reader as well as by holding the pill. |
 | 9.4 Collectibles and the codex | done | Sets, locked silhouettes, hints, rarity tiers. A code-owned starter pool is the floor so the Gate is never dead; the AI's pool is merged over it. A set the weekly review awarded survives the nightly plan. The collection is the truth and the pool is only what is up for grabs: an item the user won never leaves the Codex. The recent wins go into the nightly prompt. **Deviation** — logged in section 5. |
-| 9.5 The market | done | Stock, price bounds, shard sink, light utilities only. Every sold item is actually delivered by code: streak shield, quest reroll, rest-day pass, xp boost, cooldown lift and the shard exchange. `access-unlock` is rejected because nothing can deliver it. The coins are only spent when there is something to hand over, and the validator refuses a reroll or a pass that names a day the plan does not have. |
+| 9.5 The market | done | Stock, price bounds, shard sink, light utilities only. Every sold item is actually delivered by code: streak shield, quest reroll, rest-day pass, xp boost, cooldown lift and the shard exchange. `access-unlock` is rejected because nothing can deliver it. The coins are only spent when there is something to hand over, and the validator refuses a reroll or a pass that names a day the plan does not have. Every currency obeys the same price range, shards included: a shard item that is exempt from the floor can be free, and a free shard exchange is a free guaranteed pull. The prompt teaches the range, so the model does not write a price the code refuses. |
 | 9.6 The taper | done | The world phases and the game-layer frequency multiplier live in `budgets.ts` and `taper.ts`. The phase moves when a day closes and when a day is missed, and it scales the odds of the bonus and the critical roll, so the game layer fades as the habit solidifies. The planner is told the phase. |
 | 10.1 Onboarding: the Awakening | done | Seven scenes, the letter, mode, persona, permission unlocks, and the daily rhythm: the Complete Day time, the plan length and auto-run. The letter is distilled into the profile by one model call (`src/ai/awakening.ts`), run as soon as a provider is configured. |
 | 10.2 What the System learns from | done | Letter, answers, completions, timings, debrief, usage, health, predictions. The question-card answers are filed in the memory and given to the planner, so what the user said is part of what the next day is written from. |
 | 10.3 What it writes down | done | The `user/`, `world/` and `ops/` folders with per-file budgets. The closed day is written down by `src/memory/journal.ts`, so the next plan reads the history back. The profile carries the goals, the constraints, what works, what fails and what to avoid. The codex is written down as well, so the collection the user is building is in the memory the next plan reads. |
 | 10.4 The needs map | done | Weighted areas with confidence and evidence, written by the awakening distillation and rewritten by the weekly review. |
-| 10.5 Prediction versus actual | done | Per-quest and per-day predictions are scored in the digest, and the closed days are scored against the mode's target in `src/engine/calibration.ts`. The nightly plan and the weekly review both get the verdict. |
+| 10.5 Prediction versus actual | done | Per-quest and per-day predictions are scored in the digest, and the closed days are scored against the mode's target in `src/engine/calibration.ts`. The nightly plan and the weekly review both get the verdict. The verdict is written from the last fourteen days: a month of failing days and a fortnight of holding the target score the fortnight, because the verdict is about the current form. |
 | 10.6 The weekly review | done | `runWeeklyReview` in `src/ai/planner.ts`, wired into the store: it runs once a week, `applyWeeklyReview` owns the limits and `journalReview` writes the result down. The review is given the week's digests and the memory files, because "reviews which quest types and timings worked" needs the evidence. The review's own record is written the way the day's is written: the log makes room first, and the patterns are merged and cut down rather than dropped when they do not fit. |
 | 10.7 World phases | done | `phaseForDays` and the taper multipliers in `src/engine/taper.ts`. The phase is written into the profile when a day goes live, when a day closes and when a day is missed. |
 | 11. The self-improvement foundation | done | Goals plus feedback, self-monitoring, cues, two-minute versions, identity votes, calibrated difficulty. |
@@ -330,7 +330,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 14.4 Tool permission tiers | done | Free, validated, gated and forbidden, enforced in `src/memory/tools.ts`. The gated tier spends the live day's ledger, so the tool layer and the stage cannot disagree about what the day has left. The free tier can search the memory by meaning and answers with snippets; a hit counts as a read. The validated tier writes the file it names and only after that file was read. |
 | 15. The prompts | done | Frozen prompt plus the three task prompts. |
 | 16.1 Android only | done | Usage Access, overlay, exact alarms, Health Connect, battery exemption, offline-first. A tapped notice is followed only while the interrupt it points at is still waiting for an answer, and a notice is acted on once: the stored response is cleared when it is used. |
-| 16.2 The AI stack | done | OpenAI-compatible endpoint, JSON-schema mode, caching of the frozen prompt, one call per day. A model on the user's own machine needs no key, so "is there a model" and "is there an API key" are two questions. |
+| 16.2 The AI stack | done | OpenAI-compatible endpoint, JSON-schema mode, caching of the frozen prompt, one call per day. A model on the user's own machine needs no key, so "is there a model" and "is there an API key" are two questions. The call has a deadline that covers the whole exchange, headers and body alike: a provider that answers and then goes quiet is given up on at ninety seconds. |
 | 16.3 Small on-device models as stagehands | deviated | The pre-digest uses a deterministic local hashing embedder, not a learned small model. It is offline and free, but it is not a MiniLM. Logged in section 5. |
 | 16.4 Privacy | done | Digests only, on-device usage summaries, explicit signal toggles. The usage digest is read when the app comes back to the foreground and only when the user shared the signal; nothing is collected in the background, and no app list ever crosses the bridge. Turning the signal off takes the numbers the app already read with it. |
 | 17. Embeddings | deviated | The full embedding pipeline exists (index, cosine search, rebuildable sidecar) but ships a hashed bag-of-words model instead of a downloaded ONNX MiniLM. The search works off it: the index is per line, the fingerprint is a hash of the body, and a hit has to share a word with the question. Logged in section 5. |
@@ -360,8 +360,8 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 12. Navigation | done | Four destinations in a floating dock; details open as sheets or takeovers. |
 | 13. Components | done | Button, chip, shape card, sheet, input, question chips, numeral, progress, notice, switch. The ranking and the slider answers are their own components: 56-pixel pills, a dragged thumb on a thick track. |
 | 14. Iconography | done | Solid filled glyphs, 24dp grid, no emoji. |
-| 15.1 Space | done | `app/index.tsx`. One line, one action, one quiet extra. The action is always the one that matters: a running quest, an accepted one, an offered one, the close of a day that is ready — and the close of a day the user left open, which is the only way out when the new day's plan is waiting. |
-| 15.2 Today | done | `app/today.tsx`. The floors, the sealed quests that were revealed, an honest line when the day runs on pre-written content, and a line when the day was rewritten mid-flight. A floor's screen-reader label carries its state. |
+| 15.1 Space | done | `app/index.tsx`. One line, one action, one quiet extra. The action is always the one that matters: a running quest, an accepted one, an offered one, the close of a day that is ready — and the close of a day the user left open, which is the only way out when the new day's plan is waiting. Before the wake time, with the plan written and held for the morning, the Space says it is waiting for the morning instead of saying that nothing is scheduled. |
+| 15.2 Today | done | `app/today.tsx`. The floors, the sealed quests that were revealed, an honest line when the day runs on pre-written content, and a line when the day was rewritten mid-flight. A floor's screen-reader label carries its state. The empty state names the state it is in: a plan waiting for the morning, a day still open, or no plan at all. |
 | 15.3 Quest | done | `app/quest.tsx`. The target, the timer and the title follow the quest: a finish-by quest shows its deadline, and the two-minute version shows the small target and the secondary pill. The header names the dungeon and the floor, the chips show every currency that is paid, and the completion Moment carries the pre-written reply line and exactly what was paid. A half-done quest has its own ending. |
 | 15.4 Interrupt | done | `app/interrupt.tsx` plus the native overlay. Both read the plan that actually holds the interrupt, and both show a System line that carries a fact — written by the plan, or derived from the condition. Both quote the same amounts, written by one formatter. The takeover is a choice only while the interrupt is waiting for one. |
 | 15.5 Complete Day | done | `app/complete-day.tsx`. The ceremony counts the quests the day held, sealed content included, and it never strands the user. The three reward numerals count up one after another and they count what the purse really paid. The Core contracts while the day ends and pulses while the plan is written, and the first line says what is true at that moment. |
@@ -373,7 +373,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 15.11 You | done | `app/you.tsx` and `app/stat.tsx`. The Core, the stats, the titles and the last seven closed days. |
 | 15.12 Awakening | done | `app/awakening.tsx`. The permission unlocks read the real grant state when the app comes back, and say "Granted" when the signal is on. |
 | 15.13 Question card | done | `app/question.tsx`. Five input types. A multi-select shows what has been picked. The ranking is dragged to reorder, with the handle only while dragging and the increment/decrement actions for a screen reader. The slider has a bone thumb on a thick track and can be dragged. |
-| 15.14 Settings | done | `app/settings.tsx`. Letter, goals, mode, persona, plan length, Complete Day time, morning time, the Plan reveal timing, auto-run and its time, the battery exemption, the shared signals, the override, haptics and the planner endpoint. The sound row is the one omission: v1 ships silent, so a sound toggle would be a control with nothing behind it. |
+| 15.14 Settings | done | `app/settings.tsx`. Letter, goals, mode, persona, plan length, Complete Day time, morning time, the Plan reveal timing, auto-run and its time, the notices, the battery exemption, the shared signals, the override, haptics and the planner endpoint. The sound row is the one omission: v1 ships silent, so a sound toggle would be a control with nothing behind it. The override's note is the override's own description, because one line for all four was wrong for two of them. |
 | 16. Copy and text rules | done | Audited screen by screen: short, sentence case, no filler. No uppercase strings remain. The lines that only restated the content were cut, and the ones that carried no information were replaced with the fact they were hiding: the tally does not repeat itself, the stat sheet invents no evidence, the Vault prints no slogan and the Codex header prints no count. |
 | 17. Accessibility and performance | done | Contrast-safe tokens, 48/56dp targets, reduced motion, screen-reader labels that describe the state on the Core, the floors and every interactive row. |
 | 18. Personas and the UI | done | Copy changes, structure does not. |
@@ -576,6 +576,14 @@ Choices the documents did not specify, or where a lean was needed.
 | 184 | The next plan is the earliest day ahead. | The reveal shows the day the user is about to live, not the last day in the book and not a day from last week. |
 | 185 | A rank is earned by levelling up. | The penalty may force the rank one step down, but the loss is capped at the level floor, so the level does not move. Re-deriving the rank on every reward undid the consequence the moment the user did anything. |
 | 186 | A failed read never stops the stage. | The usage digest is a convenience. The timers still expire and the sealed content is still evaluated when the read fails, and a request that has its own fallback never rejects. |
+| 187 | The clock is read through the clock reader. | The wake time is a number of minutes since midnight and `now` is a timestamp; comparing them directly is always false. The Space asked whether it was waiting for the morning with a comparison that could never be true, and it said "Nothing scheduled." instead. |
+| 188 | A notice never says what is not there. | The morning notice announces a plan, so it is armed only while the morning it would fire in has a plan behind it. A day left open has no plan behind the next morning, and the open-day reminder takes its place. |
+| 189 | A setting that cannot be reached is not a setting. | The `notifications` setting was read by the lifecycle and by nothing else: no screen could turn it off, and turning it off did not take the scheduled notices back. Both are fixed — the notices are in Settings now, and the setting cleans up after itself. |
+| 190 | One override, one description. | The Settings note was written for the strictest override and was wrong for two of them. The note is now the override's own words, which is what the code does. |
+| 191 | Every currency has the same price range. | Shards were exempt from the price floor, so a shard item could be free. A free shard exchange is a free guaranteed pull, and the shards stop being a sink. |
+| 192 | One rule fills the window, for both writers. | The app and the background worker wrote days into the book with two copies of the same rule, and one of them was out of date. `plansForWindow` is the rule; the night written in the background is the night the app would have written. |
+| 193 | The deadline covers the whole answer. | `fetch` resolves when the headers arrive, so a timer that is cleared there does not cover the body. A provider that answers and then goes quiet held the planning call open forever. |
+| 194 | The verdict is about the current form. | The calibration averaged every day the world kept — ninety of them. A user whose ability changed carried a verdict written mostly from months ago. The verdict is written from the last fourteen days. |
 
 ---
 
@@ -616,7 +624,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. Also clean with `--noUnusedLocals --noUnusedParameters`. |
-| Engine | `npm test` | 465 tests, 26 files, all passing. |
+| Engine | `npm test` | 478 tests, 26 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Re-run after the second audit pass: the export succeeded. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -634,7 +642,7 @@ Choices the documents did not specify, or where a lean was needed.
    the workflow; the log branch and the job summary are not.
 2. **The audit pass continues.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 266 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 275 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen. What is left is
    the on-device pass: the drag gestures, the morning flow, 130% font scale
    and reduced motion.
@@ -741,3 +749,19 @@ Choices the documents did not specify, or where a lean was needed.
 30. The review keeps its record now. Fill the decision log, let the weekly
     review run, and check that its summary is in `ops/decisions-log.md` and
     its patterns are in `user/patterns.md`.
+31. The morning is honest now. Hold the reveal for the morning, open the app
+    before the wake time: the Space must say the plan is waiting for the
+    morning, and Today must not say there is no plan. Leave a day open and
+    check that the morning notice does not claim a plan is live.
+32. The notices can be turned off. Switch the notices off in Settings and
+    check that the morning plan and the open-day reminder do not come, and
+    that switching them on again brings them back.
+33. The override note is true now. Set each override in turn and check that
+    the note under "Rules of today" matches what the override actually does:
+    exams keeps the interrupts for the evening, travel keeps the questions.
+34. The shards have a floor now. With a provider configured, ask for a shard
+    item in the market stock and check that the price is inside the range the
+    prompt teaches, and that a free item is refused.
+35. The background night fills the window now. With a two-day plan length and
+    auto-run on, leave the app closed at the auto-run time: both days must be
+    in the book by morning, even if the model answered with one.

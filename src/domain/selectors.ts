@@ -245,11 +245,18 @@ export function spaceView(state: WorldState, now: number): SpaceView {
 
   const caption = state.economy.streak > 0 ? `${state.economy.streak} in a row` : undefined;
   const override = overrideRules(state.settings.override);
+  // The reveal is held for the morning. The day has a plan in the book, but
+  // the plan is not live yet, so the Space has to say that it is waiting
+  // instead of saying that nothing is scheduled.
+  //
+  // The clock is read through `beforeWakeTime`: the wake time is a number of
+  // minutes since midnight, and `now` is a timestamp. Comparing the two
+  // directly was always false, so the Space never knew it was waiting.
   const awaitingReveal = Boolean(
     state.settings.revealPlanAt === 'morning' &&
       !plan &&
-      state.history.length > 0 &&
-      now < morningMinutes(state),
+      state.plans[dateKey(new Date(now))] !== undefined &&
+      beforeWakeTime(state, now),
   );
 
   // While an override is on, the System says why it is holding back. The

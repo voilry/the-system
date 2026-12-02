@@ -166,4 +166,35 @@ describe('market', () => {
     });
     expect(result.ok).toBe(false);
   });
+
+  it('refuses a free shard item', () => {
+    // Shards are the sink for duplicates. A shard item that is exempt from
+    // the price floor can be priced at zero, and a free shard exchange is a
+    // free guaranteed pull every night.
+    const economy = { ...createEconomy(), shards: 500 };
+    const result = purchase(economy, {
+      id: 'm2',
+      name: 'Shard exchange',
+      type: 'shard-exchange',
+      price: 0,
+      currency: 'shards',
+      description: 'Trades shards for one rare or better collectible.',
+    });
+    expect(result.ok).toBe(false);
+    expect(result.economy.shards).toBe(500);
+  });
+
+  it('spends shards inside the bounds', () => {
+    const economy = { ...createEconomy(), shards: 500 };
+    const result = purchase(economy, {
+      id: 'm2',
+      name: 'Shard exchange',
+      type: 'shard-exchange',
+      price: 200,
+      currency: 'shards',
+      description: 'Trades shards for one rare or better collectible.',
+    });
+    expect(result.ok).toBe(true);
+    expect(result.economy.shards).toBe(300);
+  });
 });

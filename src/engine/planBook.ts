@@ -17,7 +17,41 @@
  */
 
 import { bookIds, uniquePlanIds } from './planIds';
-import type { Plan } from './types';
+import { buildStarterPlan } from './starterPlan';
+import type { IntensityMode, PersonaId, Plan } from './types';
+
+/**
+ * The plans for a window of days, with the gaps filled in.
+ *
+ * The model may answer with one day of a two-day request, and the scaled-down
+ * fallback covers the first day only. The world never goes dark for a night:
+ * every day of the window gets a plan, and the day the model did not write is
+ * filled in by the starter plan.
+ *
+ * The store and the background worker both write days into the book, and both
+ * use this, so the two cannot drift apart again: the night that was written
+ * by the app and the night that was written in the background are the same
+ * night.
+ */
+export function plansForWindow(
+  plans: Plan[],
+  dates: string[],
+  profile: { goals: string[]; persona: PersonaId; mode: IntensityMode },
+): Plan[] {
+  const out = [...plans];
+  for (const date of dates) {
+    if (out.some((plan) => plan.date === date)) continue;
+    out.push(
+      buildStarterPlan({
+        date,
+        goals: profile.goals,
+        persona: profile.persona,
+        mode: profile.mode,
+      }),
+    );
+  }
+  return out;
+}
 
 /**
  * Write the days after the first into the plan book.

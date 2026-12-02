@@ -287,6 +287,33 @@ describe('the space', () => {
     expect(view.actionLabel).toBe('Close the day');
     expect(view.line).toBe('A day is still open.');
   });
+
+  it('says it is waiting for the morning when the plan is held', () => {
+    // The reveal is held for the morning and the plan is written but not
+    // live. The Space must not say that nothing is scheduled: the plan is
+    // there, it is waiting for the user to wake up.
+    const world = createWorld(NOW);
+    const held = {
+      ...world,
+      plans: { '2026-01-01': validPlan({ date: '2026-01-01', state: 'validated' }) },
+      settings: { ...world.settings, revealPlanAt: 'morning' as const, wakeTime: '07:00' },
+    };
+    const early = new Date(2026, 0, 1, 6, 0).getTime();
+    const view = spaceView(held, early);
+    expect(view.line).toBe('The next plan waits for morning.');
+    expect(view.awaitingReveal).toBe(true);
+  });
+
+  it('does not wait for the morning when the reveal is at the close', () => {
+    const world = createWorld(NOW);
+    const held = {
+      ...world,
+      plans: { '2026-01-01': validPlan({ date: '2026-01-01', state: 'validated' }) },
+      settings: { ...world.settings, revealPlanAt: 'close' as const, wakeTime: '07:00' },
+    };
+    const early = new Date(2026, 0, 1, 6, 0).getTime();
+    expect(spaceView(held, early).awaitingReveal).toBe(false);
+  });
 });
 
 describe('the last open day', () => {

@@ -18,8 +18,21 @@ export interface PurchaseResult {
   shardsGained?: number;
 }
 
-export function priceWithinBounds(price: number, currency: MarketStockItem['currency']): boolean {
-  if (currency === 'shards') return price >= 0;
+/**
+ * Is the price of an item inside the range code allows?
+ *
+ * Every currency obeys the same range. Shards used to be exempt, and an
+ * exempt currency could be priced at zero: a free shard exchange is a free
+ * guaranteed pull every night, and the shards stop being a sink.
+ *
+ * The currency is part of the signature so a call reads as a question about
+ * an item, not about a number, and so a per-currency scale can be added
+ * without changing every caller.
+ */
+export function priceWithinBounds(
+  price: number,
+  _currency: MarketStockItem['currency'],
+): boolean {
   return price >= PRICE_BOUNDS.min && price <= PRICE_BOUNDS.max;
 }
 

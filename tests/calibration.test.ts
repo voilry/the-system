@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { calibrate } from '../src/engine/calibration';
+import { calibrate, CALIBRATION_WINDOW_DAYS } from '../src/engine/calibration';
 import type { DayDigest } from '../src/engine/types';
 
 function digest(
@@ -100,5 +100,38 @@ describe('the calibration', () => {
     expect(result?.predicted).toBe(0.5);
     expect(result?.actual).toBe(0.5);
     expect(result?.days).toBe(2);
+  });
+
+  it('is written from the recent days, not from all of them', () => {
+    // The user was failing a month ago and is holding the target now. The
+    // verdict is about the current form: the old days are history, not news.
+    const old: DayDigest[] = [];
+    for (let day = 1; day <= 20; day += 1) {
+      old.push(digest(`2025-12-${String(day).padStart(2, '0')}`, [{ predicted: 0.8, actual: 0 }]));
+    }
+    const recent: DayDigest[] = [];
+    for (let day = 1; day <= CALIBRATION_WINDOW_DAYS; day += 1) {
+      recent.push(digest(`2026-01-${String(day).padStart(2, '0')}`, [{ predicted: 0.6, actual: 0.6 }]));
+    }
+    const result = calibrate([...old, ...recent], 'hard');
+    // The old days are not counted at all: the window holds the last
+    // fourteen days, and those are the ones the user is living now.
+    expect(result?.actual).toBe(0.6);
+    expect(result?.predicted).toBe(0.6);
+    expect(result?.days).toBe(CALIBRATION_WINDOW_DAYS);
+    expect(result?.line).toContain('difficulty is right');
+  });
+
+  it('keeps scoring a day that is older than the window', () => {
+    // The window is the last fourteen days of history. A day inside it is
+    // scored even when the history around it is older.
+    const days: DayDigest[] = [];
+    for (let day = 1; day <= 20; day += 1) {
+      days.push(digest(`2025-12-${String(day).padStart(2, '0')}`, [{ predicted: 0.8, actual: 0 }]));
+    }
+    const result = calibrate(days, 'standard');
+    expect(result?.days).toBe(CALIBRATION_WINDOW_DAYS);
+    expect(result?.actual).toBe(0);
+    expect(result?.line).toContain('too hard');
   });
 });

@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { stagePlans } from '../src/engine/planBook';
+import { plansForWindow, stagePlans } from '../src/engine/planBook';
 import { activatePlan, createWorld } from '../src/engine/world';
 import type { Plan } from '../src/engine/types';
 import { validPlan } from './fixtures';
@@ -52,5 +52,28 @@ describe('the plan book', () => {
     const second = validPlan({ id: 'plan-2', date: '2026-01-02' });
     const book = stagePlans({ '2026-01-01': first }, [second]);
     expect(book['2026-01-02']?.dungeons[0]?.floors[0]?.id).not.toBe('f1');
+  });
+});
+
+describe('the window of a plan', () => {
+  const profile = { goals: ['ship it'], persona: 'system' as const, mode: 'standard' as const };
+
+  it('fills in the day the model did not write', () => {
+    // The model answered with one day of a two-day request. The world does
+    // not go dark for a night: the starter plan runs the other day.
+    const plans = plansForWindow([validPlan({ date: '2026-01-01' })], ['2026-01-01', '2026-01-02'], profile);
+    expect(plans.map((plan) => plan.date)).toEqual(['2026-01-01', '2026-01-02']);
+    expect(plans[1]?.fallback).toBe(true);
+  });
+
+  it('fills in every day when the model answered with nothing', () => {
+    const plans = plansForWindow([], ['2026-01-01', '2026-01-02'], profile);
+    expect(plans.map((plan) => plan.date)).toEqual(['2026-01-01', '2026-01-02']);
+  });
+
+  it('keeps the plan the model wrote', () => {
+    const written = validPlan({ date: '2026-01-01', focus: 'The model wrote this.' });
+    const plans = plansForWindow([written], ['2026-01-01', '2026-01-02'], profile);
+    expect(plans[0]?.focus).toBe('The model wrote this.');
   });
 });

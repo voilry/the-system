@@ -209,6 +209,12 @@ export default function SettingsScreen(): React.ReactElement {
             value={state.settings.autoRunTime}
             onPress={() => setAutoRunTimeOpen(true)}
           />
+          <ToggleRow
+            label="Notices"
+            detail="The morning plan and the open-day reminder."
+            value={state.settings.notifications}
+            onChange={(next) => actions.updateSettings({ notifications: next })}
+          />
           <Row
             label="Battery exemption"
             value={batteryExempt ? 'Granted' : 'Not granted'}
@@ -230,8 +236,10 @@ export default function SettingsScreen(): React.ReactElement {
           />
           {state.settings.override ? (
             <Text variant="caption" color={colors['text-3']}>
-              The System drops the stakes and the interruptions until the day
-              closes.
+              {/* The override's own words. One line for every override was
+                  wrong for two of them: exams keeps the interrupts for the
+                  evening and travel keeps the questions. */}
+              {OVERRIDE_CHOICES.find((choice) => choice.id === state.settings.override)?.detail}
             </Text>
           ) : null}
         </View>

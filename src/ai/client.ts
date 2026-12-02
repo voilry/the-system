@@ -164,6 +164,15 @@ export async function complete(
   }
 
   let response: Response;
+  let payload: {
+    choices?: Array<{ message?: { content?: string } }>;
+    usage?: {
+      prompt_tokens?: number;
+      completion_tokens?: number;
+      total_tokens?: number;
+      prompt_tokens_details?: { cached_tokens?: number };
+    };
+  };
   try {
     response = await fetch(endpoint, {
       method: 'POST',
@@ -171,6 +180,16 @@ export async function complete(
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+
+    if (!response.ok) {
+      const text = await response.text();
+      throw new AIError(`Planner request failed with ${response.status}`, response.status, text);
+    }
+
+    // The body is read inside the deadline. A provider that sends the
+    // headers and then goes quiet would otherwise hold the call open with
+    // nothing left to wait for.
+    payload = (await response.json()) as typeof payload;
   } catch (error) {
     if (controller.signal.aborted && !signal?.aborted) {
       throw new AIError('The planner did not answer in time');
@@ -180,21 +199,6 @@ export async function complete(
     clearTimeout(timer);
     signal?.removeEventListener('abort', forwardAbort);
   }
-
-  if (!response.ok) {
-    const text = await response.text();
-    throw new AIError(`Planner request failed with ${response.status}`, response.status, text);
-  }
-
-  const payload = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-    usage?: {
-      prompt_tokens?: number;
-      completion_tokens?: number;
-      total_tokens?: number;
-      prompt_tokens_details?: { cached_tokens?: number };
-    };
-  };
 
   const text = payload.choices?.[0]?.message?.content ?? '';
   const usage: CompletionUsage = {

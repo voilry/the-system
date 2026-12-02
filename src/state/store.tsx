@@ -70,7 +70,7 @@ import {
   type WorldState,
 } from '../engine/world';
 import { buildStarterPlan } from '../engine/starterPlan';
-import { stagePlans } from '../engine/planBook';
+import { plansForWindow, stagePlans } from '../engine/planBook';
 import { answerLabel, findQuestionCard } from '../engine/questions';
 import { dateKey, dateWindow, daysBetween } from '../engine/timers';
 import { staleOpenDate, beforeWakeTime } from '../domain/selectors';
@@ -545,36 +545,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           });
           setLastPlanResult(result);
 
-          let plans = result.plans ?? (result.plan ? [result.plan] : []);
-          if (plans.length === 0) {
-            // The model is unreachable. The world never goes dark: the
-            // starter plan runs the day.
-            plans = dates.map((day) =>
-              buildStarterPlan({
-                date: day,
-                goals: current.profile.goals,
-                persona: current.profile.persona,
-                mode: current.profile.mode,
-              }),
-            );
-          }
           // The model wrote some of the days and not all of them. The days
           // it did not write are filled in by the starter plan, so the book
-          // holds every day the request asked for.
-          const missing = dates.filter((day) => !plans.some((plan) => plan.date === day));
-          if (missing.length > 0) {
-            plans = [
-              ...plans,
-              ...missing.map((day) =>
-                buildStarterPlan({
-                  date: day,
-                  goals: current.profile.goals,
-                  persona: current.profile.persona,
-                  mode: current.profile.mode,
-                }),
-              ),
-            ];
-          }
+          // holds every day the request asked for. The background worker
+          // fills the gaps the same way.
+          const plans = plansForWindow(
+            result.plans ?? (result.plan ? [result.plan] : []),
+            dates,
+            current.profile,
+          );
 
           update((previous) => {
             // A plan that already landed for the day is never overwritten.

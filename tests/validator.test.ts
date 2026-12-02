@@ -92,6 +92,25 @@ describe('validatePlan', () => {
     expect(result.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
   });
 
+  it('rejects a free shard item', () => {
+    // Shards obey the same price floor as everything else. A free shard
+    // exchange is a free guaranteed pull, and the shards stop being a sink.
+    const plan = validPlan();
+    plan.marketStock = [
+      {
+        id: 'm4',
+        name: 'Shard exchange',
+        type: 'shard-exchange',
+        price: 0,
+        currency: 'shards',
+        description: 'Trades shards for one rare or better collectible.',
+      },
+    ];
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'marketStock.m4.price')).toBe(true);
+  });
+
   it('rejects a rest-day pass that names another day', () => {
     const plan = validPlan();
     plan.marketStock = [

@@ -15,6 +15,7 @@ import {
   isQuietTime,
   minutesToClock,
   nextDayKey,
+  nextWakeDateKey,
   questProgress,
   questTimerLabel,
   weekKey,
@@ -112,6 +113,16 @@ describe('clock helpers', () => {
 
   it('builds an inclusive date range', () => {
     expect(dateRange('2026-01-01', '2026-01-03')).toEqual(['2026-01-01', '2026-01-02', '2026-01-03']);
+  });
+
+  it('names the morning the next notice is about', () => {
+    // Before the wake time the next notice is this morning's.
+    expect(nextWakeDateKey(new Date(2026, 0, 5, 6, 0), '07:00')).toBe('2026-01-05');
+    // After it, the next notice is tomorrow's.
+    expect(nextWakeDateKey(new Date(2026, 0, 5, 7, 0), '07:00')).toBe('2026-01-06');
+    expect(nextWakeDateKey(new Date(2026, 0, 5, 22, 0), '07:00')).toBe('2026-01-06');
+    // The month turns over with the date.
+    expect(nextWakeDateKey(new Date(2026, 0, 31, 22, 0), '07:00')).toBe('2026-02-01');
   });
 });
 

@@ -27,6 +27,20 @@ import type { DayDigest, IntensityMode } from './types';
  */
 const DRIFT_LIMIT = 0.1;
 
+/**
+ * How many days the verdict is written from.
+ *
+ * The world keeps ninety days of history, and the verdict used to score all
+ * of them. A user whose ability changed then carried a verdict written from
+ * months ago: the average said the quests were too hard while the last
+ * fortnight said the opposite, and the model had no way of telling which
+ * one to trust.
+ *
+ * The verdict is about the current form, so it is written from the recent
+ * days. The old evidence is still in the world; it is just not the news.
+ */
+export const CALIBRATION_WINDOW_DAYS = 14;
+
 export interface Calibration {
   /** Mean predicted completion over the days that were scored. */
   predicted: number;
@@ -44,13 +58,16 @@ export interface Calibration {
  * Score the model against the days that closed.
  *
  * A day with no quests is not scored: it says nothing about the difficulty
- * of the quests, only that the day was empty.
+ * of the quests, only that the day was empty. Only the recent days are
+ * scored: the verdict is about the current form.
  */
 export function calibrate(
   digests: DayDigest[],
   mode: IntensityMode,
 ): Calibration | undefined {
-  const scored = digests.filter((digest) => digest.quests.length > 0);
+  const scored = digests
+    .filter((digest) => digest.quests.length > 0)
+    .slice(-CALIBRATION_WINDOW_DAYS);
   if (scored.length === 0) return undefined;
 
   let predicted = 0;

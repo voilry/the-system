@@ -603,14 +603,16 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
   /* ---------------- market stock ---------------- */
 
   for (const item of plan.marketStock) {
-    if (item.price < PRICE_BOUNDS.min && item.currency !== 'shards') {
+    // Every currency obeys the same range. A shard item that is exempt could
+    // be priced at zero, and a free shard exchange is a free guaranteed pull.
+    if (item.price < PRICE_BOUNDS.min) {
       issues.push({
         path: `marketStock.${item.id}.price`,
         message: `Price below the floor of ${PRICE_BOUNDS.min}`,
         severity: 'error',
       });
     }
-    if (item.price > PRICE_BOUNDS.max && item.currency !== 'shards') {
+    if (item.price > PRICE_BOUNDS.max) {
       issues.push({
         path: `marketStock.${item.id}.price`,
         message: `Price above the ceiling of ${PRICE_BOUNDS.max}`,

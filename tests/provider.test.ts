@@ -9,9 +9,16 @@
  * machine answers without one.
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { extractJson, isLocalEndpoint, providerReady, type ProviderSettings } from '../src/ai/client';
+import {
+  COMPLETION_TIMEOUT_MS,
+  complete,
+  extractJson,
+  isLocalEndpoint,
+  providerReady,
+  type ProviderSettings,
+} from '../src/ai/client';
 
 function settings(overrides: Partial<ProviderSettings> = {}): ProviderSettings {
   return {
@@ -103,5 +110,37 @@ describe('the model answer', () => {
 
   it('refuses an empty answer', () => {
     expect(() => extractJson('   ')).toThrow();
+  });
+});
+
+describe('the deadline', () => {
+  it('gives up on a provider that sends the headers and then goes quiet', async () => {
+    // The deadline covers the whole exchange, not only the headers. A
+    // provider that answers with the headers and then stalls would hold the
+    // planning call open, and the day would never start.
+    vi.useFakeTimers();
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      const signal = init.signal as AbortSignal | undefined;
+      return {
+        ok: true,
+        status: 200,
+        json: () =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          }),
+        text: async () => '',
+      };
+    }) as unknown as typeof fetch;
+
+    try {
+      const pending = complete(settings(), { system: 'the prompt', messages: [] });
+      const assertion = expect(pending).rejects.toThrow('did not answer in time');
+      await vi.advanceTimersByTimeAsync(COMPLETION_TIMEOUT_MS + 10);
+      await assertion;
+    } finally {
+      globalThis.fetch = original;
+      vi.useRealTimers();
+    }
   });
 });

@@ -111,6 +111,18 @@ export async function schedulePlanNotice(wakeTime: string): Promise<void> {
 }
 
 /**
+ * Take the morning notice back.
+ *
+ * The notice says the plan is live. When there is no plan for the morning it
+ * would announce, the notice is a lie and the tap opens an empty day, so it
+ * is withdrawn until a plan is written.
+ */
+export async function cancelPlanNotice(): Promise<void> {
+  await configureNotifications();
+  await cancelScheduledWithKey('plan');
+}
+
+/**
  * The uncompleted-day notice. The day waits for the user; the System only
  * runs when a day gets closed.
  */

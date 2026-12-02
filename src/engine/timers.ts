@@ -58,6 +58,25 @@ export function nextDayKey(closedKey: string, todayKey: string): string {
 }
 
 /**
+ * The day the next morning notice belongs to.
+ *
+ * Before the wake time the next notice is this morning's; after it, the next
+ * notice is tomorrow's. The date key is used, not a number of hours, so a
+ * clock that moves across a daylight-saving change still lands on the right
+ * calendar day.
+ *
+ * The morning notice says the plan is live. It is only true when the plan
+ * for that morning is in the book, so the code has to know which morning the
+ * notice is about.
+ */
+export function nextWakeDateKey(now: Date, wakeTime: string): string {
+  const today = dateKey(now);
+  const wake = clockToMinutes(wakeTime);
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  return minutes < wake ? today : addDaysKey(today, 1);
+}
+
+/**
  * plan.md 6.2 — the days one planning call covers.
  *
  * One day by default, two when the user asks for a longer plan.

@@ -18,8 +18,7 @@ import * as TaskManager from 'expo-task-manager';
 
 import { providerReady } from '../ai/client';
 import { planNextDay } from '../ai/planner';
-import { buildStarterPlan } from '../engine/starterPlan';
-import { stagePlans } from '../engine/planBook';
+import { plansForWindow, stagePlans } from '../engine/planBook';
 import { lastOpenDate } from '../domain/selectors';
 import { clockToMinutes, dateKey, dateWindow, nextDayKey } from '../engine/timers';
 import type { Plan } from '../engine/types';
@@ -136,19 +135,11 @@ try {
         }
 
         // The world never goes dark. Without a plan, the starter plan runs.
-        if (plans.length === 0) {
-          // The profile is read into a local, so the closure below does not
-          // depend on a variable the worker keeps reassigning.
-          const profile = world.profile;
-          plans = dates.map((date) =>
-            buildStarterPlan({
-              date,
-              goals: profile.goals,
-              persona: profile.persona,
-              mode: profile.mode,
-            }),
-          );
-        }
+        //
+        // The days the model did not write are filled in the same way the
+        // store fills them in: the night written in the background is the
+        // night the app would have written.
+        plans = plansForWindow(plans, dates, world.profile);
 
         const [first, ...rest] = plans;
         // The plan is for tomorrow. It waits in the book for its date: the

@@ -10,7 +10,7 @@
  * It is the single most important text in the project.
  */
 
-import { PLAN_LIMITS, TIMER_BOUNDS, REWARD_CEILINGS, DAILY_REWARD_MULTIPLIER } from '../../engine/budgets';
+import { PLAN_LIMITS, TIMER_BOUNDS, REWARD_CEILINGS, DAILY_REWARD_MULTIPLIER, PRICE_BOUNDS } from '../../engine/budgets';
 import { overrideRules } from '../../engine/overrides';
 import { phaseNote } from '../../engine/taper';
 import type { DayDigest, IntensityMode, PersonaId, UserOverride, WorldPhase } from '../../engine/types';
@@ -120,6 +120,7 @@ ${outputShape}
 - The day prediction must match the average of the quest predictions.
 - The Gate pool holds six to twelve collectibles in themed sets. The id prefix names the set. The rarity is one of common, rare, epic, legendary. Code owns the odds and the pity counter.
 - The market sells what code can deliver. The effect belongs to the type: a streak shield carries { "type": "shield-missed-day" }, a quest reroll carries { "type": "reroll-quest", "questId": "the id of a quest in this day" }, a rest-day pass carries { "type": "rest-day", "date": "this day's date" }, an xp boost carries { "type": "xp-boost", "multiplier": 1.25, "minutes": 30 }, a cooldown lift carries { "type": "lift-cooldown", "minutes": 60 }, and a shard exchange carries no effect field at all.
+- A market item costs between ${PRICE_BOUNDS.min} and ${PRICE_BOUNDS.max} of its currency. A shard item is not free: shards are the sink for duplicates, so a free item breaks the economy.
 - Do not sell an access unlock. The code cannot deliver a chain yet, and an item it cannot deliver takes the whole night down with it.
 - The decision line is one sentence on why this day is shaped this way. It goes into the decision log and the weekly review reads it.
 
@@ -255,7 +256,7 @@ function planTemplate(date: string): string {
       "id": "string",
       "name": "string",
       "type": "streak-shield | quest-reroll | rest-day-pass | xp-boost | cooldown-lift | shard-exchange",
-      "price": 0,
+      "price": 100,
       "currency": "gold | keys | shards",
       "description": "one line",
       "effect": { "type": "the effect shape that belongs to the type" }

@@ -280,6 +280,15 @@ the history survives context loss.*
 | B-264 | domain/selectors | The reveal could show the last plan in the book instead of the next one | Fixed |
 | B-265 | engine/economy | The next quest undid a rank drop | Fixed |
 | B-266 | hooks/lifecycle | A failed usage read stopped the timers from expiring | Fixed |
+| B-267 | domain/selectors | The Space said "Nothing scheduled." in the morning when the plan was waiting | Fixed |
+| B-268 | hooks/lifecycle, app/settings | Turning the notices off did not take the scheduled notices back | Fixed |
+| B-269 | hooks/lifecycle, services/notifications | The morning notice announced a plan that was not there | Fixed |
+| B-270 | app/settings | The override note said the interruptions stop, which is false for two overrides | Fixed |
+| B-271 | app/today | Today said "No plan today." when the plan was written and waiting | Fixed |
+| B-272 | engine/calibration | The verdict was written from all ninety days of history | Fixed |
+| B-273 | engine/market, engine/validator | A shard item could be priced at zero, and a free exchange is a free pull | Fixed |
+| B-274 | services/scheduler | The background worker left a day of a two-day plan unwritten | Fixed |
+| B-275 | ai/client | The deadline covered the headers but not the body of the answer | Fixed |
 
 ---
 
@@ -6276,5 +6285,288 @@ behind.
 
 **Verification.** `npx tsc --noEmit`; the lifecycle reads the usage and then
 evaluates, with or without the reading.
+
+---
+
+## B-267 — The Space said "Nothing scheduled." in the morning when the plan was waiting
+
+**File:** `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** The user had asked for the plan reveal to be held for the
+morning. The plan was written and waiting in the book, and the Space said
+"Nothing scheduled." — with no action and no reason. The plan was there. The
+day simply had not opened yet, because the user had not woken up.
+
+The state the Space was written for — "The next plan waits for morning." —
+could never be reached.
+
+**Root cause.** The Space decided whether it was waiting by comparing a
+timestamp with a number of minutes:
+
+```js
+state.settings.revealPlanAt === 'morning' &&
+  !plan &&
+  state.history.length > 0 &&
+  now < morningMinutes(state),
+```
+
+`now` is the time in milliseconds since the epoch and `morningMinutes` is a
+number of minutes since midnight. The comparison was always false, so the
+branch was dead code. The same file already had the right answer —
+`beforeWakeTime(state, now)` — which reads the clock properly.
+
+The other half of the condition was wrong too: the Space asked whether the
+user had a history, which has nothing to do with whether the day is waiting.
+The question is whether the plan for today is in the book.
+
+**Fix.** The Space asks `beforeWakeTime` and asks whether the day's plan is in
+the book. Before the wake time, with a plan written and not yet live, the
+Space says "The next plan waits for morning."
+
+**Verification.** `tests/selectors.test.ts` — with the reveal held for the
+morning and the plan written, the Space says it is waiting; with the reveal
+at the close, it does not.
+
+---
+
+## B-268 — Turning the notices off did not take the scheduled notices back
+
+**File:** `src/hooks/useAppLifecycle.ts`, `src/services/notifications.ts`, `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The daily notices were scheduled by the lifecycle and could only
+be withdrawn by the "Leave me alone" override. The `notifications` setting was
+read by the lifecycle and had no other reader: no screen could turn it off,
+and nothing took the scheduled notices back when it was off. A world that
+carried the setting as false — an install from before the setting was wired,
+or a hand-edited one — kept receiving the morning plan and the open-day
+reminder anyway.
+
+**Root cause.** The lifecycle had three branches and one of them did the
+cleaning up:
+
+```js
+if (state.settings.notifications && !silent) {
+  // schedule
+} else if (silent) {
+  await cancelAll();
+}
+```
+
+Notices off and not silent was the one case that did nothing: the notices that
+were already scheduled stayed scheduled.
+
+**Fix.** The notices-off branch takes both daily notices back, the same way
+the silent branch does. The "Leave me alone" override still takes the
+interrupts' notices with it.
+
+The setting is also reachable now: Settings has a "Notices" row that turns
+the daily plan notice and the open-day reminder on and off. A setting that no
+screen can reach is not a setting.
+
+**Verification.** `npx tsc --noEmit`; the lifecycle cancels the plan notice
+and the reminder notice when the notices are off.
+
+---
+
+## B-269 — The morning notice announced a plan that was not there
+
+**File:** `src/hooks/useAppLifecycle.ts`, `src/services/notifications.ts`, `src/engine/timers.ts`
+**Status:** Fixed
+
+**Symptom.** The notice fired at the wake time and said "The plan is live.
+Today has floors." The day had no plan. The tap opened Today and the screen
+said there was no plan today. The notice was a lie, and it was the first
+thing the user read in the morning.
+
+The case was the one the plan.md 5.4 describes: the user left a day open.
+The plan for the next day is written when a day is closed, so a day left open
+means the next day has no plan at all — and the morning notice said it had
+floors.
+
+**Root cause.** The notice was scheduled every evening and repeated every
+morning, and nothing ever checked whether the plan it announced was in the
+book. The notice is armed when the app is open, so the arming is the only
+place where the truth can be known.
+
+**Fix.** The notice is armed only while the morning it would fire in has a
+plan. `nextWakeDateKey` names that morning: before the wake time it is
+today's, after it, tomorrow's. The plan is written in the evening, and the
+notice is armed then; on a morning with no plan behind it, the notice is
+withdrawn and the open-day reminder takes its place, which is what the user
+actually has to do.
+
+**Verification.** `tests/timers.test.ts` — the morning a notice is about is
+named by the clock, before and after the wake time.
+
+---
+
+## B-270 — The override note said the interruptions stop, which is false for two overrides
+
+**File:** `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** With any override on, Settings said: "The System drops the
+stakes and the interruptions until the day closes." With Exams on, the
+interruptions were not dropped — they waited until the evening. With
+Traveling on, the question cards still came. The note told the user that
+something had stopped which had not stopped.
+
+**Root cause.** One line was written for all four overrides, and it described
+the strictest one. Each override already has its own one-line description in
+`OVERRIDE_CHOICES`, written for exactly this.
+
+**Fix.** The note is the override's own description. What the user reads is
+what the code does.
+
+**Verification.** `npx tsc --noEmit`; the note is read from the override's
+choice.
+
+---
+
+## B-271 — Today said "No plan today." when the plan was written and waiting
+
+**File:** `app/today.tsx`
+**Status:** Fixed
+
+**Symptom.** The user swiped up from the Space to Today before the wake time,
+with the reveal held for the morning and the plan written and waiting. The
+screen said "No plan today." The plan was there. It was waiting for the
+morning, and the screen had nothing to say about that.
+
+The same screen was wrong in the other direction too: when an older day was
+still open, it said "No plan today." while the truth was that a day had to be
+closed first.
+
+**Root cause.** The empty state had one line, and it was the line for the one
+case that is rare: a day with no plan at all. The two cases that actually
+happen — the plan is held for the morning, and an older day is still open —
+fell into it.
+
+**Fix.** The screen reads the same facts the Space reads: whether the day's
+plan is in the book, whether it is before the wake time, and whether a day is
+still open. It says "The plan waits for morning.", "A day is still open." or
+"No plan today.", in that order.
+
+**Verification.** `npx tsc --noEmit`; the empty state names the state it is
+in.
+
+---
+
+## B-272 — The verdict was written from all ninety days of history
+
+**File:** `src/engine/calibration.ts`
+**Status:** Fixed
+
+**Symptom.** The calibration — the line that tells the model whether its
+quests were too hard or too easy — was averaged over every day the world
+kept. The world keeps ninety days. A user whose ability changed carried a
+verdict written mostly from months ago: the average said the quests were too
+hard while the last fortnight said the opposite, and the model had no way of
+telling which one to trust.
+
+**Root cause.** The scoring took every digest that had quests in it. The
+window was never defined; the history limit was doing the job by accident.
+
+**Fix.** The verdict is written from the last fourteen days. The old evidence
+is still in the world; it is just not the news.
+
+**Verification.** `tests/calibration.test.ts` — a month of failing days and a
+fortnight of holding the target score the fortnight; a history that is all old
+still scores the last fourteen days.
+
+---
+
+## B-273 — A shard item could be priced at zero, and a free exchange is a free pull
+
+**File:** `src/engine/market.ts`, `src/engine/validator.ts`, `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The market sold whatever the model wrote, and the price bounds
+were not applied to shards. A shard item could be priced at zero. The prompt
+even showed `"price": 0` in the shape it taught. A shard exchange at zero is
+a guaranteed rare-or-better collectible for nothing, every night the stock
+was restocked, and the shards — the sink for duplicates — stopped being a
+sink.
+
+**Root cause.** The validator and the price check both carried an exemption
+for shards:
+
+```js
+if (item.price < PRICE_BOUNDS.min && item.currency !== 'shards') {
+```
+
+Shards are rarer than gold, so they were left out of the range. The
+exemption was meant to leave room for a cheaper price, and it left room for a
+free one.
+
+**Fix.** Every currency obeys the same range. A shard item costs between the
+floor and the ceiling of its own currency, and the prompt teaches the range
+so the model does not write a price the code will refuse. The prompt's shape
+shows a price inside the range.
+
+**Verification.** `tests/gates.test.ts` — a free shard item is refused and
+the shards stay in the purse; a shard item inside the bounds is bought.
+`tests/validator.test.ts` — the validator rejects a free shard item.
+
+---
+
+## B-274 — The background worker left a day of a two-day plan unwritten
+
+**File:** `src/services/scheduler.ts`, `src/engine/planBook.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The user asked for two-day plans. The model answered with one
+day, and the app filled the gap — but the night written in the background did
+not. The worker only fell back to the starter plan when the model answered
+with nothing at all, so one day of a two-day request left the second day with
+no plan: the world went dark for a night, with no message.
+
+**Root cause.** The two paths had drifted. The store filled the gaps after
+the pass-18 fix; the worker had its own copy of the rule, and the copy was
+the old one.
+
+**Fix.** One function does it for both: `plansForWindow` takes the plans the
+model wrote, the days the request asked for and the profile, and returns a
+plan for every day of the window. The store and the worker both use it, so
+the night written in the background is the night the app would have written.
+
+**Verification.** `tests/planBook.test.ts` — the window is filled in, and
+the model's own plan is kept. `tests/scheduler.test.ts` — a two-day request
+that the model answered with one day leaves both days in the book.
+
+---
+
+## B-275 — The deadline covered the headers but not the body of the answer
+
+**File:** `src/ai/client.ts`
+**Status:** Fixed
+
+**Symptom.** The planning call had a ninety-second deadline, and the call
+could still hang forever. A provider that answered with the headers and then
+went quiet held the request open: the timeout was cleared as soon as the
+headers arrived, and the body was read outside the deadline.
+
+**Root cause.** The deadline was tied to the fetch itself:
+
+```js
+try {
+  response = await fetch(...);
+} finally {
+  clearTimeout(timer);
+}
+```
+
+`fetch` resolves when the headers arrive. The body is a stream that is read
+afterwards, and the timer that was supposed to end the call was already gone.
+
+**Fix.** The body is read inside the deadline. The abort signal ends the body
+read as well, so the call is given up on at ninety seconds whatever the
+provider is doing.
+
+**Verification.** `tests/provider.test.ts` — a provider that sends the headers
+and then stalls is given up on, and the answer says the planner did not
+answer in time. The test hangs without the fix.
 
 

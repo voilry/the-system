@@ -19,8 +19,8 @@ import { Button } from '../src/components/Button';
 import { Glyph } from '../src/components/Glyph';
 import { Dock, Screen, routeFor } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
-import { currentPlan } from '../src/domain/selectors';
-import { formatTimeOfDay, questTimerLabel } from '../src/engine/timers';
+import { beforeWakeTime, currentPlan, lastOpenDate } from '../src/domain/selectors';
+import { dateKey, formatTimeOfDay, questTimerLabel } from '../src/engine/timers';
 import { chainBroken, isFloorLocked } from '../src/engine/world';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
@@ -82,11 +82,21 @@ export default function TodayScreen(): React.ReactElement {
   const actionQuest = current ?? next;
 
   if (!plan) {
+    // The day can have no live plan and still have something true to say:
+    // the plan is written and waiting for the wake time, or an older day is
+    // still open and has to be closed first. "No plan today" would be a lie
+    // in both cases.
+    const held = Boolean(state.plans[dateKey(new Date(now))]);
+    const line = held && beforeWakeTime(state, now)
+      ? 'The plan waits for morning.'
+      : lastOpenDate(state)
+        ? 'A day is still open.'
+        : 'No plan today.';
     return (
       <Screen>
         <View style={styles.empty}>
           <Text variant="display-l" align="center">
-            No plan today.
+            {line}
           </Text>
           <Button label="Back" onPress={() => router.replace('/')} variant="secondary" />
         </View>
