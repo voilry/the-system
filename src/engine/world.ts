@@ -215,6 +215,14 @@ export interface WorldState {
   missedTally?: MissedTally;
   /** Date key of the last weekly review. */
   lastReviewAt?: string;
+  /**
+   * The date key of the last digest that was written down to the memory.
+   *
+   * The mark lives in the world, not in a counter, so a restart does not
+   * write the same day twice and a day that closes while the app is dead is
+   * still written down once.
+   */
+  journaledThrough?: string;
   /** What the live day has spent of its budgets. */
   budget?: DayBudget;
   /**
@@ -1156,6 +1164,9 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
   const questionAnswers = [...state.questionAnswers];
   const questionQueue = [...state.questionQueue];
   const revealed = new Set<string>();
+  // Something changed. A tick that changes nothing must hand back the same
+  // world, or every tick would write the whole state to the disk.
+  let changed = false;
 
   /**
    * What the day has spent of its budgets (plan.md 14.3).
@@ -1220,6 +1231,7 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
               pausedMinutes: 0,
               sealed: true,
             };
+            changed = true;
           }
           fired = true;
           const index = interrupts.findIndex((interrupt) => interrupt.id === event.id);
@@ -1232,6 +1244,7 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
               rule.effect.type === 'fire-interrupt'
                 ? { ...current, state: 'shown', firedAt: now }
                 : { ...current, state: 'armed' };
+            changed = true;
           }
         }
       }
@@ -1244,6 +1257,7 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
           // The card is only asked while the day has the budget for it.
           if (spend('questions')) {
             questionQueue.push(event.question.id);
+            changed = true;
             fired = true;
           }
         }
@@ -1271,6 +1285,7 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
         const index = interrupts.findIndex((interrupt) => interrupt.id === event.id);
         if (index >= 0 && interrupts[index]?.state === 'armed' && spend('interrupts')) {
           interrupts[index] = { ...interrupts[index], state: 'shown', firedAt: now };
+          changed = true;
           // A quest that is already on the stage keeps its place: the work
           // the user has done on it is never thrown away.
           if (!questRuntimes[event.quest.id]) {
@@ -1280,6 +1295,7 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
               pausedMinutes: 0,
               sealed: true,
             };
+            changed = true;
           }
           revealed.add(event.id);
         }
@@ -1300,6 +1316,7 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
           pausedMinutes: 0,
           sealed: true,
         };
+        changed = true;
         revealed.add(event.id);
       }
     }
@@ -1311,11 +1328,17 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
         const skipped = state.questionSkips.includes(event.question.id);
         if (!answered && !skipped && !questionQueue.includes(event.question.id) && spend('questions')) {
           questionQueue.push(event.question.id);
+          changed = true;
           revealed.add(event.id);
         }
       }
     }
   }
+
+  // Nothing happened. The same world goes back, so a tick that changes
+  // nothing does not write a new world, and the app does not save on every
+  // tick.
+  if (!changed && !spent && firedRules.size === 0) return state;
 
   const updated: WorldState = {
     ...next,

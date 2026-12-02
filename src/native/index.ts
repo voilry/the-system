@@ -29,7 +29,7 @@ interface SystemNativeModule {
   requestBatteryOptimizationExemption(): Promise<boolean>;
   hasHealthPermissions(): Promise<boolean>;
   requestHealthPermissions(): Promise<boolean>;
-  readHealthSummary(days: number): Promise<{
+  readHealthSummary(windowStart: number, windowEnd: number): Promise<{
     granted: boolean;
     steps?: number;
     sleepMinutes?: number;
@@ -150,7 +150,16 @@ export async function requestHealthPermissions(): Promise<boolean> {
   }
 }
 
-export async function readHealthSummary(days: number): Promise<{
+/**
+ * The health summary for one window.
+ *
+ * The window is the day that is closing, the same as the usage digest: a day
+ * settled late must not report today's steps as yesterday's.
+ */
+export async function readHealthSummary(
+  windowStart: number,
+  windowEnd: number,
+): Promise<{
   granted: boolean;
   steps?: number;
   sleepMinutes?: number;
@@ -158,7 +167,7 @@ export async function readHealthSummary(days: number): Promise<{
 }> {
   if (!native) return { granted: false };
   try {
-    return await native.readHealthSummary(days);
+    return await native.readHealthSummary(windowStart, windowEnd);
   } catch {
     return { granted: false };
   }

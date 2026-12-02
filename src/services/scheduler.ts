@@ -80,6 +80,9 @@ try {
           ...(closedPlan?.decision ? { decision: closedPlan.decision } : {}),
           signals: world.signals.filter((signal) => dateKey(new Date(signal.at)) === openDate),
         });
+        // The mark travels with the world, so the app does not write the same
+        // day down a second time when it comes back.
+        world = { ...world, journaledThrough: result.digest.date };
 
         // The next day is the day after the day that was closed. A day
         // closed in the past — the user was away — does not bring yesterday

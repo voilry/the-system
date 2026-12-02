@@ -215,8 +215,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
   // The awakening distillation runs once. The flag keeps two callers from
   // starting two calls.
   const awakeningRef = useRef(false);
-  // How many digests are already written down.
-  const journaledRef = useRef(0);
   // The weekly review runs once at a time.
   const reviewingRef = useRef(false);
   // The permission read runs once at a time. The Space and the Settings
@@ -348,14 +346,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
     if (!ready) return;
     const latest = state.history[state.history.length - 1];
     if (!latest) return;
-    if (journaledRef.current >= state.history.length) return;
-    journaledRef.current = state.history.length;
+    // The mark lives in the world. A counter would stop working the moment
+    // the history reached its limit, and a restart would write the last day
+    // down twice.
+    if (state.journaledThrough === latest.date) return;
     const decision = state.plans[latest.date]?.decision;
     const signals = state.signals.filter(
       (signal) => dateKey(new Date(signal.at)) === latest.date,
     );
+    update((previous) => ({ ...previous, journaledThrough: latest.date }));
     setMemory((files) => journalDay(files, latest, { decision, signals }));
-  }, [state.history, state.plans, state.signals, ready]);
+  }, [state.history, state.plans, state.signals, state.journaledThrough, ready, update]);
 
   // The memory mirrors the live world: the schedule the user keeps and the
   // quests that are on the stage (plan.md 12.2).
@@ -652,7 +653,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         const settings = current.settings;
         const daysMissed = current.missedTally?.dates.length ?? 0;
         const usage = await collectUsageDigest(date, settings.sharedUsage);
-        const health = await collectHealthDigest(settings.sharedHealth);
+        const health = await collectHealthDigest(date, settings.sharedHealth);
         update((previous) => {
           let next = closeDay(previous, date, debrief, now(), { usage, health, daysMissed }).state;
           // plan.md 14.1 — the shared signals are events with a reason for

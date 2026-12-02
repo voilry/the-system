@@ -255,13 +255,17 @@ class SystemNativeModule(private val reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
-    fun readHealthSummary(days: Double, promise: Promise) {
+    fun readHealthSummary(windowStart: Double, windowEnd: Double, promise: Promise) {
         val client = healthClient()
         if (client == null) {
             promise.resolve(emptyHealthSummary())
             return
         }
-        val window = max(1L, days.toLong())
+        // The window is the day that is closing, the same as the usage
+        // digest. A day settled late must not report today's steps as
+        // yesterday's.
+        val startMillis = windowStart.toLong().coerceAtLeast(0L)
+        val endMillis = windowEnd.toLong().coerceAtLeast(startMillis + 60_000L)
         executor.execute {
             try {
                 val result =
@@ -272,8 +276,8 @@ class SystemNativeModule(private val reactContext: ReactApplicationContext) :
                             return@runBlocking emptyHealthSummary()
                         }
 
-                        val end = Instant.now()
-                        val start = end.minus(Duration.ofDays(window))
+                        val start = Instant.ofEpochMilli(startMillis)
+                        val end = Instant.ofEpochMilli(endMillis)
                         val filter = TimeRangeFilter.between(start, end)
 
                         var steps = 0L

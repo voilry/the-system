@@ -516,6 +516,9 @@ Choices the documents did not specify, or where a lean was needed.
 | 135 | The world keeps a window, not the archive. | plan.md 12.2 and 16.1: the digests and the plans are written down to the memory files at every close. The world keeps the last ninety digests and the last twenty-one closed plans, so a year of use does not turn the saved state into a megabyte. |
 | 136 | A signal belongs to a day. | plan.md 14.1: the signals are written down when the day closes. The world's own copy is capped, and a signal from a day that is still open is never dropped. |
 | 137 | The review is checked like the plan. | plan.md 13 and 17: code owns the limits. The review and the Awakening have schemas now; an answer that does not fit is a failed call, not a broken world. |
+| 138 | A tick that changes nothing writes nothing. | The stage ticks every thirty seconds. The evaluation hands back the same world when nothing happened, so the app does not write its whole state to the disk on every tick. |
+| 139 | The journal mark is a date, not a count. | The world writes each closed day down to the memory files. The mark that says so lives in the world as a date key, so it survives a restart and keeps working when the history reaches its limit. |
+| 140 | A day is read for the day it belongs to. | The usage digest and the health digest are both windowed to the day that is closing. A day settled late reports its own steps and sleep, not the days in between. |
 
 ---
 
@@ -574,7 +577,7 @@ Choices the documents did not specify, or where a lean was needed.
    the workflow; the log branch and the job summary are not.
 2. **The audit pass continues.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 184 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 187 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen. What is left is
    the on-device pass: the drag gestures, the morning flow, 130% font scale
    and reduced motion.

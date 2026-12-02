@@ -44,7 +44,7 @@ source of release-day failures.
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. |
-| Engine | `npm test` | 107 tests, 8 files, all passing. |
+| Engine | `npm test` | 367 tests, 20 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
@@ -154,6 +154,13 @@ most likely to fail, in the order I would bet on them:
 6. **The `ReadableMap` payload.** `showInterruptOverlay(payload: ReadableMap, …)`
    matches the JS side. If the bridge rejects it at runtime rather than at
    compile time, the fallback path (the in-app route) covers it.
+7. **The health window.** `readHealthSummary(windowStart, windowEnd)` now takes
+   the same window as the usage digest, so a day that is settled late reports
+   its own steps and sleep. The change mirrors `getUsageDigest` exactly:
+   `Instant.ofEpochMilli` and `TimeRangeFilter.between` are the same calls the
+   old code made, with the bounds passed in instead of computed from
+   `Instant.now()`. `Duration` is still used for the sleep length, so the
+   import stays.
 
 Every one of these is a compile-time or runtime failure of the **bridge
 only**. The rest of the app does not depend on any of it: every native call

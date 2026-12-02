@@ -198,6 +198,9 @@ the history survives context loss.*
 | B-182 | domain/selectors | The reveal could show a plan from last week | Fixed |
 | B-183 | engine/world | An interrupt could fire after the day it belonged to had closed | Fixed |
 | B-184 | engine/world, engine/budgets | The world kept every digest and every closed plan forever | Fixed |
+| B-185 | engine/world | Every tick wrote the whole world to the disk | Fixed |
+| B-186 | state/store, services/scheduler | The journal marker was a counter, and the world stopped writing days down | Fixed |
+| B-187 | services/signals, native, native/system-native | The health digest reported today's steps for a day settled late | Fixed |
 
 ---
 
@@ -4204,5 +4207,81 @@ day, the plan being revealed — are never touched.
 
 **Verification.** `npx tsc --noEmit`; tests for the digest cap and for the
 plan book.
+
+---
+
+## B-185 — Every tick wrote the whole world to the disk
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The stage ticks every thirty seconds. `evaluateSealedEvents`
+always built a new world object, even when nothing had happened — so the
+tick re-rendered the app, and the persistence effect wrote the whole world
+and the whole memory to AsyncStorage. Every thirty seconds, all day, for
+every user.
+
+**Root cause.** The function had a comment saying a tick that changes
+nothing must not write a new world, and the code did the opposite: the
+updated world was assembled unconditionally at the end.
+
+**Fix.** The evaluation now tracks whether anything changed — a quest
+joined, an interrupt fired, a card was queued, a rule was spent, the ledger
+moved — and hands back the same world when nothing did. The comment and the
+code finally agree.
+
+**Verification.** `npx tsc --noEmit`; the existing sealed-event tests cover
+the paths that do change the world.
+
+---
+
+## B-186 — The journal marker was a counter, and the world stopped writing days down
+
+**File:** `src/state/store.tsx`, `src/services/scheduler.ts`,
+`src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The world writes the closed day down to the memory files so the
+planner can read it back. The mark that said "this day is written down" was
+a counter of how many digests had been journaled. Two things broke it: the
+history is now capped at ninety digests, so once the counter and the length
+reached ninety the counter never moved again and **every day after that was
+never written down**; and a restart reset the counter to zero, so the last
+day was written down a second time.
+
+**Root cause.** A count cannot say *which* day was written down, and it does
+not survive a restart.
+
+**Fix.** The mark is the date key of the last digest that was written down,
+and it lives in the world. The background worker sets it when it closes a
+day, so the app does not write the same day down twice when it comes back.
+
+**Verification.** `npx tsc --noEmit`; the mark is part of the world state and
+is carried through the persistence layer.
+
+---
+
+## B-187 — The health digest reported today's steps for a day settled late
+
+**File:** `src/services/signals.ts`, `src/native/index.ts`,
+`native/system-native/SystemNativeModule.kt`
+**Status:** Fixed
+
+**Symptom.** plan.md §16.1: Health Connect reads for the day. The usage
+digest was windowed to the day (fixed earlier), but the health digest was
+read as "the last day up to now". A day the user left open and came back to
+days later was settled with the steps and the sleep of the day they came
+back on, and the planner read those numbers as the facts about the day that
+closed.
+
+**Root cause.** The native method took a number of days and computed the
+window from `Instant.now()`, so there was no way to ask for a day that is
+not today.
+
+**Fix.** The native method takes the same window as the usage digest, and
+the day is passed to it. The change mirrors `getUsageDigest` exactly.
+
+**Verification.** `npx tsc --noEmit`; the Kotlin cannot be compiled on this
+machine — it is listed in `docs/build-status.md` §5.
 
 

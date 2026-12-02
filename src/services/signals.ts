@@ -51,11 +51,23 @@ export async function collectUsageDigest(
 /**
  * The health digest: steps and sleep for the day that is closing. Read only
  * when the user granted Health Connect and turned the signal on.
+ *
+ * The window is the day itself, the same as the usage digest. A day closed
+ * late — the user was away and the System settles the day they left open —
+ * must not report today's steps as yesterday's.
  */
-export async function collectHealthDigest(shared: boolean): Promise<HealthDigest | undefined> {
+export async function collectHealthDigest(
+  date: string,
+  shared: boolean,
+): Promise<HealthDigest | undefined> {
   if (!shared) return undefined;
 
-  const raw = await readHealthSummary(1);
+  const start = new Date(`${date}T00:00:00`).getTime();
+  // The day ends at the next midnight, and no later than now.
+  const end = Math.min(new Date(`${date}T23:59:59.999`).getTime(), Date.now());
+  if (!Number.isFinite(start) || end <= start) return undefined;
+
+  const raw = await readHealthSummary(start, end);
   if (!raw.granted) return undefined;
 
   return {
