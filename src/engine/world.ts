@@ -14,7 +14,6 @@ import {
   INTERRUPT_RULES,
   NO_BUDGET_USE,
   PLAN_LIMITS,
-  TAPER,
   TWO_MINUTE_TARGET_MINUTES,
   USAGE_SIGNAL_RULES,
   spendBudget,
@@ -22,6 +21,7 @@ import {
   type BudgetUse,
 } from './budgets';
 import { buildDayDigest, dayLabel } from './digest';
+import { daysSinceStart, phaseForDays, rollOddsFor } from './taper';
 import {
   applyQuestReward,
   closeDayStreak,
@@ -622,6 +622,8 @@ export function activatePlan(state: WorldState, rawPlan: Plan, now: number): Wor
     marketStock: plan.marketStock.length > 0 ? plan.marketStock : state.marketStock,
     questionQueue: plan.questionCards.map((card) => card.id),
     questionSkips: [],
+    // plan.md 10.7 — the phase is current the moment the day goes live.
+    profile: { ...state.profile, worldPhase: phaseOf(state, plan.date) },
     // A new day starts with a fresh mid-day wake budget.
     midDayWakes: 0,
     wakeTriggersFired: [],
@@ -715,7 +717,9 @@ export function completeQuest(
   const quest = findQuest(activePlan(state), questId);
   if (!quest) return state;
 
-  const tier = rollTier(rng);
+  // plan.md 9.6 — the taper. The game layer fades as the habit solidifies,
+  // so the roll gets rarer in the later phases.
+  const tier = rollTier(rng, rollOddsFor(state.profile.worldPhase));
   const reward = applyQuestReward(state.economy, boostedReward(state, quest.reward, now), tier);
 
   let updated: WorldState = {
@@ -1717,6 +1721,12 @@ export function closeDay(
     history: [...state.history, digest],
     lastPlan: plan,
     activePlanDate: undefined,
+    // plan.md 10.7 — the world phase moves with the habit, and the habit
+    // moves when a day closes.
+    profile: {
+      ...state.profile,
+      worldPhase: phaseForDays(daysSinceStart(Object.keys(days), date)),
+    },
     // The gap has been reconciled by closing this day. The Return screen
     // must not keep asking for the same cost.
     missedTally: undefined,
@@ -1841,6 +1851,12 @@ export function markMissedDays(state: WorldState, today: string, now: number): M
       economy,
       days,
       missedTally: { dates: candidates, xpLost, goldLost, rankDrop, shielded },
+      // plan.md 10.7 — the phase moves with the habit, and a gap in the
+      // habit is still time the world has been alive.
+      profile: {
+        ...state.profile,
+        worldPhase: phaseForDays(daysSinceStart(Object.keys(days), today)),
+      },
     },
     missed: candidates,
     xpLost,
@@ -2376,13 +2392,18 @@ export function updateProfile(state: WorldState, patch: Partial<Profile>): World
 
 /** plan.md 10.7 — world phases across the taper. */
 export function worldPhaseFor(daysSinceStart: number): WorldPhase {
-  if (daysSinceStart < TAPER.calibrationDays) return 'awakening';
-  if (daysSinceStart < TAPER.growthDays) return 'calibration';
-  if (daysSinceStart < TAPER.plateauDays) return 'growth';
-  if (daysSinceStart < TAPER.plateauDays + 30) return 'plateau';
-  return 'maintenance';
+  return phaseForDays(daysSinceStart);
 }
 
+/**
+ * The phase the world is in, given the days it has been alive.
+ *
+ * The phase moves when a day closes, not when the app is opened, so the
+ * taper follows the habit and not the calendar.
+ */
+export function phaseOf(state: WorldState, today: string): WorldPhase {
+  return phaseForDays(daysSinceStart(Object.keys(state.days), today));
+}
 /** The number of consecutive full days without a rest, recovery or catch-up day. */
 export function consecutiveNonRestDays(state: WorldState): number {
   const dates = Object.keys(state.days).sort().reverse();

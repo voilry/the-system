@@ -13,6 +13,7 @@
 
 import type { DayDigest, Plan } from '../engine/types';
 import { overrideRules } from '../engine/overrides';
+import { calibrate } from '../engine/calibration';
 import { scaleDownPlan, validatePlan, type ValidationContext } from '../engine/validator';
 import { consecutiveNonRestDays, type WorldState } from '../engine/world';
 import { HashedEmbeddingModel, EmbeddingIndex } from '../memory/embeddings';
@@ -189,6 +190,11 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
   const pre = preDigest(input.pastNotes ?? notesFromFiles(input.memory?.files ?? []), input.digest);
   const recentTitles = state.history.flatMap((entry) => entry.quests.map((quest) => quest.title));
 
+  // plan.md 10.5 — the model scores itself against the days that closed.
+  // The verdict goes into the prompt, so the next day is written against the
+  // evidence and not against the last guess.
+  const calibration = calibrate(state.history, state.profile.mode);
+
   const task = nightlyPlanningPrompt({
     date,
     mode: state.profile.mode,
@@ -205,6 +211,8 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     ...(state.settings.override ? { override: state.settings.override } : {}),
     dates,
     ...(input.rewrite ? { rewrite: true } : {}),
+    ...(calibration ? { calibration: calibration.line } : {}),
+    phase: state.profile.worldPhase,
   });
 
   const system = [
@@ -365,12 +373,16 @@ export async function runWeeklyReview(input: {
   // The digests of the days under review. The review is meant to look at
   // which quest types and timings worked, so it has to see them.
   const digests = input.state.history.slice(-7);
+  // plan.md 10.5 — the review retunes the difficulty, and it cannot tune
+  // what it cannot see. The verdict goes in with the evidence.
+  const calibration = calibrate(digests, input.state.profile.mode);
   const user = weeklyReviewPrompt({
     mode: input.state.profile.mode,
     persona: input.state.profile.persona,
     daysSinceReview: input.daysSinceReview,
     digests,
     ...(input.memory ? { memory: input.memory } : {}),
+    ...(calibration ? { calibration: calibration.line } : {}),
   });
 
   try {

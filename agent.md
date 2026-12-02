@@ -148,6 +148,8 @@ Every file, with a one-line purpose.
 | `src/engine/planBook.ts` | The plan book: how a day written ahead of time waits for its date. |
 | `src/engine/market.ts` | Prices, purchases and market effects. |
 | `src/engine/digest.ts` | The day digest compiled for the planner. |
+| `src/engine/calibration.ts` | Scores the closed days against the mode's target and writes the verdict the planner reads. |
+| `src/engine/taper.ts` | The world phases and the fading of the game layer (plan.md 9.6, 10.7). |
 | `src/engine/starterPlan.ts` | The locally authored plan used when no model is reachable. |
 | `src/engine/world.ts` | The world state and the day loop: plan lifecycle, quests, dungeons, interrupts, close, return, the mid-day rewrite, economy actions. |
 
@@ -299,14 +301,14 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 9.3 Gates | done | Code-owned odds, visible pity, duplicates to shards, no real money. A pull falls back *down* the rarity ladder, never above the drawn rarity. |
 | 9.4 Collectibles and the codex | done | Sets, locked silhouettes, hints, rarity tiers. A code-owned starter pool is the floor so the Gate is never dead; the AI's pool is merged over it. **Deviation** — logged in section 5. |
 | 9.5 The market | done | Stock, price bounds, shard sink, light utilities only. Every sold item is actually delivered by code: streak shield, quest reroll, rest-day pass, xp boost, cooldown lift and the shard exchange. `access-unlock` is rejected because nothing can deliver it. |
-| 9.6 The taper | done | World phases and the game-layer frequency multiplier in `budgets.ts`. |
+| 9.6 The taper | done | The world phases and the game-layer frequency multiplier live in `budgets.ts` and `taper.ts`. The phase moves when a day closes and when a day is missed, and it scales the odds of the bonus and the critical roll, so the game layer fades as the habit solidifies. The planner is told the phase. |
 | 10.1 Onboarding: the Awakening | done | Seven scenes, the letter, mode, persona, permission unlocks, and the daily rhythm: the Complete Day time, the plan length and auto-run. The letter is distilled into the profile by one model call (`src/ai/awakening.ts`), run as soon as a provider is configured. |
 | 10.2 What the System learns from | done | Letter, answers, completions, timings, debrief, usage, health, predictions. |
 | 10.3 What it writes down | done | The `user/`, `world/` and `ops/` folders with per-file budgets. The closed day is written down by `src/memory/journal.ts`, so the next plan reads the history back. The profile carries the goals, the constraints, what works, what fails and what to avoid. |
 | 10.4 The needs map | done | Weighted areas with confidence and evidence, written by the awakening distillation and rewritten by the weekly review. |
-| 10.5 Prediction versus actual | done | Per-quest and per-day predictions are scored in the digest. |
+| 10.5 Prediction versus actual | done | Per-quest and per-day predictions are scored in the digest, and the closed days are scored against the mode's target in `src/engine/calibration.ts`. The nightly plan and the weekly review both get the verdict. |
 | 10.6 The weekly review | done | `runWeeklyReview` in `src/ai/planner.ts`, wired into the store: it runs once a week, `applyWeeklyReview` owns the limits and `journalReview` writes the result down. The review is given the week's digests and the memory files, because "reviews which quest types and timings worked" needs the evidence. |
-| 10.7 World phases | done | `worldPhaseFor` and the taper multipliers. |
+| 10.7 World phases | done | `phaseForDays` and the taper multipliers in `src/engine/taper.ts`. The phase is written into the profile when a day goes live, when a day closes and when a day is missed. |
 | 11. The self-improvement foundation | done | Goals plus feedback, self-monitoring, cues, two-minute versions, identity votes, calibrated difficulty. |
 | 12. The brain: memory and files | done | Folders, file budgets, MAP, section reads, patch writes, handoff notes, read-before-write, read-only `core/`. A patch replaces the whole section, so what is written can be read back, and the logs roll over instead of filling up and dropping a closed day. `src/memory/compact.ts` merges near-duplicate observations and trims the logs. |
 | 13. Frozen versus free | done | The frozen list is enforced in code: bounds, odds, states, budgets, safety floor, tool tiers. A mid-day rewrite cannot push the day over the interrupt or question budget. |
@@ -505,6 +507,8 @@ Choices the documents did not specify, or where a lean was needed.
 | 127 | The usage digest is the day's own window. | A day the user left open and came back to days later must not be settled with the minutes of every day in between. The window ends at the next midnight, and no later than now. |
 | 128 | Every screen has the same way out. | A screen can be opened from a notification when the app was dead, so it may have no history behind it. One helper leaves a screen: back when there is somewhere to go, the Space when there is not. |
 | 129 | A new title waits for its window. | plan.md 20 lists the title-unlock window as a screen of its own. The wait lives in the state, so the moment plays once and cannot be replayed by a restart. |
+| 130 | The model is told how wrong it was. | plan.md 10.5: the AI scores itself after every close. The digest carried the numbers and nothing read them. Now one pure module turns the closed days into a verdict, and the nightly plan and the weekly review both get it. |
+| 131 | The taper is real. | plan.md 9.6: the gamey layers fade as the habit solidifies. The phase moves when a day closes and when a day is missed, and it scales the odds of the bonus and the critical roll. The phase function and the taper numbers existed for a long time with nothing calling them. |
 
 ---
 
@@ -545,7 +549,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. Also clean with `--noUnusedLocals --noUnusedParameters`. |
-| Engine | `npm test` | 328 tests, 17 files, all passing. |
+| Engine | `npm test` | 345 tests, 19 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Re-run after the second audit pass: the export succeeded. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -563,7 +567,7 @@ Choices the documents did not specify, or where a lean was needed.
    the workflow; the log branch and the job summary are not.
 2. **The audit pass continues.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 173 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 175 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen. What is left is
    the on-device pass: the drag gestures, the morning flow, 130% font scale
    and reduced motion.

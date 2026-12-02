@@ -187,6 +187,8 @@ the history survives context loss.*
 | B-171 | app/market | The shelf showed items the code could not deliver | Fixed |
 | B-172 | app/gate, services/navigation | The Gate could strand the user, and ignored reduced motion | Fixed |
 | B-173 | engine/world, app/index | The title-unlock window was never built | Fixed |
+| B-174 | engine/calibration, ai/planner | The System never saw how wrong it was | Fixed |
+| B-175 | engine/taper, engine/world, engine/economy | The taper never happened | Fixed |
 
 ---
 
@@ -3923,5 +3925,58 @@ state, so the moment plays once and cannot be replayed by a restart.
 
 **Verification.** `npx tsc --noEmit`; tests for the wait, for the clear and
 for a title the user already has.
+
+---
+
+## B-174 — The System never saw how wrong it was
+
+**File:** `src/engine/calibration.ts`, `src/ai/planner.ts`,
+`src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §10.5: "Every quest and day carries the AI's
+prediction. After close, the AI scores itself. Over time this calibrates
+difficulty to the mode's target." The digest carried the prediction and the
+outcome of every quest — and nothing read them. The model wrote a day at
+80% confidence, the user cleared a third of it, and the next night's plan
+was written with no idea that it had been wrong.
+
+**Root cause.** The digest was built with the numbers, and the prompt was
+assembled without them. The link between them was never made.
+
+**Fix.** A pure module scores the closed days against the mode's target and
+writes one verdict: the numbers, the direction and the instruction. The
+nightly plan and the weekly review both get it. The model is told how far
+off it was and which way the difficulty has to move.
+
+**Verification.** `npx tsc --noEmit`; tests for the score, for the verdict
+in each direction and for a day with nothing to score.
+
+---
+
+## B-175 — The taper never happened
+
+**File:** `src/engine/taper.ts`, `src/engine/world.ts`,
+`src/engine/economy.ts`, `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §9.6: "The gamey layers (rolls, frequent loot) fade in
+frequency as a habit solidifies." The world had a phase, five phase names
+and a multiplier for the game-layer frequency — and the phase was written
+once at creation and never moved. The multiplier was never read by
+anything. A user a year in was rolled exactly like a user on their first
+day.
+
+**Root cause.** The phase function and the taper numbers were written when
+the state was designed, and nothing ever called them.
+
+**Fix.** The phase moves when a day closes and when a day is missed, so it
+follows the habit rather than the calendar. The phase scales the odds of
+the bonus and the critical roll, so the visible roll gets rarer as the
+habit solidifies, and the planner is told the phase so the shape of the
+day changes with it.
+
+**Verification.** `npx tsc --noEmit`; tests for the phases, for the fading
+odds, for the phase moving when a day closes and for a roll in maintenance.
 
 

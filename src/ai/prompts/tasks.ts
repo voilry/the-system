@@ -12,7 +12,8 @@
 
 import { PLAN_LIMITS, TIMER_BOUNDS, REWARD_CEILINGS } from '../../engine/budgets';
 import { overrideRules } from '../../engine/overrides';
-import type { DayDigest, IntensityMode, PersonaId, UserOverride } from '../../engine/types';
+import { phaseNote } from '../../engine/taper';
+import type { DayDigest, IntensityMode, PersonaId, UserOverride, WorldPhase } from '../../engine/types';
 
 export function nightlyPlanningPrompt(options: {
   date: string;
@@ -34,6 +35,21 @@ export function nightlyPlanningPrompt(options: {
    * for the first time.
    */
   rewrite?: boolean;
+  /**
+   * plan.md 10.5 — how far off the last plans were.
+   *
+   * The model scored itself against the days that closed. The line says
+   * how far off it was and in which direction, so the next day is written
+   * against the evidence and not against the last guess.
+   */
+  calibration?: string;
+  /**
+   * plan.md 9.6 and 10.7 — the phase of the world.
+   *
+   * The game layer recedes as the habit solidifies, and the model writes
+   * the day that goes with it.
+   */
+  phase?: WorldPhase;
 }): string {
   const ceilings = REWARD_CEILINGS[options.mode];
   const override = overrideRules(options.override);
@@ -74,6 +90,8 @@ Days missed: ${options.daysMissed}.
 ${options.focusNeed ? `Focus need to lean into: ${options.focusNeed}.` : ''}
 ${overrideLine ? `${overrideLine}` : ''}
 ${options.recentQuestTitles.length > 0 ? `Recent quest titles. Do not repeat them: ${options.recentQuestTitles.slice(-12).join(' | ')}` : ''}
+${options.phase ? `\nWorld phase: ${options.phase}. ${phaseNote(options.phase)}\n` : ''}
+${options.calibration ? `\n# How far off you were\n\n${options.calibration}\n` : ''}
 
 # Output
 
@@ -284,6 +302,14 @@ export function weeklyReviewPrompt(options: {
   digests?: DayDigest[];
   /** The memory files, so the review can compact and merge them. */
   memory?: Array<{ path: string; body: string }>;
+  /**
+   * plan.md 10.5 — how far off the plans were over the days under review.
+   *
+   * The review "retunes how much of the mode's ceiling to use", and it
+   * cannot tune what it cannot see. The verdict says which way the
+   * difficulty has to move.
+   */
+  calibration?: string;
 }): string {
   // plan.md 10.6 — "reviews which quest types and timings worked". The
   // review can only do that if the week's digests are in front of it, and
@@ -320,7 +346,7 @@ export function weeklyReviewPrompt(options: {
   return `Run the weekly review.
 
 Intensity mode: ${options.mode}. Persona: ${options.persona}. Days since the last review: ${options.daysSinceReview}.
-${evidence.length > 0 ? `\n${evidence.join('\n')}\n` : ''}${memory.length > 0 ? `\n${memory.join('\n')}\n` : ''}
+${options.calibration ? `\n# How far off you were\n\n${options.calibration}\n` : ''}${evidence.length > 0 ? `\n${evidence.join('\n')}\n` : ''}${memory.length > 0 ? `\n${memory.join('\n')}\n` : ''}
 Rewrite patterns, compact memory, merge near-duplicate observations, check the balance of needs, review which quest types and timings worked, retune how much of the mode's ceiling to use, and decide whether to unlock a new stat, title, set or class.
 
 Output one JSON object:

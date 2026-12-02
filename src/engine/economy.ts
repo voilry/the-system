@@ -104,11 +104,23 @@ export function bankedXpFor(xp: number): number {
  * Rolls
  * ------------------------------------------------------------------ */
 
+/**
+ * The odds of the three tiers.
+ *
+ * The taper changes them: the odds of a bonus or a critical fall as the
+ * habit solidifies, so the visible roll stops being the point.
+ */
+export interface RollOdds {
+  normal: number;
+  bonus: number;
+  critical: number;
+}
+
 /** A completed quest triggers a visible roll: normal, bonus or critical. */
-export function rollTier(rng: Rng = Math.random): RollTier {
+export function rollTier(rng: Rng = Math.random, odds: RollOdds = ROLL_ODDS): RollTier {
   const roll = rng();
-  if (roll < ROLL_ODDS.critical) return 'critical';
-  if (roll < ROLL_ODDS.critical + ROLL_ODDS.bonus) return 'bonus';
+  if (roll < odds.critical) return 'critical';
+  if (roll < odds.critical + odds.bonus) return 'bonus';
   return 'normal';
 }
 
