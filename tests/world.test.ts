@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { CLOSED_PLAN_LIMIT, PLAN_LIMITS, WORLD_HISTORY_LIMIT } from '../src/engine/budgets';
-import { mulberry32 } from '../src/engine/economy';
+import { mulberry32, rollMultiplier } from '../src/engine/economy';
 import { canTransitionQuest } from '../src/engine/stateMachines';
 import { addDaysKey } from '../src/engine/timers';
-import { createWorld } from '../src/engine/world';
+import { activePlan, createWorld, findQuest, partialQuest } from '../src/engine/world';
 import type { Plan } from '../src/engine/types';
 import {
   acceptQuest,
@@ -65,6 +65,30 @@ describe('the day loop', () => {
     state = declineQuest(state, 'f1', NOW);
     expect(state.questRuntimes.f1?.state).toBe('declined');
     expect(state.economy.xp).toBeLessThan(40);
+  });
+
+  it('records what the quest actually paid', () => {
+    // The written reward is not the paid one: the visible roll multiplies it.
+    // The celebration shows the number the purse received.
+    let state = start();
+    state = acceptQuest(state, 'f1', NOW);
+    state = startQuest(state, 'f1', NOW);
+    state = completeQuest(state, 'f1', NOW, mulberry32(1));
+    const paid = state.questRuntimes.f1?.paid;
+    expect(paid).toBeDefined();
+    const quest = findQuest(activePlan(state), 'f1');
+    expect(paid?.xp).toBe(Math.round((quest?.reward.xp ?? 0) * rollMultiplier(state.questRuntimes.f1?.roll ?? 'normal')));
+  });
+
+  it('records half the reward for a partial quest', () => {
+    let state = start();
+    state = acceptQuest(state, 'f1', NOW);
+    state = startQuest(state, 'f1', NOW);
+    state = partialQuest(state, 'f1', NOW);
+    const paid = state.questRuntimes.f1?.paid;
+    const quest = findQuest(activePlan(state), 'f1');
+    expect(paid?.xp).toBe(Math.round((quest?.reward.xp ?? 0) * 0.5));
+    expect(paid?.keys).toBe(quest?.reward.keys);
   });
 
   it('gives the two-minute version its own clock', () => {

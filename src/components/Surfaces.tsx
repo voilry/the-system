@@ -165,7 +165,6 @@ export function ShapeCard({
 }: ShapeCardProps): React.ReactElement {
   const background = tone ?? (focal ? 'bone' : 'surface-1');
   const resolved = colors[background];
-  const textColor = background === 'bone' ? colors.ink : colors['text-1'];
 
   return (
     <View
@@ -179,7 +178,7 @@ export function ShapeCard({
         style,
       ]}
     >
-      <View style={textColor ? undefined : undefined}>{children}</View>
+      {children}
     </View>
   );
 }

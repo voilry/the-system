@@ -386,6 +386,14 @@ export interface QuestRuntime {
    * cap and what was in the purse. The screen shows this, never a guess.
    */
   paidStakes?: QuestReward;
+  /**
+   * What the quest actually paid.
+   *
+   * The written reward is not the paid one: the visible roll multiplies it
+   * and a bought boost multiplies the xp again. The celebration shows this
+   * number, because it is the one the purse received.
+   */
+  paid?: QuestReward;
 }
 
 export interface DungeonRuntime {

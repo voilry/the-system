@@ -111,6 +111,18 @@ export default function QuestScreen(): React.ReactElement {
   const stakes = quest.stakes
     ? questStakesFor(quest.stakes, state.profile.mode, dodgeCount)
     : undefined;
+  /**
+   * What the quest paid.
+   *
+   * The written reward is not the paid one: the visible roll multiplies it
+   * and a bought boost multiplies the xp again. The engine records what the
+   * purse received, and the celebration shows that number.
+   */
+  const payout = runtime?.paid ?? {
+    xp: partial ? Math.round(quest.reward.xp * 0.5) : quest.reward.xp,
+    gold: partial ? Math.round(quest.reward.gold * 0.5) : quest.reward.gold,
+    keys: quest.reward.keys,
+  };
   // No Mercy hands the quest back. The screen has to say so, or the quest
   // looks like it was never touched.
   const returned = dodgeCount > 0 && runtime?.state === 'offered';
@@ -303,20 +315,8 @@ export default function QuestScreen(): React.ReactElement {
           <Text variant="display-m" align="center" color={colors.bone}>
             {partial ? 'Half done' : 'Quest complete'}
           </Text>
-          {partial ? (
-            // The half reward is half of xp and gold, and the full key: the
-            // celebration shows what was actually paid.
-            <CurrencyChip
-              amounts={{
-                xp: Math.round(quest.reward.xp * 0.5),
-                gold: Math.round(quest.reward.gold * 0.5),
-                keys: quest.reward.keys,
-              }}
-              tone="reward"
-            />
-          ) : (
-            <CurrencyChip amounts={quest.reward} tone="reward" />
-          )}
+          {/* What the purse received: the roll and the boost are in it. */}
+          <CurrencyChip amounts={payout} tone="reward" />
           {line ? (
             <Text variant="body" align="center" color={colors['text-2']}>
               {line}

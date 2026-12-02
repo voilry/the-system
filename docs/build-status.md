@@ -44,7 +44,7 @@ source of release-day failures.
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. |
-| Engine | `npm test` | 420 tests, 23 files, all passing. |
+| Engine | `npm test` | 422 tests, 23 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |

@@ -237,6 +237,10 @@ the history survives context loss.*
 | B-221 | engine/world | The usage numbers stayed after the user turned the signal off | Fixed |
 | B-222 | state/store | A failed permission read left an unhandled rejection | Fixed |
 | B-223 | ai/planner | The prompt was built inside the call and could not be read | Fixed |
+| B-224 | app/quest, engine/world | The celebration showed the written reward, not what was paid | Fixed |
+| B-225 | components/Text | The bold prop only worked on display variants and was never used | Fixed |
+| B-226 | components/Surfaces | The shape card wrapped its children in a pointless view | Fixed |
+| B-227 | engine/world | A comment described code that was not there | Fixed |
 
 ---
 
@@ -5149,5 +5153,85 @@ prompt can now be read.
 
 **Verification.** `npx tsc --noEmit`; `tests/codex.test.ts` reads the
 prompt.
+
+---
+
+## B-224 — The celebration showed the written reward, not what was paid
+
+**File:** `app/quest.tsx`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** A completed quest pays the written reward multiplied by the
+visible roll, and the xp again by a bought boost while it runs. The
+celebration showed the written reward, under a comment that said it showed
+what was actually paid. A bonus roll paid the user half again and the
+screen said nothing about it.
+
+**Root cause.** The reward the plan wrote and the reward the purse received
+were two numbers, and only the engine knew the second one.
+
+**Fix.** The engine records what it paid on the quest runtime, and the
+celebration shows that number. The reward chip before the quest is accepted
+still shows the offer, which is what an offer is.
+
+**Verification.** `npx tsc --noEmit`; `tests/world.test.ts` covers the
+payout of a cleared and a partial quest.
+
+---
+
+## B-225 — The bold prop only worked on display variants and was never used
+
+**File:** `src/components/Text.tsx`
+**Status:** Fixed
+
+**Symptom.** The text component took a `bold` prop that changed the family
+only for the display tokens. Every other token ignored it without a word.
+No screen used it, and the one thing it could do — a third weight on a
+screen — is what design.md §5 forbids.
+
+**Root cause.** An escape hatch that was never needed and never worked as
+it read.
+
+**Fix.** The prop is gone. The weight belongs to the token, and the tokens
+are the scale.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-226 — The shape card wrapped its children in a pointless view
+
+**File:** `src/components/Surfaces.tsx`
+**Status:** Fixed
+
+**Symptom.** The shape card wrapped everything it was given in a view whose
+style was computed from a condition that was always the same on both
+sides. The wrapper did nothing and the text colour it computed was never
+used.
+
+**Root cause.** A wrapper that was meant to set the text colour and only
+ever set a style.
+
+**Fix.** The card renders its children directly.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-227 — A comment described code that was not there
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** `completeQuest` ended with a comment about a revealed hidden
+quest or interrupt becoming part of the day, and nothing below it did any
+such thing. The reader had to work out that the line was a leftover.
+
+**Root cause.** The comment outlived the code it described.
+
+**Fix.** The comment is gone. The behaviour it described happens where it
+happens, in the day list the engine owns.
+
+**Verification.** `npx tsc --noEmit`.
 
 

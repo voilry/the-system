@@ -14,8 +14,6 @@ import { colors as palette } from '../theme/tokens';
 export interface TextProps extends RNTextProps {
   variant?: TypeToken;
   color?: string;
-  /** Display face with the bold cut. */
-  bold?: boolean;
   align?: TextStyle['textAlign'];
   style?: StyleProp<TextStyle>;
 }
@@ -23,20 +21,18 @@ export interface TextProps extends RNTextProps {
 export function Text({
   variant = 'body',
   color = palette['text-1'],
-  bold = false,
   align,
   style,
   ...rest
 }: TextProps): React.ReactElement {
   const base = typeScale[variant];
-  const fontFamily = bold && variant.startsWith('display') ? 'BricolageGrotesque_700Bold' : base.fontFamily;
 
   return (
     <RNText
       {...rest}
       style={[
         {
-          fontFamily,
+          fontFamily: base.fontFamily,
           fontSize: base.fontSize,
           lineHeight: base.lineHeight,
           letterSpacing: base.letterSpacing,

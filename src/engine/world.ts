@@ -821,7 +821,15 @@ export function completeQuest(
     economy: reward.economy,
     questRuntimes: {
       ...state.questRuntimes,
-      [questId]: { ...runtime, state: next.state, completedAt: now, roll: tier },
+      [questId]: {
+        ...runtime,
+        state: next.state,
+        completedAt: now,
+        roll: tier,
+        // What the purse received, after the roll and the boost. The screen
+        // shows this, not the written reward.
+        paid: { xp: reward.xpGained, gold: reward.goldGained, keys: reward.keysGained },
+      },
     },
   };
 
@@ -829,7 +837,6 @@ export function completeQuest(
   updated = advanceDungeonForFloor(updated, quest);
   updated = emit(updated, 'quest_completed', 'quest complete', { questId, tier });
 
-  // A hidden quest or interrupt that was revealed now becomes part of the day.
   return updated;
 }
 
@@ -871,7 +878,14 @@ export function partialQuest(state: WorldState, questId: string, now: number): W
     economy: reward.economy,
     questRuntimes: {
       ...state.questRuntimes,
-      [questId]: { ...runtime, state: next.state, completedAt: now, roll: 'normal' },
+      [questId]: {
+        ...runtime,
+        state: next.state,
+        completedAt: now,
+        roll: 'normal',
+        // What the purse received: half of xp and gold, the full key.
+        paid: { xp: reward.xpGained, gold: reward.goldGained, keys: reward.keysGained },
+      },
     },
   };
   updated = advanceDungeonForFloor(updated, quest);
