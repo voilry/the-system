@@ -64,10 +64,18 @@ export default function InterruptScreen(): React.ReactElement {
     leaveScreen('/');
   }, []);
 
+  /**
+   * design.md 9 — "Interrupt arrival | Warning notification".
+   *
+   * The warning belongs to an interrupt that is waiting for an answer. A
+   * screen opened from a stale notification, where the interrupt was already
+   * answered elsewhere, is not an arrival: it must not sound like one.
+   */
   useEffect(() => {
+    if (!interrupt || interrupt.state !== 'shown') return;
     haptics.notification('warning');
     ripple.value = withTiming(1, { duration: 900, easing: Easing.out(Easing.quad) });
-  }, [ripple]);
+  }, [interrupt, ripple]);
 
   const rippleStyle = useAnimatedStyle(() => ({
     opacity: (1 - ripple.value) * 0.35,

@@ -17,7 +17,7 @@ import { Glyph } from '../src/components/Glyph';
 import { Moment } from '../src/components/Moment';
 import { CurrencyChip, Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
-import { currentPlan } from '../src/domain/selectors';
+import { currentPlan, isBossQuest } from '../src/domain/selectors';
 import { replyLine, replyMomentFor } from '../src/domain/replies';
 import { questStakesFor } from '../src/engine/economy';
 import { formatClock, questProgress, questTimerLabel, remainingMinutes } from '../src/engine/timers';
@@ -34,6 +34,9 @@ export default function QuestScreen(): React.ReactElement {
   const [now, setNow] = useState(Date.now());
   const [celebrate, setCelebrate] = useState(false);
   const [dodged, setDodged] = useState(false);
+  // A rank that moved is a bigger event than the completion itself. The
+  // moment is told, so it can be felt differently (design.md 9).
+  const [rankUp, setRankUp] = useState(false);
 
   const plan = useMemo(() => currentPlan(state, now), [state, now]);
   const quest = useMemo(
@@ -50,6 +53,10 @@ export default function QuestScreen(): React.ReactElement {
     [plan, quest?.id],
   );
   const runtime = quest ? state.questRuntimes[quest.id] : undefined;
+  // The engine decides which floor is the boss (a plan may not flag one, and
+  // then the last floor is the boss). The screen asks it, so the celebration
+  // for a cleared boss is the same celebration the engine's clear produced.
+  const boss = useMemo(() => isBossQuest(plan, quest), [plan, quest]);
 
   useEffect(() => {
     const handle = setInterval(() => setNow(Date.now()), 1000);
@@ -145,9 +152,10 @@ export default function QuestScreen(): React.ReactElement {
       return;
     }
     if (running) {
-      actions.completeQuest(quest.id);
-      // A quest complete is a success notification.
-      haptics.notification('success');
+      const outcome = actions.completeQuest(quest.id);
+      // A rank that moved is a bigger event than the completion itself:
+      // design.md 9 gives it a heavy impact and then a success.
+      setRankUp(Boolean(outcome?.rankUp));
       setCelebrate(true);
       return;
     }
@@ -164,8 +172,8 @@ export default function QuestScreen(): React.ReactElement {
   // is one of them. Half done pays half the base reward and counts as a
   // cleared floor. The day is honest about what happened.
   const handlePartial = () => {
-    actions.partialQuest(quest.id);
-    haptics.notification('success');
+    const outcome = actions.partialQuest(quest.id);
+    setRankUp(Boolean(outcome?.rankUp));
     setCelebrate(true);
   };
 
@@ -178,7 +186,6 @@ export default function QuestScreen(): React.ReactElement {
    */
   const handleDecline = () => {
     actions.declineQuest(quest.id);
-    haptics.notification('warning');
     setDodged(true);
   };
 
@@ -303,11 +310,15 @@ export default function QuestScreen(): React.ReactElement {
 
       <Moment
         visible={celebrate}
-        importance="small"
+        // A boss and a rank up are the two moments design.md 9 says are
+        // heavier than the event that caused them. They get the bigger
+        // choreography and the heavy beat.
+        importance={rankUp || boss ? 'medium' : 'small'}
         bloom={colors.sage}
-        haptic="success"
+        haptic={rankUp || boss ? 'heavy-success' : 'success'}
         onDone={() => {
           setCelebrate(false);
+          setRankUp(false);
           leaveScreen('/today');
         }}
       >

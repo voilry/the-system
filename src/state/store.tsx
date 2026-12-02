@@ -27,8 +27,9 @@ import React, {
 import type { ProviderSettings } from '../ai/client';
 import { providerReady } from '../ai/client';
 import { planNextDay, runWeeklyReview, type PlannerResult } from '../ai/planner';
-import type { DebriefInput, Plan, WeeklyReviewOutput } from '../engine/types';
+import type { DebriefInput, Plan, Rank, WeeklyReviewOutput } from '../engine/types';
 import type { Rng } from '../engine/economy';
+import { rankIndex } from '../engine/economy';
 import { DAY_BUDGET_LIMITS, PLAN_LIMITS, type LiveBudget } from '../engine/budgets';
 import { runAwakening } from '../ai/awakening';
 import { MemoryTools, TOOL_LIMITS } from '../memory/tools';
@@ -102,6 +103,20 @@ function planWaits(state: WorldState, date: string, now: number): boolean {
   return state.settings.revealPlanAt === 'morning' && beforeWakeTime(state, now);
 }
 
+/**
+ * What a finished quest did to the rank.
+ *
+ * design.md 9 — "Boss cleared, rare or better reveal, rank up | Heavy
+ * impact, then success". A rank up is a bigger event than the completion
+ * that caused it, and the screen has to be able to tell them apart.
+ */
+export interface QuestOutcome {
+  /** The rank the user is on now. */
+  rank: Rank;
+  /** True when the rank moved. */
+  rankUp: boolean;
+}
+
 export interface StoreValue {
   state: WorldState;
   memory: MemoryFile[];
@@ -116,8 +131,17 @@ export interface StoreValue {
   actions: {
     acceptQuest: (questId: string) => void;
     startQuest: (questId: string) => void;
-    completeQuest: (questId: string, rng?: Rng) => void;
-    partialQuest: (questId: string) => void;
+    /**
+     * Finish a quest. The action answers with what happened to the rank, so
+     * the screen can tell a rank up from an ordinary completion — the two
+     * are felt differently (design.md 9).
+     *
+     * The answer is computed from the live world, not from the state the
+     * screen closed over: a render can be a step behind, and a rank up that
+     * is not seen is a rank up that is not felt.
+     */
+    completeQuest: (questId: string, rng?: Rng) => QuestOutcome | undefined;
+    partialQuest: (questId: string) => QuestOutcome | undefined;
     declineQuest: (questId: string) => void;
     useTwoMinuteVersion: (questId: string) => void;
     acceptInterrupt: (interruptId: string) => void;
@@ -675,8 +699,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
     return {
       acceptQuest: (questId) => update((previous) => acceptQuest(previous, questId, now())),
       startQuest: (questId) => update((previous) => startQuest(previous, questId, now())),
-      completeQuest: (questId, rng) => update((previous) => completeQuest(previous, questId, now(), rng)),
-      partialQuest: (questId) => update((previous) => partialQuest(previous, questId, now())),
+      completeQuest: (questId, rng) => {
+        // The result is computed from the live world, not from a setState
+        // updater: React may run an updater later, or twice, so a value
+        // captured from one is not dependable.
+        const current = stateRef.current;
+        const next = completeQuest(current, questId, now(), rng);
+        if (next === current) return undefined;
+        update(() => next);
+        return {
+          rank: next.economy.rank,
+          // A rank up is a rank higher, not any change: a rank that dropped
+          // is a loss, and a loss is never felt as a success.
+          rankUp: rankIndex(next.economy.rank) > rankIndex(current.economy.rank),
+        };
+      },
+      partialQuest: (questId) => {
+        const current = stateRef.current;
+        const next = partialQuest(current, questId, now());
+        if (next === current) return undefined;
+        update(() => next);
+        return {
+          rank: next.economy.rank,
+          rankUp: rankIndex(next.economy.rank) > rankIndex(current.economy.rank),
+        };
+      },
       declineQuest: (questId) => update((previous) => declineQuest(previous, questId, now())),
       useTwoMinuteVersion: (questId) => update((previous) => useTwoMinuteVersion(previous, questId, now())),
       acceptInterrupt: (interruptId) => update((previous) => acceptInterrupt(previous, interruptId, now())),

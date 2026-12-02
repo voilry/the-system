@@ -313,6 +313,18 @@ the history survives context loss.*
 | B-297 | ai/client | A call that was already cancelled was still made | Fixed |
 | B-298 | components/Moment | The moment called the callback it was given when it opened | Fixed |
 | B-299 | state/persistence | A broken memory file cost the user the whole world | Fixed |
+| B-300 | app/quest | The quest completion sounded twice | Fixed |
+| B-301 | app/quest | The dodge sounded twice | Fixed |
+| B-302 | app/gate, components/Moment, services/haptics | The Gate reveal was a plain success | Fixed |
+| B-303 | app/gate | The Gate hold did not tick | Fixed |
+| B-304 | app/gate | The reveal beat did not scale with rarity | Fixed |
+| B-305 | app/quest, state/store | A rank up was not told apart from an ordinary completion | Fixed |
+| B-306 | state/store | The rank was read from a render that could be behind | Fixed |
+| B-307 | app/quest, domain/selectors, engine/world | A cleared boss was not felt as a cleared boss | Fixed |
+| B-308 | app/gate | The hold ticks kept running under the reveal | Fixed |
+| B-309 | app/gate | The assistive Gate activation had no press feedback | Fixed |
+| B-310 | app/interrupt | The interrupt screen warned about an interrupt that was already answered | Fixed |
+| B-311 | state/store | A rank drop was reported as a rank up | Fixed |
 
 ---
 
@@ -7454,5 +7466,266 @@ with it.
 **Verification.** `tests/persistence.test.ts` — a broken memory and a memory
 that is not a list both leave the world readable; a broken world still
 starts fresh.
+
+---
+
+## B-300 — The quest completion sounded twice
+
+**File:** `app/quest.tsx`
+**Status:** Fixed
+
+**Symptom.** Finishing a quest played a success notification twice: once
+from the screen and once from the moment that celebrated it. Two success
+notifications in a row read as a stutter, not a reward.
+
+**Root cause.** The screen called `haptics.notification('success')` right
+after `actions.completeQuest(...)` and then opened the `Moment`, which plays
+its own haptic on the burst beat. The moment owns the haptic of the event;
+the screen doubled it.
+
+**Fix.** The screen no longer plays a haptic of its own for a completion or
+a partial. The moment owns the sound of the event: a plain success for a
+quest done, and a heavy impact followed by a success for a rank up or a
+cleared boss.
+
+**Verification.** `npx tsc --noEmit`; docs/design.md 9 has one line per
+event, and every event now has one player.
+
+---
+
+## B-301 — The dodge sounded twice
+
+**File:** `app/quest.tsx`
+**Status:** Fixed
+
+**Symptom.** Putting a quest down played a warning notification twice: once
+from the button and once from the "Dodged." moment.
+
+**Root cause.** The same shape as the completion. `handleDecline` played
+`haptics.notification('warning')` and the moment that followed played the
+same warning on its burst beat.
+
+**Fix.** The button does not sound. The moment owns the warning and plays
+it once.
+
+**Verification.** `npx tsc --noEmit`; the dodge has one sound, and it comes
+from the moment.
+
+---
+
+## B-302 — The Gate reveal was a plain success
+
+**File:** `app/gate.tsx`, `src/components/Moment.tsx`, `src/services/haptics.ts`
+**Status:** Fixed
+
+**Symptom.** A rare pull from the Gate felt the same as an ordinary quest
+complete: one success notification. The Gate is the biggest moment in the
+app and it was among the quietest.
+
+**Root cause.** The reveal passed `haptic="success"` to the moment.
+docs/design.md 9 gives "rare or better reveal" a heavy impact followed by a
+success, and the moment had no way to say that.
+
+**Fix.** `haptics.heavySuccess()` was added: a heavy impact, then the
+success 140ms later, so the big moment has a beat of its own before it is
+named. The moment takes a `heavy-success` haptic, and the Gate uses it for
+every pull that is rare or better. A common pull says nothing, which is
+what the table says about it.
+
+**Verification.** `npx tsc --noEmit`; the reveal follows the table, and the
+heavy beat is one call that cannot drift out of step with the moment.
+
+---
+
+## B-303 — The Gate hold did not tick
+
+**File:** `app/gate.tsx`
+**Status:** Fixed
+
+**Symptom.** Holding the Gate gave one light impact at the start and then
+silence for the whole second. The wait was invisible to the hand.
+
+**Root cause.** The hold started a timer but no haptic interval.
+docs/design.md 15.8 says "the hold haptic ticks": the build has to be felt,
+not only watched.
+
+**Fix.** The hold starts a selection tick every 160ms while it is held.
+
+**Verification.** `npx tsc --noEmit`; the tick is cleared with the rest of
+the hold, so it cannot outlive the build.
+
+---
+
+## B-304 — The reveal beat did not scale with rarity
+
+**File:** `app/gate.tsx`
+**Status:** Fixed
+
+**Symptom.** A common pull and a legendary pull got the same beat: the same
+anticipation, the same burst.
+
+**Root cause.** The moment was always opened with `importance="large"`.
+docs/design.md 8.5 says a moment scales with importance, and 15.8 says rarer
+pulls get longer anticipation and bigger bursts.
+
+**Fix.** The importance follows the rarity: a common pull is a small beat, a
+rare one is medium, and an epic or legendary one is the full beat.
+
+**Verification.** `npx tsc --noEmit`; the beat and the pull now say the same
+thing.
+
+---
+
+## B-305 — A rank up was not told apart from an ordinary completion
+
+**File:** `app/quest.tsx`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** Levelling up played the same beat as finishing any other quest.
+The rank is the thing the user is playing for, and the moment did not know
+it had moved.
+
+**Root cause.** The screen had no way of knowing: `actions.completeQuest`
+returned nothing, and the rank lives in the state, not in the action.
+
+**Fix.** The action answers with a `QuestOutcome` — the rank the user is on
+and whether it moved. The screen escalates the moment to a medium beat with
+the heavy success when the rank moved.
+
+**Verification.** `npx tsc --noEmit`; the escalation has a source of truth
+(the action's answer) instead of a guess.
+
+---
+
+## B-306 — The rank was read from a render that could be behind
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The answer to "did the rank move?" could be a render behind the
+world: a completion that moved the rank in the same tick was not seen by the
+screen that asked.
+
+**Root cause.** The world moves on the store's synchronous mirror
+(`stateRef`), and a `setState` updater may run later, or twice. A value
+captured from an updater is not dependable, and the screen's own render was
+no better.
+
+**Fix.** The action reads the live mirror, applies the completion to it, and
+answers with the difference between the two ranks. The world it writes is
+the world it measured.
+
+**Verification.** `npx tsc --noEmit`; the answer and the new state come from
+the same computation.
+
+---
+
+## B-307 — A cleared boss was not felt as a cleared boss
+
+**File:** `app/quest.tsx`, `src/domain/selectors.ts`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** Clearing the last floor of a dungeon — the boss — played the
+same beat as any other floor, unless the plan happened to flag the quest as
+the boss.
+
+**Root cause.** The screen read `quest.isBoss`, a flag the plan writes. The
+engine does not use that flag to decide the boss: `bossFloorId` takes the
+flagged floor when there is one and the last floor of the chain when there
+is not. A plan that flagged no boss had a boss in the engine and no boss on
+the screen.
+
+**Fix.** `bossFloorId` is exported and the new selector `isBossQuest(plan,
+quest)` asks the engine. The screen uses it, so the celebration for a
+cleared boss is the same celebration the engine's clear produced.
+
+**Verification.** `tests/selectors.test.ts` — the flagged floor is the boss,
+the last floor is the boss when no floor is flagged, and a quest outside a
+dungeon is not a boss.
+
+---
+
+## B-308 — The hold ticks kept running under the reveal
+
+**File:** `app/gate.tsx`
+**Status:** Fixed
+
+**Symptom.** After the Gate opened, the ticking continued under the reveal
+moment: a buzz every 160ms on top of the moment's own beat, until the
+finger was lifted.
+
+**Root cause.** The hold's timeout cleared the open timer but not the tick
+interval. The interval was only cleared when the finger came up
+(`onPressOut` → `cancelHold`), so a user who kept holding through the
+reveal heard the build ticking over the payoff.
+
+**Fix.** The tick stops when the hold completes, whatever the finger is
+still doing.
+
+**Verification.** `npx tsc --noEmit`; the tick and the timer are cleared
+together.
+
+---
+
+## B-309 — The assistive Gate activation had no press feedback
+
+**File:** `app/gate.tsx`
+**Status:** Fixed
+
+**Symptom.** A screen reader user who activated the Gate got the pull and
+the reveal, but no press feedback at all: the hold's light impact belongs
+to the touch path, and the assistive path had none.
+
+**Root cause.** The press impact lived in `startHold`, which only a touch
+reaches. The assistive path called `open()` directly.
+
+**Fix.** The assistive activation plays the light impact a button press
+gets (docs/design.md 9), and the medium impact that marks a completed hold
+stays on the hold path, so nothing sounds twice.
+
+**Verification.** `npx tsc --noEmit`; both ways in give the same pull, and
+each haptic belongs to one of them.
+
+---
+
+## B-310 — The interrupt screen warned about an interrupt that was already answered
+
+**File:** `app/interrupt.tsx`
+**Status:** Fixed
+
+**Symptom.** Opening the interrupt screen for an interrupt that had already
+been accepted or declined played a warning notification, as if something had
+just arrived.
+
+**Root cause.** The warning was played on mount, with no check of the
+interrupt's state. The route can be opened from a notification after the
+interrupt was answered in the overlay or on another screen.
+
+**Fix.** The warning plays only when the interrupt is waiting for an answer
+(`state === 'shown'`). An answered interrupt opens as a page, not as an
+arrival.
+
+**Verification.** `npx tsc --noEmit`; the arrival sounds once, and only
+when there is something to answer.
+
+---
+
+## B-311 — A rank drop was reported as a rank up
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The outcome said the rank moved, and the screen called that a
+rank up — the heavy success — even when the rank had dropped.
+
+**Root cause.** The outcome compared the two ranks for inequality. A drop is
+a change too, and a change that was felt as a success would be a lie about
+what the day did.
+
+**Fix.** The outcome compares the rank index, so only a rank that moved
+higher is a rank up. A loss is never felt as a success.
+
+**Verification.** `npx tsc --noEmit`; the heavy beat is reserved for a rank
+that went up.
 
 

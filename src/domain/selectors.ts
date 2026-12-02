@@ -12,6 +12,7 @@ import { addDaysKey, dateKey, nextDayKey, remainingMinutes } from '../engine/tim
 import type { Plan, Quest } from '../engine/types';
 import {
   activePlan,
+  bossFloorId,
   dayQuests,
   isFloorLocked,
   planQuests,
@@ -382,6 +383,23 @@ export function eveningMinutes(state: WorldState): number {
 
 export function defaultCloseTime(): string {
   return DAY_RULES.defaultCloseTime;
+}
+
+/**
+ * Is this quest the boss floor of its dungeon?
+ *
+ * The engine decides, and the screen asks. A plan may flag the boss floor
+ * or may not: when it does not, the last floor of the chain is the boss,
+ * because that is what the engine will clear the dungeon on. The moment
+ * that clears the boss is a bigger moment everywhere (design.md 9), so the
+ * two answers cannot disagree.
+ */
+export function isBossQuest(plan: Plan | undefined, quest: Quest | undefined): boolean {
+  if (!plan || !quest) return false;
+  if (quest.isBoss) return true;
+  const dungeon = plan.dungeons.find((entry) => entry.id === quest.floorId);
+  if (!dungeon) return false;
+  return bossFloorId(dungeon) === quest.id;
 }
 
 /** The quest the Space should open. */

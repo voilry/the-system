@@ -35,8 +35,11 @@ export interface MomentProps {
    * The haptic on the burst beat. A big moment is a success; a small one
    * can be a warning. The caller decides, because only the caller knows
    * what the moment means.
+   *
+   * `heavy-success` is design.md 9's "heavy impact, then success": the
+   * reveals that are bigger than the event that caused them.
    */
-  haptic?: 'success' | 'warning' | 'error' | 'none';
+  haptic?: 'success' | 'warning' | 'error' | 'heavy-success' | 'none';
   onDone?: () => void;
   /** Called when the user taps to skip. */
   onSkip?: () => void;
@@ -115,7 +118,9 @@ export function Moment({
 
     const burstTimer = setTimeout(() => {
       setPhase('burst');
-      if (hapticRef.current !== 'none') haptics.notification(hapticRef.current);
+      const kind = hapticRef.current;
+      if (kind === 'heavy-success') haptics.heavySuccess();
+      else if (kind !== 'none') haptics.notification(kind);
       bloomScale.value = withSpring(1, spring('spatial-fast'));
       contract.value = withSpring(1, spring('spatial-fast'));
     }, timing.anticipation);

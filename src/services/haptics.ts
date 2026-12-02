@@ -14,6 +14,14 @@ import * as ExpoHaptics from 'expo-haptics';
 
 export type NotificationType = 'success' | 'warning' | 'error';
 
+/**
+ * The gap between the heavy impact and the success that follows it.
+ *
+ * design.md 9 — "Heavy impact, then success". The two are separate so the
+ * big moment has a beat of its own before it is named.
+ */
+const HEAVY_SUCCESS_DELAY_MS = 140;
+
 let enabled = true;
 
 /** The store calls this whenever the setting changes. */
@@ -54,5 +62,21 @@ export const haptics = {
           ? ExpoHaptics.NotificationFeedbackType.Error
           : ExpoHaptics.NotificationFeedbackType.Warning;
     void ExpoHaptics.notificationAsync(style);
+  },
+
+  /**
+   * A heavy impact, then a success notification.
+   *
+   * design.md 9 — "Boss cleared, rare or better reveal, rank up | Heavy
+   * impact, then success". These are the moments that are bigger than the
+   * event that caused them, so they are felt harder than a plain success.
+   */
+  heavySuccess(): void {
+    if (!enabled) return;
+    void ExpoHaptics.impactAsync(ExpoHaptics.ImpactFeedbackStyle.Heavy);
+    setTimeout(() => {
+      if (!enabled) return;
+      void ExpoHaptics.notificationAsync(ExpoHaptics.NotificationFeedbackType.Success);
+    }, HEAVY_SUCCESS_DELAY_MS);
   },
 };

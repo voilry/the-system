@@ -32,6 +32,9 @@ import { colors, radii, rarityColors, spacing } from '../src/theme/tokens';
 /** How long the Gate has to be held. */
 const HOLD_MS = 800;
 
+/** How often the hold ticks while it is being held. */
+const HOLD_TICK_MS = 160;
+
 export default function GateScreen(): React.ReactElement {
   const { state, actions } = useStore();
   const { width } = useWindowDimensions();
@@ -42,6 +45,7 @@ export default function GateScreen(): React.ReactElement {
   const [failed, setFailed] = useState(false);
   const hold = useSharedValue(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tick = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const pull = state.lastPull;
   const rarityColor = pull ? rarityColors[pull.rarity] : colors.bone;
@@ -56,6 +60,10 @@ export default function GateScreen(): React.ReactElement {
       clearTimeout(timer.current);
       timer.current = null;
     }
+    if (tick.current) {
+      clearInterval(tick.current);
+      tick.current = null;
+    }
   }, []);
 
   /**
@@ -63,20 +71,28 @@ export default function GateScreen(): React.ReactElement {
    *
    * One function does the pull, so the hold and the assistive tap cannot
    * disagree about what a pull costs or what it gives.
+   *
+   * `source` says how the user opened it. A held open resolves with a
+   * medium impact — the press was a light one at the start and this is the
+   * release. An assistive activation is a single press, so it gets the
+   * press impact and nothing after it.
    */
-  const open = useCallback(() => {
-    const pulled = actions.pullGate();
-    if (pulled) {
-      setRevealed(true);
+  const open = useCallback(
+    (source: 'held' | 'assistive') => {
+      const pulled = actions.pullGate();
+      if (pulled) {
+        setRevealed(true);
+        setHolding(false);
+        if (source === 'held') haptics.impact('medium');
+        return;
+      }
+      // The pool was empty. Say so, rather than leaving the user holding a
+      // pill that did nothing.
       setHolding(false);
-      haptics.impact('medium');
-      return;
-    }
-    // The pool was empty. Say so, rather than leaving the user holding a
-    // pill that did nothing.
-    setHolding(false);
-    setFailed(true);
-  }, [actions]);
+      setFailed(true);
+    },
+    [actions],
+  );
 
   const startHold = useCallback(() => {
     if (!canPull || revealed) return;
@@ -85,11 +101,24 @@ export default function GateScreen(): React.ReactElement {
     hold.value = 0;
     // The reduced-motion setting is honoured: the pill does not travel.
     hold.value = reducedMotion ? 1 : withTiming(1, { duration: HOLD_MS });
+    // The press itself is a light impact (design.md 9). The hold is a build,
+    // and the build ticks.
     haptics.impact();
     clearTimer();
+    // design.md 15.8 — "the hold haptic ticks". One impact at the start and
+    // silence would be a press, not a build. The ticks are selection ticks:
+    // they are quiet and they keep time, so the wait can be felt.
+    tick.current = setInterval(() => haptics.selection(), HOLD_TICK_MS);
     timer.current = setTimeout(() => {
       timer.current = null;
-      open();
+      // The hold is over, so the ticks stop here — whatever the finger is
+      // still doing. A tick under the reveal moment would be noise on top
+      // of the moment's own beat.
+      if (tick.current) {
+        clearInterval(tick.current);
+        tick.current = null;
+      }
+      open('held');
     }, HOLD_MS);
   }, [canPull, clearTimer, hold, open, reducedMotion, revealed]);
 
@@ -165,7 +194,11 @@ export default function GateScreen(): React.ReactElement {
           // Gate opens. The hold is the way in for everyone else.
           onAccessibilityTap={() => {
             if (!canPull || revealed) return;
-            open();
+            // A screen reader activation is a button press, and design.md 9
+            // gives a button press a light impact. The hold's own press
+            // impact is not felt here, so this path has to make it itself.
+            haptics.impact();
+            open('assistive');
           }}
           style={styles.holdTarget}
         >
@@ -221,11 +254,15 @@ export default function GateScreen(): React.ReactElement {
 
       <Moment
         visible={revealed && Boolean(pull)}
-        importance="large"
+        // design.md 15.8 — "Rarer pulls get longer anticipation and bigger
+        // bursts", and 8.5 — the beat scales with importance. A common pull
+        // gets the short one; a legendary gets the full one.
+        importance={pull?.rarity === 'common' ? 'small' : pull?.rarity === 'rare' ? 'medium' : 'large'}
         bloom={rarityColor}
-        // design.md 9 — a rare-or-better reveal is a success. A common one
-        // is not a warning, it is just a thing that happened.
-        haptic={pull && pull.rarity !== 'common' ? 'success' : 'none'}
+        // design.md 9 — a rare-or-better reveal is a heavy impact and then a
+        // success. A common one is not a warning, it is just a thing that
+        // happened, and it says nothing.
+        haptic={pull && pull.rarity !== 'common' ? 'heavy-success' : 'none'}
         onDone={() => {
           setRevealed(false);
           leaveScreen();

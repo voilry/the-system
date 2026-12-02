@@ -709,7 +709,7 @@ export function activatePlan(state: WorldState, rawPlan: Plan, now: number): Wor
     plan.gatePool,
   );
 
-let next: WorldState = {
+  let next: WorldState = {
     ...state,
     // The stored plan is merged under the new one, so a mark the code put on
     // the plan — the reveal that has already played — survives the day
@@ -882,7 +882,9 @@ export function completeQuest(
 
 /**
  * A bought xp boost applies to the xp of a quest completed while it runs.
- * The boost never touches gold or keys and never stacks.
+ * The boost never touches gold or keys. The multiplier never stacks: a
+ * second boost does not make the xp twice as high, it makes the boost last
+ * longer.
  */
 export function boostedReward(state: WorldState, reward: QuestReward, now: number): QuestReward {
   const boost = state.boost;
@@ -1141,8 +1143,14 @@ function enterDungeonForFloor(state: WorldState, quest: Quest | undefined): Worl
   };
 }
 
-/** The floor that ends the chain: the flagged boss floor, or the last one. */
-function bossFloorId(dungeon: Dungeon): string | undefined {
+/**
+ * The floor that ends the chain: the flagged boss floor, or the last one.
+ *
+ * Exported because the screens ask the engine what the boss is, instead of
+ * guessing. A plan that flags no boss still has one — the last floor — and
+ * the moment that clears it has to be the same moment everywhere.
+ */
+export function bossFloorId(dungeon: Dungeon): string | undefined {
   const flagged = dungeon.floors.find((floor) => floor.isBoss === true);
   return (flagged ?? dungeon.floors[dungeon.floors.length - 1])?.id;
 }

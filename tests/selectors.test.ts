@@ -12,6 +12,7 @@ import {
   closeRevealPlan,
   currentPlan,
   focusQuest,
+  isBossQuest,
   isReadyToClose,
   lastClosedDate,
   lastOpenDate,
@@ -313,6 +314,40 @@ describe('the space', () => {
     };
     const early = new Date(2026, 0, 1, 6, 0).getTime();
     expect(spaceView(held, early).awaitingReveal).toBe(false);
+  });
+});
+
+describe('the boss floor', () => {
+  it('is the floor the plan flagged', () => {
+    const plan = validPlan();
+    expect(isBossQuest(plan, plan.dungeons[0]!.floors[1])).toBe(true);
+    expect(isBossQuest(plan, plan.dungeons[0]!.floors[0])).toBe(false);
+  });
+
+  it('is the last floor when the plan flagged none', () => {
+    // The engine clears the chain on the last floor when no floor is
+    // flagged, so the screen has to call that floor the boss too.
+    const plan = validPlan();
+    const floors = plan.dungeons[0]!.floors.map((floor) => ({ ...floor, isBoss: undefined }));
+    const unflagged = {
+      ...plan,
+      dungeons: [{ ...plan.dungeons[0]!, floors }],
+    };
+    expect(isBossQuest(unflagged, floors[1])).toBe(true);
+    expect(isBossQuest(unflagged, floors[0])).toBe(false);
+  });
+
+  it('is a quest the plan flagged, wherever it stands', () => {
+    const plan = validPlan();
+    const flagged = { ...plan.dungeons[0]!.floors[0]!, isBoss: true };
+    expect(isBossQuest(plan, flagged)).toBe(true);
+  });
+
+  it('is nothing for a quest outside a dungeon', () => {
+    const plan = validPlan();
+    const solo = { ...plan.dungeons[0]!.floors[0]!, floorId: undefined };
+    expect(isBossQuest(plan, solo)).toBe(false);
+    expect(isBossQuest(undefined, plan.dungeons[0]!.floors[1])).toBe(false);
   });
 });
 

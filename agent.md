@@ -109,12 +109,12 @@ Every file, with a one-line purpose.
 | `app/vault.tsx` | Vault: the Gate focal card, codex and market entries. |
 | `app/you.tsx` | You: the Core, rank, level, stats, titles, settings row. |
 | `app/awakening.tsx` | Onboarding scenes: opening, prompts, letter, mode, persona, unlocks, close time. |
-| `app/quest.tsx` | Quest window: target as hero numeral, timer, cue, stakes, reward. |
+| `app/quest.tsx` | Quest window: target as hero numeral, timer, cue, stakes, reward. The completion moment is told whether the rank moved or a boss was cleared, and it is felt differently when it was. |
 | `app/interrupt.tsx` | Interrupt takeover: accept or decline with visible stakes. |
 | `app/complete-day.tsx` | Complete Day ceremony: tally, rewards, insight, optional debrief. |
 | `app/return.tsx` | Return screen after a gap: missed-day tally and cost. |
 | `app/plan-reveal.tsx` | Plan reveal: the Core opens into an arch. |
-| `app/gate.tsx` | Gate: press-and-hold pull, reveal, pity counter and odds. |
+| `app/gate.tsx` | Gate: press-and-hold pull, reveal, pity counter and odds. The hold ticks while it is held and stops when it opens; the reveal is as big as the rarity it won. |
 | `app/codex.tsx` | Codex: collected and locked shapes per set. |
 | `app/market.tsx` | Market: Gates and Shop tabs, two-column stock, buy sheet. |
 | `app/question.tsx` | Question card: five input types over a bottom sheet. A ranking is filed with its places. |
@@ -181,7 +181,7 @@ Every file, with a one-line purpose.
 
 | Path | Purpose |
 |---|---|
-| `src/state/store.tsx` | React store over the pure engine, with actions and persistence. |
+| `src/state/store.tsx` | React store over the pure engine, with actions and persistence. The quest actions answer with what the quest did to the rank, computed from the live world. |
 | `src/state/persistence.ts` | AsyncStorage persistence of the world and memory; SecureStore for the API key; the migration that repairs a world — and the plans inside it — written by an older build. The world and the memory are read on their own, so one broken file is one broken file. |
 
 ### `src/services/` — the IO around the engine
@@ -189,7 +189,7 @@ Every file, with a one-line purpose.
 | Path | Purpose |
 |---|---|
 | `src/services/notifications.ts` | Channels, the morning notice, the open-day notice, the interrupt notice, tap handling. |
-| `src/services/haptics.ts` | The one place a haptic is fired. Owns the on/off preference so the Settings switch is honest. |
+| `src/services/haptics.ts` | The one place a haptic is fired. Owns the on/off preference so the Settings switch is honest, and the heavy-success beat of design.md 9. |
 | `src/services/scheduler.ts` | The background auto-run task that closes and plans the night. |
 | `src/services/signals.ts` | Reads the usage and health digests when the day closes. The usage window is the day itself. |
 | `src/services/interrupts.ts` | Delivers an interrupt: native overlay, then route, with the notification beside the route and never in front of it. |
@@ -207,7 +207,7 @@ Every file, with a one-line purpose.
 | `src/components/SliderAnswer.tsx` | The slider answer: a thick pill track, a bone thumb, drag to set the value. |
 | `src/components/Shell.tsx` | The screen shell and the floating dock. The dock owns the route map. |
 | `src/components/Glyph.tsx` | Solid filled SVG glyphs. |
-| `src/components/Moment.tsx` | The three-beat moment choreography. It ends once: the callbacks are read through refs, and a skip takes the timers back. |
+| `src/components/Moment.tsx` | The three-beat moment choreography. It ends once: the callbacks are read through refs, and a skip takes the timers back. It owns the haptic of the moment, so no screen plays one of its own. |
 | `src/components/core/Core.tsx` | The Core: Skia morph, breathing, liquid fill, interaction. A button on the Space, a picture of the System everywhere else. |
 | `src/components/core/geometry.ts` | Sampled outlines per rank and the point interpolation. |
 
@@ -215,7 +215,7 @@ Every file, with a one-line purpose.
 
 | Path | Purpose |
 |---|---|
-| `src/domain/selectors.ts` | Pure view models: the Space line, the primary action, the close state, the plan on show, the plan the reveal shows. |
+| `src/domain/selectors.ts` | Pure view models: the Space line, the primary action, the close state, the plan on show, the plan the reveal shows, and which floor of a chain is the boss. |
 | `src/domain/replies.ts` | The reply-line picker: which pre-written line the System says after a quest ends. |
 | `src/domain/lines.ts` | The System's own lines: the interrupt line, written by the plan or derived from the condition. |
 | `src/domain/currency.ts` | The amounts in plain text, for the overlay and the notification: "40 xp · 20 gold · 1 key". |
@@ -354,7 +354,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 6. Shape and surfaces | done | Pebble, pill, arch, circle; the radius scale; tone-based elevation. |
 | 7. Space and layout | done | Base unit 4, 24dp margins, edge-to-edge, 48/56dp targets. |
 | 8. Motion | done | The spring token table, press scale, entrances, exits, reduced motion. |
-| 9. Haptics and sound | done | Haptics on by default with the documented mapping, all routed through `src/services/haptics.ts` so the Settings switch works. Sound is optional in v1: the app ships silent and offers no toggle. **Deviation** — logged in section 5. |
+| 9. Haptics and sound | done | Haptics on by default with the documented mapping, all routed through `src/services/haptics.ts` so the Settings switch works. The table is followed line by line now: one player per event (the moment owns the haptic of the moment), a heavy impact then a success for a rank up, a cleared boss and a rare-or-better reveal, a ticking hold at the Gate, a warning only when an interrupt is actually waiting. Sound is optional in v1: the app ships silent and offers no toggle. **Deviation** — logged in section 5. |
 | 10. The Core | done | Skia morph by interpolated points, liquid fill, breathing, rank forms, tap and hold. The Core is a button only on the Space, where it is the primary action; everywhere else it is a picture of the System that says what it is and does not pretend to be pressable. |
 | 11. The Space | done | Core, one line, one action, the dock, one optional caption. |
 | 12. Navigation | done | Four destinations in a floating dock; details open as sheets or takeovers. |
@@ -362,12 +362,12 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 14. Iconography | done | Solid filled glyphs, 24dp grid, no emoji. |
 | 15.1 Space | done | `app/index.tsx`. One line, one action, one quiet extra. The action is always the one that matters: a running quest, an accepted one, an offered one, the close of a day that is ready — and the close of a day the user left open, which is the only way out when the new day's plan is waiting. Before the wake time, with the plan written and held for the morning, the Space says it is waiting for the morning instead of saying that nothing is scheduled. |
 | 15.2 Today | done | `app/today.tsx`. The floors, the sealed quests that were revealed, an honest line when the day runs on pre-written content, and a line when the day was rewritten mid-flight. A floor's screen-reader label carries its state. The empty state names the state it is in: a plan waiting for the morning, a day still open, or no plan at all. |
-| 15.3 Quest | done | `app/quest.tsx`. The target, the timer and the title follow the quest: a finish-by quest shows its deadline, and the two-minute version shows the small target and the secondary pill. The header names the dungeon and the floor, the chips show every currency that is paid, and the completion Moment carries the pre-written reply line and exactly what was paid. A half-done quest has its own ending. |
+| 15.3 Quest | done | `app/quest.tsx`. The target, the timer and the title follow the quest: a finish-by quest shows its deadline, and the two-minute version shows the small target and the secondary pill. The header names the dungeon and the floor, the chips show every currency that is paid, and the completion Moment carries the pre-written reply line and exactly what was paid. A half-done quest has its own ending. The completion is felt for what it was: a plain success for a quest done, a heavy impact and then a success when the rank moved or a boss floor was cleared. |
 | 15.4 Interrupt | done | `app/interrupt.tsx` plus the native overlay. Both read the plan that actually holds the interrupt, and both show a System line that carries a fact — written by the plan, or derived from the condition. Both quote the same amounts, written by one formatter. The takeover is a choice only while the interrupt is waiting for one. |
 | 15.5 Complete Day | done | `app/complete-day.tsx`. The ceremony counts the quests the day held, sealed content included, and it never strands the user. The three reward numerals count up one after another and they count what the purse really paid. The tally counts up once and stays: the number of the day does not fall back to zero when the rewards appear. The Core contracts while the day ends and pulses while the plan is written, and the first line says what is true at that moment. |
 | 15.6 Return | done | `app/return.tsx`. The facts, the cost, and the day that closes. |
 | 15.7 Plan reveal | done | `app/plan-reveal.tsx`. The beat plays itself in 2.4 seconds and shows the plan that is about to run — today's in the morning, tomorrow's at the close of the night before. The screen is told which plan it shows, so the mark and the picture cannot disagree. It plays once per plan: the plan records that it has played, and the mark survives the day opening. Enter opens Today only when the plan is live. When the book holds more than one day, the reveal shows the earliest day ahead, never the last one in the book. |
-| 15.8 Gate | done | `app/gate.tsx`. The hold is the gate, the odds and the pity counter are always visible, and an empty pool says so — and the pill stops saying "Keep holding" when the pull gave nothing. |
+| 15.8 Gate | done | `app/gate.tsx`. The hold is the gate, the odds and the pity counter are always visible, and an empty pool says so — and the pill stops saying "Keep holding" when the pull gave nothing. The hold ticks while it is held and stops when the Gate opens, so the build is felt without buzzing under the reveal. The reveal is as big as the rarity it won: a common pull gets the short beat and says nothing, a rare-or-better one gets the heavy beat. |
 | 15.9 Codex | done | `app/codex.tsx`. The full grid from the start: a locked entry is the item's own shape in a darker tone, and its sheet shows the hint. |
 | 15.10 Market | done | `app/market.tsx`. Each item has its own shape, an unaffordable item is dimmed but can still be opened, and the buy sheet repeats the price once. A purchase the code cannot deliver is refused with a line, and the coins stay in the purse. |
 | 15.11 You | done | `app/you.tsx` and `app/stat.tsx`. The Core, the stats, the titles and the last seven closed days. |
@@ -607,6 +607,14 @@ Choices the documents did not specify, or where a lean was needed.
 | 215 | A call that was cancelled before it started does not start. | An already-aborted signal never fires again, so the listener alone let the cancelled call go out anyway. The signal is read as well as listened to. |
 | 216 | A moment ends once. | The moment called the callback it was given when it opened, and a skip left the timers running. The callbacks are read through refs and a skip takes the timers back. |
 | 217 | One broken file is one broken file. | The world and the memory were read inside one `try`, so a note file that could not be parsed took the levels, the days and the money with it. They are read on their own now. |
+| 218 | The moment owns the haptic of the moment. | The quest screen played a success notification and then opened a moment that played its own, so a completion sounded twice. The table in design.md 9 has one line per event, so an event has one player: the moment. |
+| 219 | A big moment has a beat of its own before it is named. | "Heavy impact, then success" is two haptics, not one. `haptics.heavySuccess()` fires the impact and the success 140ms later, so the reveal is felt before it is announced. |
+| 220 | The boss is the engine's answer, not the plan's flag. | The engine decides the boss from the chain — the flagged floor, or the last one — and the screen was reading the flag alone. A plan that flagged no boss had a boss in the engine and none on the screen. `bossFloorId` is exported and the screens ask it. |
+| 221 | A rank up is a rank that went up. | The outcome compared the two ranks for inequality, so a rank that dropped was announced as a rank up and felt as a heavy success. A loss is never felt as a success. |
+| 222 | The answer to an action is computed from the live world. | The store keeps a synchronous mirror for exactly this: an action must be able to say what it did without waiting for a render, and a `setState` updater may run later, or twice. |
+| 223 | The hold ticks, and the ticks stop when the hold ends. | design.md 15.8 asks for a ticking hold. The interval that did the ticking was only cleared when the finger came up, so the build kept buzzing under the reveal. |
+| 224 | Both ways into the Gate are felt the same way. | A screen reader activation is a button press, and the press impact belonged to the touch path alone. The assistive path plays the press impact; the completed hold keeps its own release impact, so nothing sounds twice. |
+| 225 | An interrupt warns when it is waiting, not when a page opens. | The interrupt screen sounded its warning on mount, so a notification tapped after the interrupt was answered still sounded like an arrival. |
 
 ---
 
@@ -647,7 +655,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. Also clean with `--noUnusedLocals --noUnusedParameters`. |
-| Engine | `npm test` | 503 tests, 26 files, all passing. |
+| Engine | `npm test` | 507 tests, 26 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Re-run after the second audit pass: the export succeeded. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -665,7 +673,7 @@ Choices the documents did not specify, or where a lean was needed.
    the workflow; the log branch and the job summary are not.
 2. **The audit pass continues.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 299 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 311 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen. What is left is
    the on-device pass: the drag gestures, the morning flow, 130% font scale
    and reduced motion.
@@ -826,3 +834,17 @@ Choices the documents did not specify, or where a lean was needed.
     are all still there.
 47. The fields have names now. With TalkBack on, open Settings and tap into
     the endpoint field: it says what it is before it says what is in it.
+48. The feel is the table now. Clear a quest: one success notification, not
+    two. Level up while clearing one: a heavy impact and then a success.
+    Clear the last floor of a dungeon: the same heavy beat, even when the
+    plan did not flag the floor as a boss.
+49. The Gate is felt now. Hold it: the pill ticks while it is held and stops
+    the moment it opens, and the reveal is as long as the rarity it won. A
+    common pull says nothing at all; a rare one answers with a heavy impact
+    and a success.
+50. The Gate is the same for everyone. With TalkBack on, open the Gate and
+    activate the button: it opens, and the press is felt the way a touch
+    press is.
+51. The interrupt only warns when it is waiting. Answer an interrupt, then
+    open it again from the notice: it opens as a page and does not sound
+    like an arrival.
