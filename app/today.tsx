@@ -32,8 +32,6 @@ export default function TodayScreen(): React.ReactElement {
   const plan = useMemo(() => currentPlan(state, now), [state, now]);
 
   const dungeon = plan?.dungeons[0];
-  const runtime = dungeon ? state.dungeonRuntimes[dungeon.id] : undefined;
-  const dungeonFinished = runtime?.state === 'cleared' || runtime?.state === 'collapsed';
 
   const floors = dungeon?.floors ?? [];
 
@@ -61,9 +59,13 @@ export default function TodayScreen(): React.ReactElement {
 
   // The engine owns the lock. The screen reads it so the two can never
   // disagree about which floor is open.
+  //
+  // A floor the user dodged is finished with, not closed: the engine locks
+  // the floors under a broken chain, and the dodged floor itself is neither
+  // open nor locked. The screen asks about that one on its own.
   const isLocked = (quest: Quest): boolean => {
     if (!dungeon || !quest.floorId) return false;
-    if (dungeonFinished) return false;
+    if (state.questRuntimes[quest.id]?.state === 'declined') return false;
     return isFloorLocked(state, quest);
   };
 
@@ -180,6 +182,10 @@ function Floor({
   // A dodged floor is not cleared and not locked: it is done with. The
   // caption says so, because the shape alone cannot.
   const dodged = state === 'declined';
+  // A quest that ran out of time is not cleared either. It cost the user
+  // the stake, so the screen says it, rather than showing an untouched
+  // floor as if it were still waiting.
+  const expired = state === 'expired';
 
   const background = locked
     ? colors['surface-1']
@@ -189,7 +195,7 @@ function Floor({
         ? colors['ember-container']
         : current
           ? colors.bone
-          : dodged
+          : dodged || expired
             ? colors['surface-1']
             : colors['surface-2'];
 
@@ -207,7 +213,9 @@ function Floor({
         ? `${quest.title}, in progress, ${questTimerLabel(quest)}`
         : dodged
           ? `${quest.title}, dodged`
-          : `${quest.title}, ${questTimerLabel(quest)}`;
+          : expired
+            ? `${quest.title}, expired`
+            : `${quest.title}, ${questTimerLabel(quest)}`;
 
   return (
     <Animated.View entering={FadeIn.duration(220).delay(index * 50)}>
@@ -223,7 +231,7 @@ function Floor({
             backgroundColor: background,
             borderRadius: radii['r-lg'],
             transform: [{ scale }],
-            opacity: cleared ? 0.9 : dodged ? 0.75 : 1,
+            opacity: cleared ? 0.9 : dodged || expired ? 0.75 : 1,
           },
         ]}
       >
@@ -238,13 +246,17 @@ function Floor({
           <Text variant="title" color={locked ? colors['text-2'] : textColor}>
             {quest.title}
           </Text>
-          {!locked && !dodged ? (
+          {!locked && !dodged && !expired ? (
             <Text variant="caption" color={secondary}>
               {quest.target.value} {quest.target.unit} · {questTimerLabel(quest)}
             </Text>
           ) : dodged ? (
             <Text variant="caption" color={colors['text-3']}>
               Dodged.
+            </Text>
+          ) : expired ? (
+            <Text variant="caption" color={colors['text-3']}>
+              Expired.
             </Text>
           ) : (
             <Text variant="caption" color={colors['text-3']}>

@@ -33,7 +33,6 @@ import {
   missDayStreak,
   missedDayPenalty,
   questStakesPenalty,
-  raisedQuestStakes,
   rollMultiplier,
   rollTier,
   type Rng,
@@ -899,22 +898,26 @@ export function declineQuest(state: WorldState, questId: string, now: number): W
   let paidStakes: QuestReward | undefined;
   // An override voids the stakes. Declining is not a failure today.
   if (quest?.stakes && !overrideRules(state.settings.override).voidStakes) {
-    const stakes = returns
-      ? raisedQuestStakes(quest.stakes, declines - 1, mode)
-      : quest.stakes;
+    // plan.md 8 — Hard calls a dodge out and raises the stake; No Mercy
+    // raises it too and hands the quest back. The number the quest is
+    // offered at is the number the dodge costs.
     const penalty = questStakesPenalty(
       economy,
-      stakes,
+      quest.stakes,
       mode,
       weekKey(new Date(now)),
+      declines - 1,
     );
+    // The purse before the penalty, so the keys that were actually taken
+    // can be counted.
+    const before = economy;
     economy = penalty.economy;
     // What was actually taken, not what the stake said. The weekly cap and
     // the purse decide the real number, and the screen shows this one.
     paidStakes = {
       xp: penalty.xpLost,
       gold: penalty.goldLost,
-      keys: Math.max(0, economy.keys - penalty.economy.keys),
+      keys: Math.max(0, before.keys - penalty.economy.keys),
     };
   }
 

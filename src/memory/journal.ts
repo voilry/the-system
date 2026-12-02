@@ -14,9 +14,10 @@
  */
 
 import type { LiveBudget } from '../engine/budgets';
+import { answerTopic } from '../engine/questions';
 import type { DayDigest, Plan, Signal } from '../engine/types';
 import { compactPatterns, trimSection } from './compact';
-import { budgetFor, type MemoryFile } from './files';
+import { appendToSection, budgetFor, byteSize, type MemoryFile } from './files';
 import { MemoryTools, TOOL_LIMITS } from './tools';
 
 /**
@@ -209,6 +210,80 @@ function writeLog(tools: MemoryTools, path: string, body: string): boolean {
   // Still full. The oldest lines go, so the newest record survives.
   tools.state.files = trimSection(tools.state.files, path, limit.section, 5, budgetFor(path));
   return tools.writeNote(path, body).ok;
+}
+
+/**
+ * Where an answer is filed.
+ *
+ * plan.md 7.4: the card carries a hidden reason so the answer is filed to
+ * the right memory location. The reason names the kind of thing the answer
+ * is about, and code owns the mapping from that kind to a file: the AI
+ * writes the content, the app decides where it belongs.
+ */
+const ANSWER_TARGETS: Record<string, { path: string; section: string }> = {
+  goal: { path: 'user/goals.md', section: 'goals' },
+  goals: { path: 'user/goals.md', section: 'goals' },
+  need: { path: 'user/needs-map.md', section: 'map' },
+  needs: { path: 'user/needs-map.md', section: 'map' },
+  works: { path: 'user/profile.md', section: 'works' },
+  fails: { path: 'user/profile.md', section: 'fails' },
+  constraint: { path: 'user/profile.md', section: 'constraints' },
+  constraints: { path: 'user/profile.md', section: 'constraints' },
+  learning: { path: 'user/answers.md', section: 'answers' },
+  pattern: { path: 'user/answers.md', section: 'answers' },
+  answer: { path: 'user/answers.md', section: 'answers' },
+};
+
+/** The file and section an answer of this kind belongs to. */
+export function answerTarget(kind: string): { path: string; section: string } {
+  return ANSWER_TARGETS[kind.toLowerCase()] ?? { path: 'user/answers.md', section: 'answers' };
+}
+
+/**
+ * plan.md 7.4 — the answer is filed to the right memory location.
+ *
+ * The line is the topic and what the user said. Nothing else: the answer
+ * goes into the memory the planner reads the next night, so a question card
+ * is not a conversation that ends in a void.
+ */
+export function journalAnswer(
+  files: MemoryFile[],
+  card: { prompt: string; reason: string },
+  label: string,
+  at: number,
+): MemoryFile[] {
+  const text = label.trim();
+  if (!text) return files;
+
+  const { kind, topic } = answerTopic(card.reason);
+  const target = answerTarget(kind);
+  const line = `- ${topic}: ${text}`;
+
+  const index = files.findIndex((file) => file.path === target.path);
+  const file = index < 0 ? undefined : files[index];
+  if (!file) return files;
+
+  // The file may be full. The oldest lines go, so the newest answer is the
+  // one that survives.
+  let working = files;
+  let body: string | undefined;
+  const first = appendToSection(file, target.section, line);
+  if (first.ok) {
+    body = first.body;
+  } else {
+    working = trimSection(files, target.path, target.section, 20, budgetFor(target.path));
+    const trimmed = working.find((entry) => entry.path === target.path);
+    const second = trimmed ? appendToSection(trimmed, target.section, line) : undefined;
+    if (!second?.ok) return files;
+    body = second.body;
+  }
+
+  const stamp = new Date(at).toISOString();
+  return working.map((entry, position) => {
+    if (entry.path !== target.path) return entry;
+    const nextBody = position === index ? body : entry.body;
+    return { ...entry, body: nextBody, size: byteSize(nextBody), updatedAt: stamp };
+  });
 }
 
 /**

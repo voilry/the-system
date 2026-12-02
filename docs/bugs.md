@@ -210,6 +210,22 @@ the history survives context loss.*
 | B-194 | app/plan-reveal | The reveal invented a plan | Fixed |
 | B-195 | app/awakening, engine/world | The lock-in never started | Fixed |
 | B-196 | engine/world | A cleared floor could be shown as locked | Fixed |
+| B-197 | engine/world, engine/economy | The keys a dodge took were never counted | Fixed |
+| B-198 | engine/world, engine/economy | Hard never raised the stakes for a dodged quest | Fixed |
+| B-199 | engine/economy, app/quest | The screen quoted a stake the engine would not charge | Fixed |
+| B-200 | app/today | The floors under a broken chain looked open | Fixed |
+| B-201 | app/today | An expired quest looked untouched | Fixed |
+| B-202 | state/store | A plan request was swallowed by another one in flight | Fixed |
+| B-203 | state/store, memory/journal | The answers never reached the memory or the plan | Fixed |
+| B-204 | engine/questions, state/store | An answer was filed by id, not by the label the user picked | Fixed |
+| B-205 | state/persistence, memory/files | A memory file added later never appeared | Fixed |
+| B-206 | domain/replies | An expired quest was treated as a dodge | Fixed |
+| B-207 | app/market | A successful purchase was shown in the colour of a loss | Fixed |
+| B-208 | app/settings | Saving the planner could wipe the API key | Fixed |
+| B-209 | app/complete-day | The day could be closed twice, or with no day open | Fixed |
+| B-210 | app/return | The screen flashed the wrong headline | Fixed |
+| B-211 | app/interrupt | The interrupt quoted a stake the mode does not take | Fixed |
+| B-212 | app/quest | A closed quest could be shown as locked and unanswerable | Fixed |
 
 ---
 
@@ -4529,5 +4545,358 @@ question was asked about floors that could not be entered anyway.
 **Fix.** A floor that was cleared is never locked, and a chain that broke
 keeps the floors under it closed. The engine answers both questions, so
 the screen shows the right one.
+
+**Verification.** `npx tsc --noEmit`; `tests/dodges.test.ts` covers the
+cleared floor and the broken chain.
+
+---
+
+## B-197 — The keys a dodge took were never counted
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** A quest could carry Gate Keys in its stakes. When the user
+dodged it, the keys were taken from the purse — and the screen was told the
+dodge cost zero keys. The "what this cost" line under the dodge said 10 xp
+and 0 keys while the purse lost a key.
+
+**Root cause.** The keys were counted by subtracting the purse *after* the
+penalty from the purse *after* the penalty. The difference was always zero.
+
+**Fix.** The purse is read before the penalty is applied, so the keys that
+were actually taken are counted. The number the screen shows is the number
+the purse lost.
+
+**Verification.** `npx tsc --noEmit`; `tests/dodges.test.ts` covers the
+keys a dodge takes.
+
+---
+
+## B-198 — Hard never raised the stakes for a dodged quest
+
+**File:** `src/engine/world.ts`, `src/engine/economy.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §8, the "Dodged quest" row: Standard notes a dodge,
+**Hard calls it out and raises the stakes**, No Mercy raises the stakes and
+hands the same quest back. Only No Mercy raised them. A dodge in Hard cost
+the same as the first attempt, and the quest did not come back, so the
+punishment was a one-off.
+
+**Root cause.** The raise was tied to the rule that returns the quest. The
+two rules are separate: a mode can raise the stakes without bringing the
+quest back.
+
+**Fix.** The raise belongs to the mode, not to the return. Every mode that
+is hard about stakes raises them by the number of dodges so far, and the
+engine and the screen read the same number.
+
+**Verification.** `npx tsc --noEmit`; `tests/dodges.test.ts` covers the
+rise in Hard and the flat price in Standard.
+
+---
+
+## B-199 — The screen quoted a stake the engine would not charge
+
+**File:** `src/engine/economy.ts`, `app/quest.tsx`, `app/interrupt.tsx`
+**Status:** Fixed
+
+**Symptom.** The quest screen showed the stake the plan wrote, and then
+raised it after every dodge — in every mode. The engine took half the stake
+in Standard and did not raise it there at all. The user was shown a price
+that was never charged: 10 xp in Standard where 5 was taken, and a raised
+price in Standard where no raise happened.
+
+**Root cause.** The stake had three parts — what the plan wrote, what the
+mode takes of it, and what a dodge adds — and they lived in three places.
+The screen knew about the first and the third; the engine knew about the
+second.
+
+**Fix.** One function owns the whole arithmetic: the stake as the mode sees
+it, raised by the dodges so far. The screen shows it before the choice and
+the engine charges it, so the two can never disagree about the price. The
+actual amount taken — after the weekly cap and the purse — is still
+reported separately, and shown after the dodge.
+
+**Verification.** `npx tsc --noEmit`; `tests/dodges.test.ts` covers the
+price in each mode.
+
+---
+
+## B-200 — The floors under a broken chain looked open
+
+**File:** `app/today.tsx`
+**Status:** Fixed
+
+**Symptom.** A floor the user dodged breaks the chain, and the floors under
+the break are closed for good. The Today screen showed them as open: the
+floors were tappable, and the "Begin" button pointed at one of them. Tapping
+it opened a quest the engine refused to accept — a dead end with no
+explanation.
+
+**Root cause.** The screen had its own rule: "a chain that is finished
+shows every floor as open". That rule overrode the engine's answer, and the
+engine and the screen disagreed about what was open.
+
+**Fix.** The screen asks the engine and believes it. The one exception is
+the floor the user dodged: it is finished with, not closed, so it is not
+locked and it says so.
+
+**Verification.** `npx tsc --noEmit`; the engine rule is covered by
+`tests/dodges.test.ts`.
+
+---
+
+## B-201 — An expired quest looked untouched
+
+**File:** `app/today.tsx`
+**Status:** Fixed
+
+**Symptom.** A quest that was accepted and never finished ran out of time
+and expired. The stakes were paid at the close, and the Today screen showed
+the floor exactly as it had shown a quest that was waiting to be started:
+the same colour, the same caption, the same screen-reader line.
+
+**Root cause.** The floor knew about three states — cleared, dodged and
+waiting — and the fourth one was missing.
+
+**Fix.** An expired floor says "Expired." and is read out as expired. The
+day is honest about what happened to it.
+
+**Verification.** `npx tsc --noEmit`; the screen was read against
+design.md §17 (a screen-reader label describes the state).
+
+---
+
+## B-202 — A plan request was swallowed by another one in flight
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The store ran one planning call at a time. A request that
+arrived while another one was running waited for it and then returned — it
+never checked whether the day it was asked about had been written. If the
+call in flight was for a different day, the request was simply dropped: the
+Complete Day screen waited for a plan that was never coming and said "No
+plan yet.", and the next day had no plan at all.
+
+**Root cause.** The in-flight promise was treated as the result. It was
+only ever the result for the day that call was about.
+
+**Fix.** The calls are serialised, not merged. A request that arrives while
+another one is running waits its turn, and the guards run again when its
+turn comes: a request for a day the first call already wrote costs
+nothing, and a request for a day it did not write makes its own call.
+
+**Verification.** `npx tsc --noEmit`; the serialisation itself needs a
+device or a store harness to exercise.
+
+---
+
+## B-203 — The answers never reached the memory or the plan
+
+**File:** `src/state/store.tsx`, `src/memory/journal.ts`, `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §7.4: "The user taps, the answer is stored, and it
+feeds the plan" and "the answer is filed to the right memory location". The
+answer was stored — in the world state — and then nothing read it. The
+memory files never saw it and the planner was never told. Every question
+the System asked was a question with no answer.
+
+**Root cause.** The question card was built as an input type and a screen.
+The part that gives the answer a life — filing it and reading it back —
+was never written.
+
+**Fix.** The answer is filed in the memory, at the location its hidden
+reason names, and the last answers are given to the planner directly. The
+answer is now part of what the next night is written from.
+
+**Verification.** `npx tsc --noEmit`; `tests/questions.test.ts` covers the
+filing and the reading.
+
+---
+
+## B-204 — An answer was filed by id, not by the label the user picked
+
+**File:** `src/engine/questions.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** A single-choice card stored the option's id — "opt_2" — and
+the filing wrote that id down. The memory and the planner would have read
+"opt_2" where the user had picked "Morning".
+
+**Root cause.** The card carries ids, and the id was what the answer held.
+
+**Fix.** The answer keeps the id, because that is what the card is, and the
+label is what is read. One function turns a raw answer of any type into the
+words the user chose.
+
+**Verification.** `npx tsc --noEmit`; `tests/questions.test.ts` covers
+every input type.
+
+---
+
+## B-205 — A memory file added later never appeared
+
+**File:** `src/state/persistence.ts`, `src/memory/files.ts`
+**Status:** Fixed
+
+**Symptom.** The memory files were loaded from the disk exactly as they
+were saved. A file added in a later version was never in the saved bundle,
+so an install that predated it went on without it — and a write to it went
+nowhere.
+
+**Root cause.** The seed file set was only used for a fresh install.
+
+**Fix.** The loaded files are reconciled with the seed set: a file that is
+missing is added, and the files the user already has are left alone.
+
+**Verification.** `npx tsc --noEmit`; `tests/questions.test.ts` covers the
+migration.
+
+---
+
+## B-206 — An expired quest was treated as a dodge
+
+**File:** `src/domain/replies.ts`
+**Status:** Fixed
+
+**Symptom.** A quest that ran out of time was mapped to the "dodged" reply
+line. In Standard that meant no line at all, because Standard does not call
+dodges out. In Hard it meant the System called the user out for something
+they did not dodge.
+
+**Root cause.** Two different endings — the quest was put down, the quest
+ran out of time — shared one moment.
+
+**Fix.** A dodge is a dodge and a timeout is late. The two now have their
+own moments.
+
+**Verification.** `npx tsc --noEmit`; `tests/replies.test.ts` covers the
+modes.
+
+---
+
+## B-207 — A successful purchase was shown in the colour of a loss
+
+**File:** `app/market.tsx`
+**Status:** Fixed
+
+**Symptom.** Buying a streak shield closed the sheet and wrote "One shield.
+The next missed day is absorbed." in clay. design.md §4: clay is the colour
+that means a loss. A purchase that worked was announced as a loss.
+
+**Root cause.** The notice had one style and two meanings.
+
+**Fix.** The confirmation is neutral. Only a refusal — "Not enough gold" —
+is clay.
+
+**Verification.** `npx tsc --noEmit`; the screen was read against
+design.md §4 and §16.
+
+---
+
+## B-208 — Saving the planner could wipe the API key
+
+**File:** `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The provider settings load from the secure store when the app
+starts. The Settings screen took the key field's value from the provider
+when the screen mounted. Opened before the load had finished, the field was
+empty, and pressing Save wrote the empty key over the real one — which
+deletes it from the secure store. The user came back to a model that no
+longer worked.
+
+**Root cause.** The screen read the provider once, at mount, and never
+again. The key was empty because it had not loaded, not because the user
+had cleared it.
+
+**Fix.** The fields take the loaded values once the load has finished, and
+the screen never writes a key it has not seen.
+
+**Verification.** `npx tsc --noEmit`; the race needs a device to exercise.
+
+---
+
+## B-209 — The day could be closed twice, or with no day open
+
+**File:** `app/complete-day.tsx`
+**Status:** Fixed
+
+**Symptom.** Two things. The "Close the day" button stayed live while the
+signals were being read, so a second tap started a second close. And the
+screen ran its whole ceremony for a day that was not open — the route is
+reachable without one, and the tally read "0/0" over an empty day.
+
+**Root cause.** The close was a plain async call with no guard, and the
+screen had a default date for a day that did not exist.
+
+**Fix.** The close happens once: the button is disabled while it runs, and
+the screen says so. With no day open there is no ceremony — the screen
+says "No day to close." and offers the way back.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-210 — The screen flashed the wrong headline
+
+**File:** `app/return.tsx`
+**Status:** Fixed
+
+**Symptom.** The Return screen marks the missed days when it opens. Until
+that happened, the headline read "Day closed." and the cost was absent, so
+the screen showed a calm sentence for a frame before the real one. The
+missed days and their cost are the reason the screen exists.
+
+**Root cause.** The body was rendered before the marking had run.
+
+**Fix.** The screen says nothing until it knows what happened.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-211 — The interrupt quoted a stake the mode does not take
+
+**File:** `app/interrupt.tsx`
+**Status:** Fixed
+
+**Symptom.** plan.md 7.3: "Visible stakes. The user sees what they gain by
+accepting and what they lose by declining." The interrupt showed the stake
+the plan wrote. The engine took half of it in Standard. The user was shown
+twice what they would lose.
+
+**Root cause.** The same split as the quest screen: the written stake and
+the charged stake were two numbers.
+
+**Fix.** The interrupt shows the stake as the mode sees it, through the
+same function the engine charges it with.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-212 — A closed quest could be shown as locked and unanswerable
+
+**File:** `app/quest.tsx`
+**Status:** Fixed
+
+**Symptom.** A quest the user had dodged belongs to a chain that then
+collapsed, so the engine locks it — the floors under a broken chain are
+closed. The quest screen read that as "locked", disabled the primary
+button, and wrote "The chain broke here." The quest was not locked: it was
+finished. The button said "Done" and did nothing.
+
+**Root cause.** The lock answer was asked about a quest that could not be
+entered anyway.
+
+**Fix.** A closed quest is never locked, and the screen says how it ended:
+"You put this one down." or "The clock ran out."
+
+**Verification.** `npx tsc --noEmit`.
 
 

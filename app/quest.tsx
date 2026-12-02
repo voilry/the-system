@@ -19,7 +19,7 @@ import { CurrencyChip, Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { currentPlan } from '../src/domain/selectors';
 import { replyLine, replyMomentFor } from '../src/domain/replies';
-import { raisedQuestStakes } from '../src/engine/economy';
+import { questStakesFor } from '../src/engine/economy';
 import { formatClock, questProgress, questTimerLabel, remainingMinutes } from '../src/engine/timers';
 import { chainBroken, findQuest, isFloorLocked } from '../src/engine/world';
 import { haptics } from '../src/services/haptics';
@@ -89,7 +89,10 @@ export default function QuestScreen(): React.ReactElement {
   const done = runtime?.state === 'completed' || runtime?.state === 'partial';
   const closed = runtime?.state === 'declined' || runtime?.state === 'expired';
   const partial = runtime?.state === 'partial';
-  const locked = isFloorLocked(state, quest);
+  // A quest that is already closed is not locked. The engine locks the floors
+  // under a broken chain, and the floor the user put down is one of them —
+  // but a finished quest has nothing left to lock.
+  const locked = !closed && isFloorLocked(state, quest);
   // The chain this floor belongs to broke. The reason a floor is closed is
   // not always the same one, and the screen says the true one.
   const broken = chainBroken(state, quest);
@@ -101,11 +104,12 @@ export default function QuestScreen(): React.ReactElement {
   const remaining = runtime ? remainingMinutes(runtime, now) : quest.timer.minutes;
   const progress = running && runtime ? questProgress(runtime, quest, now) : 0;
 
-  // plan.md 8 — every dodge raises the stake. The number the user sees is
-  // the number the next dodge will cost, capped by the mode's own ceiling.
+  // plan.md 8 — every dodge raises the stake in the modes that raise it.
+  // The number the user sees is the number the next dodge will cost: the
+  // engine owns the arithmetic, so the screen cannot quote a wrong price.
   const dodgeCount = runtime?.declines ?? 0;
   const stakes = quest.stakes
-    ? raisedQuestStakes(quest.stakes, dodgeCount, state.profile.mode)
+    ? questStakesFor(quest.stakes, state.profile.mode, dodgeCount)
     : undefined;
   // No Mercy hands the quest back. The screen has to say so, or the quest
   // looks like it was never touched.
@@ -253,6 +257,13 @@ export default function QuestScreen(): React.ReactElement {
         {locked && !running && !done ? (
           <Text variant="caption" color={colors['text-3']} align="center">
             {broken ? 'The chain broke here.' : 'The floor above has to be cleared first.'}
+          </Text>
+        ) : null}
+        {closed ? (
+          // The quest is over. The screen says how it ended, so the closed
+          // quest is not the same as one that was never touched.
+          <Text variant="caption" color={colors['text-3']} align="center">
+            {runtime?.state === 'declined' ? 'You put this one down.' : 'The clock ran out.'}
           </Text>
         ) : null}
         <Button

@@ -20,6 +20,7 @@ import { Ranking } from '../src/components/Ranking';
 import { SliderAnswer } from '../src/components/SliderAnswer';
 import { Text } from '../src/components/Text';
 import { QUESTION_RULES } from '../src/engine/budgets';
+import { findQuestionCard } from '../src/engine/questions';
 import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
@@ -32,17 +33,7 @@ export default function QuestionScreen(): React.ReactElement {
   const [slider, setSlider] = useState<number | undefined>(undefined);
   const [ranking, setRanking] = useState<string[]>([]);
 
-  const card = useMemo(() => {
-    const dates = Object.keys(state.plans).sort().reverse();
-    for (const date of dates) {
-      const plan = state.plans[date];
-      const found = plan?.questionCards.find((entry) => entry.id === cardId);
-      if (found) return found;
-      const sealed = plan?.sealed.find((entry) => entry.question?.id === cardId);
-      if (sealed?.question) return sealed.question;
-    }
-    return undefined;
-  }, [state.plans, cardId]);
+  const card = useMemo(() => findQuestionCard(state, cardId), [state, cardId]);
 
   // The slider never leaves the bounds the card declares.
   const bounds = useMemo(() => {

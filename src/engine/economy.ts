@@ -325,23 +325,57 @@ export function missedDayPenalty(
   });
 }
 
-/** Quest-level stakes applied when a quest is declined or expires. */
+/**
+ * plan.md 8 — the stake of a quest as the mode sees it.
+ *
+ * Standard notes a dodge and takes half of what was written down. Hard calls
+ * it out and takes the whole thing. No Mercy takes the whole thing too, and
+ * raises it with every dodge, because the quest comes back at a higher price.
+ *
+ * The screen shows this number before the choice is made and the engine
+ * charges this number when the quest is dodged or expires, so the two can
+ * never disagree about what was at stake.
+ */
+export function questStakesFor(
+  stakes: { xp: number; gold: number; keys: number; rankStep?: boolean },
+  mode: IntensityMode,
+  declines = 0,
+): { xp: number; gold: number; keys: number; rankStep?: boolean } {
+  const rules = MODE_RULES[mode];
+  const raised = rules.raisesStakes ? raisedQuestStakes(stakes, declines, mode) : stakes;
+  const share = rules.raisesStakes ? 1 : 0.5;
+  return {
+    ...raised,
+    xp: Math.round(raised.xp * share),
+    gold: Math.round(raised.gold * share),
+    keys: raised.keys,
+  };
+}
+
+/**
+ * Quest-level stakes applied when a quest is declined or expires.
+ *
+ * `declines` is how many times the quest was already put down. The modes
+ * that raise their stakes raise them by that count, so a quest that comes
+ * back is not the same bet as the first time.
+ */
 export function questStakesPenalty(
   economy: EconomyState,
   stakes: { xp: number; gold: number; keys: number; rankStep?: boolean },
   mode: IntensityMode,
   weekKey: string,
+  declines = 0,
 ): PenaltyResult {
   const rules = MODE_RULES[mode];
-  const multiplier = rules.raisesStakes ? 1 : 0.5;
+  const scaled = questStakesFor(stakes, mode, declines);
   const result = applyPenalty(economy, {
-    xp: Math.round(stakes.xp * multiplier),
-    gold: Math.round(stakes.gold * multiplier),
+    xp: scaled.xp,
+    gold: scaled.gold,
     rankStep: rules.rankCanDrop && stakes.rankStep === true,
     weekKey,
     weeklyCutCap: QUEST_STAKE_WEEKLY_CAP,
   });
-  const keys = Math.min(economy.keys, stakes.keys);
+  const keys = Math.min(economy.keys, scaled.keys);
   return {
     ...result,
     economy: { ...result.economy, keys: economy.keys - keys },

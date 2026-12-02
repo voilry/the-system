@@ -85,7 +85,9 @@ export default function MarketScreen(): React.ReactElement {
   const { state, actions } = useStore();
   const [tab, setTab] = useState<'gates' | 'shop'>('shop');
   const [buying, setBuying] = useState<MarketStockItem | undefined>(undefined);
-  const [notice, setNotice] = useState<string | undefined>(undefined);
+  // design.md 4 — clay means a loss. A purchase that worked is not a loss,
+  // so the confirmation is neutral and only a refusal is clay.
+  const [notice, setNotice] = useState<{ text: string; failed: boolean } | undefined>(undefined);
 
   const stock = useMemo(
     // The shelf only shows what the code can deliver. An item the code
@@ -107,10 +109,10 @@ export default function MarketScreen(): React.ReactElement {
     const bought = buying;
     setBuying(undefined);
     if (!result.ok) {
-      setNotice(result.error ?? 'The purchase did not go through.');
+      setNotice({ text: result.error ?? 'The purchase did not go through.', failed: true });
       return;
     }
-    setNotice(boughtLine(bought));
+    setNotice({ text: boughtLine(bought), failed: false });
   };
 
   return (
@@ -134,8 +136,12 @@ export default function MarketScreen(): React.ReactElement {
       </View>
 
       {notice ? (
-        <Text variant="caption" color={colors.clay} style={styles.notice}>
-          {notice}
+        <Text
+          variant="caption"
+          color={notice.failed ? colors.clay : colors['text-2']}
+          style={styles.notice}
+        >
+          {notice.text}
         </Text>
       ) : null}
 

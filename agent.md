@@ -152,6 +152,7 @@ Every file, with a one-line purpose.
 | `src/engine/taper.ts` | The world phases and the fading of the game layer (plan.md 9.6, 10.7). |
 | `src/engine/reviewSchema.ts` | The shapes the weekly review and the Awakening hand back, with the bounds code owns (plan.md 10.1, 10.6, 13, 17). |
 | `src/engine/starterPlan.ts` | The locally authored plan used when no model is reachable. |
+| `src/engine/questions.ts` | The question cards: which card an id belongs to, what the user picked, and the hidden reason that says where the answer is filed. |
 | `src/engine/world.ts` | The world state and the day loop: plan lifecycle, quests, dungeons, interrupts, close, return, the mid-day rewrite, economy actions. |
 
 ### `src/ai/` — the brain
@@ -169,10 +170,10 @@ Every file, with a one-line purpose.
 
 | Path | Purpose |
 |---|---|
-| `src/memory/files.ts` | File model, size budgets, section reads, patch writes, the seed folder. |
+| `src/memory/files.ts` | File model, size budgets, section reads, patch writes, the seed folder, and the migration that adds a file a later version introduced. |
 | `src/memory/map.ts` | The regenerated MAP and the tiny state snapshot. |
 | `src/memory/tools.ts` | The tool layer with permission tiers, budgets and read-before-write. The gated tier spends the live day's ledger. The free tier can search the memory by meaning. |
-| `src/memory/journal.ts` | Folds a closed day, the live world and a weekly review into the memory files. The logs roll over instead of filling up. |
+| `src/memory/journal.ts` | Folds a closed day, the live world, a question answer and a weekly review into the memory files. The logs roll over instead of filling up. |
 | `src/memory/embeddings.ts` | The embedder, the cosine index and the rebuildable sidecar. The search can look inside a known set of ids. |
 | `src/memory/compact.ts` | Memory compaction: merges near-duplicate observations and trims the logs that would otherwise fill. |
 
@@ -259,6 +260,7 @@ Every file, with a one-line purpose.
 | `tests/planBook.test.ts` | The plan book: a day that waits for its date and a day that stays in the book. |
 | `tests/provider.test.ts` | The provider: when there is a model to talk to, and which endpoints need no key. |
 | `tests/dodges.test.ts` | The dodge: the stake, the returned quest, the broken chain and the collapse. |
+| `tests/questions.test.ts` | The question cards: the label of an answer, the hidden reason, the filing and what the planner reads. |
 | `tests/calibration.test.ts` | The calibration verdict the planner and the review read. |
 | `tests/taper.test.ts` | The world phases and the fading of the game layer. |
 | `tests/reviewSchema.test.ts` | The shapes the review and the Awakening have to answer in. |
@@ -294,10 +296,10 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 6.3b If the planning call fails | done | `scaleDownPlan` runs the lighter version of the previous plan; `buildStarterPlan` covers the first run. A mid-day rewrite has no fallback: the day stays as it is. |
 | 6.4 Mid-day AI wakes | done | The plan's wake triggers are evaluated by the same condition evaluator the contingency rules use. A trigger rewrites the rest of the day once, inside the budget, and the plan becomes `amended`. The user can also wake the System by setting an override. |
 | 6.5 Random-time behaviour | done | Sealed events carry a window; code rolls the exact moment inside it. |
-| 7.1 Quests | done | Full anatomy, eight states, two timer kinds, quiet-hour pausing, three verification methods. A finish-by quest shows its deadline, not its length, and the two-minute version has its own two-minute clock. A quest can be dodged: the quest screen offers the way out of a quest without doing it, the stakes are on the screen first, and the engine records what the dodge actually cost. |
+| 7.1 Quests | done | Full anatomy, eight states, two timer kinds, quiet-hour pausing, three verification methods. A finish-by quest shows its deadline, not its length, and the two-minute version has its own two-minute clock. A quest can be dodged: the quest screen offers the way out of a quest without doing it, the stakes are on the screen first, and the engine records what the dodge actually cost. The price of a dodge is one number, owned by the engine: what the mode takes of the written stake, raised by the dodges so far. |
 | 7.2 Dungeons | done | 2–5 floors, boss last, one active dungeon, collapse and reopen. The floor lock lives in the engine, so a locked floor cannot be accepted or started by any path. The chain's own states run: taking a floor enters the dungeon, clearing a floor moves it on, the boss floor is entered as `boss` and clearing it ends the chain. A chain that is broken by a dodge, or that was not cleared when the day closed, collapses — and the digest says so, so the planner can reopen it smaller. |
 | 7.3 Hidden, event and interrupt quests | done | Sealed events, contingencies, interrupt cap, decline cooldown, quiet hours, native overlay delivery. A sealed quest is a quest like any other once it is revealed: it can be accepted, run, completed and paid, and it counts in the day it belongs to. All three kinds of sealed event fire on their own schedule when they have no rule. The usage conditions — scrolling and idling — are evaluated against the real minutes the phone read, and the System line names the real number. |
-| 7.4 Question cards | done | Five input types, hidden learning reason, daily cap, a real delivery path: the plan's cards are queued on activation, the Space shows them over the top, and a skipped card is never asked again. A card that was already waiting survives a rewrite. |
+| 7.4 Question cards | done | Five input types, hidden learning reason, daily cap, a real delivery path: the plan's cards are queued on activation, the Space shows them over the top, and a skipped card is never asked again. A card that was already waiting survives a rewrite. The answer is not a dead end: it is filed in the memory at the location its hidden reason names, and the last answers are given to the planner, so the next day is written from what the user said. |
 | 7.5 Stats, ranks, classes and titles | done | Ranks from the code curve; stat evidence is declared; at most one stat per week is enforced by the cap. The first stats come from the awakening distillation, so they exist from day one. Classes are earned through behavior: the weekly review may award one, the unlock window opens once, and the world bible keeps the list. |
 | 7.6 Personas and voice | done | The System, Sarcastic and Cute; style guides in `core/personas/`. The pre-written reply lines (plan.md 6.1) are picked and shown when a quest ends: on time, late, partial, streak, personal best or dodged. |
 | 8. Intensity modes | done | Three modes, seven-day lock-in when lowering, percentage losses with weekly caps, streak shields. The lock-in starts with the choice in the Awakening. The mode owns what a dodge means: Standard notes it, Hard calls it out and raises the stake, No Mercy raises the stake and hands the same quest back until it is cleared. |
@@ -308,7 +310,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 9.5 The market | done | Stock, price bounds, shard sink, light utilities only. Every sold item is actually delivered by code: streak shield, quest reroll, rest-day pass, xp boost, cooldown lift and the shard exchange. `access-unlock` is rejected because nothing can deliver it. |
 | 9.6 The taper | done | The world phases and the game-layer frequency multiplier live in `budgets.ts` and `taper.ts`. The phase moves when a day closes and when a day is missed, and it scales the odds of the bonus and the critical roll, so the game layer fades as the habit solidifies. The planner is told the phase. |
 | 10.1 Onboarding: the Awakening | done | Seven scenes, the letter, mode, persona, permission unlocks, and the daily rhythm: the Complete Day time, the plan length and auto-run. The letter is distilled into the profile by one model call (`src/ai/awakening.ts`), run as soon as a provider is configured. |
-| 10.2 What the System learns from | done | Letter, answers, completions, timings, debrief, usage, health, predictions. |
+| 10.2 What the System learns from | done | Letter, answers, completions, timings, debrief, usage, health, predictions. The question-card answers are filed in the memory and given to the planner, so what the user said is part of what the next day is written from. |
 | 10.3 What it writes down | done | The `user/`, `world/` and `ops/` folders with per-file budgets. The closed day is written down by `src/memory/journal.ts`, so the next plan reads the history back. The profile carries the goals, the constraints, what works, what fails and what to avoid. |
 | 10.4 The needs map | done | Weighted areas with confidence and evidence, written by the awakening distillation and rewritten by the weekly review. |
 | 10.5 Prediction versus actual | done | Per-quest and per-day predictions are scored in the digest, and the closed days are scored against the mode's target in `src/engine/calibration.ts`. The nightly plan and the weekly review both get the verdict. |
@@ -529,6 +531,12 @@ Choices the documents did not specify, or where a lean was needed.
 | 144 | A closed door is not billed. | plan.md 7.3: the stakes are visible before the choice. A floor the System kept locked expires without a stake; the floor that was on the table still costs. |
 | 145 | The lock-in starts with the choice. | plan.md 8: the Awakening picks the mode through the locked action, and the profile patch refuses to carry the mode at all. |
 | 146 | A screen never invents content. | design.md 16.11: with no plan to show, the reveal says there is no plan. It does not fill the beat with words that were in no plan. |
+| 147 | One number owns the price of a dodge. | The stake as the mode sees it — what the plan wrote, what the mode takes of it and what the dodges added — is one function in the engine. The screen shows it before the choice; the engine charges it. The actual amount, after the weekly cap and the purse, is reported separately and shown after. |
+| 148 | The screen believes the engine about the lock. | The Today screen asks the engine which floor is open and does not override the answer. The one exception is the floor the user put down: it is finished with, not closed. |
+| 149 | The planning calls queue instead of merging. | A request that arrives while another one is running waits its turn and then checks again. A request for a day the first call already wrote costs nothing; a request for a day it did not write makes its own call. |
+| 150 | An answer is filed, not stored. | plan.md 7.4: the answer goes into the memory at the location its hidden reason names, and the last answers are given to the planner. The label the user picked is what is written down, never the option id. |
+| 151 | A closed quest is never locked. | A quest that was put down or that ran out of time has nothing left to lock, even when its chain has collapsed. The screen says how it ended. |
+| 152 | A screen waits for the truth. | The Return screen says nothing until the missed days are marked. The Settings screen never writes a key it has not seen. The Complete Day screen runs its ceremony only for a day that is open, and only once. |
 
 ---
 
@@ -569,7 +577,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. Also clean with `--noUnusedLocals --noUnusedParameters`. |
-| Engine | `npm test` | 381 tests, 21 files, all passing. |
+| Engine | `npm test` | 400 tests, 22 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Re-run after the second audit pass: the export succeeded. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -587,7 +595,7 @@ Choices the documents did not specify, or where a lean was needed.
    the workflow; the log branch and the job summary are not.
 2. **The audit pass continues.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 196 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 212 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen. What is left is
    the on-device pass: the drag gestures, the morning flow, 130% font scale
    and reduced motion.
@@ -639,3 +647,10 @@ Choices the documents did not specify, or where a lean was needed.
 15. The title-unlock window is new. Let the weekly review run (it needs a
     provider and seven days of history) and check that the title appears
     once, on the Space, and that it is in the list afterwards.
+16. The question-card answers are new. Answer a card on the device, then open
+    `user/answers.md` in the memory and check that the line reads as the
+    label the user picked. With a provider configured, check that the next
+    night's prompt carries the answers.
+17. The dodge is new. Dodge a floor in each mode and check that the stake
+    chip is the price the dodge will cost, that the break is visible on
+    Today, and that the floors under it cannot be opened.

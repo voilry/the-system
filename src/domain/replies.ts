@@ -114,7 +114,11 @@ export function replyMomentFor(
   now: number,
 ): ReplyMoment | undefined {
   if (!runtime) return undefined;
-  if (runtime.state === 'declined' || runtime.state === 'expired') return 'dodged';
+  // A quest that was put down on purpose is a dodge. A quest that ran out of
+  // time is late: the user did not dodge it, and the mode must not call it
+  // out as one.
+  if (runtime.state === 'declined') return 'dodged';
+  if (runtime.state === 'expired') return 'late';
   if (runtime.state === 'partial') return 'partial';
   if (runtime.state !== 'completed') return undefined;
   // Late means it was cleared after the clock ran out. The expiry is the

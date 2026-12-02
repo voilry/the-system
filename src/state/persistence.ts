@@ -13,7 +13,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 
-import { createMemoryFiles, type MemoryFile } from '../memory/files';
+import { createMemoryFiles, migrateMemory, type MemoryFile } from '../memory/files';
 import type { ProviderSettings } from '../ai/client';
 import { STARTER_GATE_POOL } from '../engine/gatePool';
 import { createWorld, type WorldState } from '../engine/world';
@@ -37,7 +37,7 @@ export async function loadWorld(): Promise<PersistedBundle | null> {
     if (!worldRaw) return null;
     const world = JSON.parse(worldRaw) as WorldState;
     const memory = memoryRaw ? (JSON.parse(memoryRaw) as MemoryFile[]) : createMemoryFiles(Date.now());
-    return { world: migrate(world), memory };
+    return { world: migrate(world), memory: migrateMemory(memory) };
   } catch {
     return null;
   }
@@ -104,6 +104,15 @@ export function migrate(world: WorldState): WorldState {
   };
   return merged;
 }
+
+/**
+ * Forward compatibility for the memory files.
+ *
+ * A file added in a later version was never in the saved bundle, so the
+ * old install would have gone on without it. The seed files are added when
+ * they are missing; the files the user already has are left alone.
+ */
+export { migrateMemory } from '../memory/files';
 
 /* ------------------------------------------------------------------ *
  * Provider settings

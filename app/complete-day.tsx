@@ -38,12 +38,17 @@ export default function CompleteDayScreen(): React.ReactElement {
   const [mood, setMood] = useState<string | undefined>(undefined);
   const [note, setNote] = useState('');
   const [nextDate, setNextDate] = useState<string | undefined>(undefined);
+  const [closing, setClosing] = useState(false);
   const navigated = useRef(false);
+  // The close is one action. A second tap while the signals are being read
+  // must not close the day twice.
+  const closingRef = useRef(false);
 
   const now = Date.now();
   // The day that is being closed is the last one the user opened. In the
   // return flow that is not today.
-  const date = lastOpenDate(state) ?? dateKey(new Date(now));
+  const openDate = lastOpenDate(state);
+  const date = openDate ?? dateKey(new Date(now));
   const plan = state.plans[date];
   // The day held the plan's quests and every sealed quest that was
   // revealed. The engine owns the list, so the tally and the ceremony
@@ -105,20 +110,29 @@ export default function CompleteDayScreen(): React.ReactElement {
   const stranded = phase === 'planning' && !planning && !state.plans[nextDate ?? ''];
 
   const handleClose = async () => {
-    const debrief =
-      mood || note.trim()
-        ? { ...(mood ? { mood } : {}), ...(note.trim() ? { note: note.trim() } : {}) }
-        : undefined;
-    const missed = state.missedTally?.dates.length ?? 0;
-    await actions.closeDay(date, debrief);
-    // The next day is the day after the day that was closed. A day closed
-    // in the past — the user was away — does not bring yesterday back: the
-    // next day is today.
-    const next = nextDayKey(date, dateKey(new Date(now)));
-    setNextDate(next);
-    setPhase('planning');
-    // The close triggers the planning call. The Core pulses until it lands.
-    void actions.requestPlan(next, missed);
+    if (closingRef.current) return;
+    closingRef.current = true;
+    setClosing(true);
+    try {
+      const debrief =
+        mood || note.trim()
+          ? { ...(mood ? { mood } : {}), ...(note.trim() ? { note: note.trim() } : {}) }
+          : undefined;
+      const missed = state.missedTally?.dates.length ?? 0;
+      await actions.closeDay(date, debrief);
+      // The next day is the day after the day that was closed. A day closed
+      // in the past — the user was away — does not bring yesterday back: the
+      // next day is today.
+      const next = nextDayKey(date, dateKey(new Date(now)));
+      setNextDate(next);
+      setPhase('planning');
+      // The close triggers the planning call. The Core pulses until it lands.
+      void actions.requestPlan(next, missed);
+    } catch {
+      // The day stays open. The user can try again, and nothing was lost.
+      closingRef.current = false;
+      setClosing(false);
+    }
   };
 
   const insight = useMemo(() => {
@@ -128,6 +142,21 @@ export default function CompleteDayScreen(): React.ReactElement {
     if (done === total) return 'Everything cleared.';
     return undefined;
   }, [done, total]);
+
+  // There is no day to close. The screen says so and gets out of the way:
+  // it never runs a ceremony for a day that was not lived.
+  if (!openDate) {
+    return (
+      <View style={styles.screen}>
+        <View style={styles.empty}>
+          <Text variant="display-l" align="center">
+            No day to close.
+          </Text>
+          <Button label="Back" onPress={() => router.replace('/')} variant="secondary" />
+        </View>
+      </View>
+    );
+  }
 
   return (
     <KeyboardAvoidingView behavior="padding" style={styles.screen}>
@@ -211,7 +240,12 @@ export default function CompleteDayScreen(): React.ReactElement {
 
       <View style={styles.actions}>
         {phase === 'debrief' ? (
-          <Button label="Close the day" onPress={() => void handleClose()} variant="primary" />
+          <Button
+            label={closing ? 'Closing.' : 'Close the day'}
+            onPress={() => void handleClose()}
+            disabled={closing}
+            variant="primary"
+          />
         ) : null}
         {stranded ? (
           <Button label="Continue" onPress={() => router.replace('/')} variant="primary" />
@@ -272,5 +306,11 @@ const styles = StyleSheet.create({
   actions: {
     paddingHorizontal: spacing.x6,
     paddingBottom: spacing.x12,
+  },
+  empty: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.x6,
   },
 });

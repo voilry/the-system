@@ -19,6 +19,7 @@ import { scaleDownPlan, validatePlan, type ValidationContext } from '../engine/v
 import { consecutiveNonRestDays, type WorldState } from '../engine/world';
 import { HashedEmbeddingModel, EmbeddingIndex } from '../memory/embeddings';
 import { generateMap, renderSnapshot } from '../memory/map';
+import { recentAnswers } from '../engine/questions';
 import { completePlan, extractJson, type CompletionResult, type ProviderSettings } from './client';
 import { personaGuide } from './personas';
 import { FROZEN_SYSTEM_PROMPT } from './prompts/frozen';
@@ -190,6 +191,8 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
 
   const pre = preDigest(input.pastNotes ?? notesFromFiles(input.memory?.files ?? []), input.digest);
   const recentTitles = state.history.flatMap((entry) => entry.quests.map((quest) => quest.title));
+  // plan.md 7.4 — the answers the user gave to the question cards.
+  const answers = recentAnswers(state);
 
   // plan.md 10.5 — the model scores itself against the days that closed.
   // The verdict goes into the prompt, so the next day is written against the
@@ -243,6 +246,17 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     '',
     '# Profile',
     JSON.stringify(state.profile, null, 2),
+    // plan.md 7.4 — the answer the user gave is stored, and it feeds the
+    // plan. These are the lines the question cards produced.
+    ...(answers.length > 0
+      ? [
+          '',
+          '# Answers the user gave',
+          ...answers.map(
+            (note) => `- ${note.date} · ${note.prompt} → ${note.answer} (${note.reason})`,
+          ),
+        ]
+      : []),
     '',
     '# Task',
     task,

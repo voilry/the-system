@@ -71,26 +71,28 @@ export default function ReturnScreen(): React.ReactElement {
   return (
     <View style={styles.screen}>
       <View style={styles.body}>
-        <Animated.View entering={FadeIn.duration(260)} style={styles.headline}>
-          <Text variant="display-l" align="center">
-            {planning ? 'Planning.' : hasMissed ? `${missedCount} days missed.` : 'Day closed.'}
-          </Text>
-        </Animated.View>
+        {ready ? (
+          <Animated.View entering={FadeIn.duration(260)} style={styles.headline}>
+            <Text variant="display-l" align="center">
+              {planning ? 'Planning.' : hasMissed ? `${missedCount} days missed.` : 'Day closed.'}
+            </Text>
+          </Animated.View>
+        ) : null}
 
-        {hasMissed ? (
+        {ready && hasMissed ? (
           <Animated.View entering={FadeIn.delay(120).duration(260)} style={styles.cost}>
             <Numeral value={tally?.xpLost ?? 0} unit="xp lost" tone="stakes" size="display-l" glyph="xp" />
             <Numeral value={tally?.goldLost ?? 0} unit="gold lost" tone="stakes" size="display-l" glyph="gold" />
           </Animated.View>
         ) : null}
 
-        {hasMissed ? (
+        {ready && hasMissed ? (
           <Text variant="body-l" color={colors['text-2']} align="center">
             {closingDate ? `${formatDayKey(closingDate)} closes.` : 'One day closes.'}
           </Text>
         ) : null}
 
-        {tally?.shielded ? (
+        {ready && tally?.shielded ? (
           // A shield the user bought has to be visible when it works.
           <Text variant="caption" color={colors.sage} align="center">
             {tally.shielded === 1 ? 'One shield held the streak.' : `${tally.shielded} shields held the streak.`}

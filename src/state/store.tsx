@@ -71,10 +71,11 @@ import {
 } from '../engine/world';
 import { buildStarterPlan } from '../engine/starterPlan';
 import { stagePlans } from '../engine/planBook';
+import { answerLabel, findQuestionCard } from '../engine/questions';
 import { dateKey, dateWindow, daysBetween } from '../engine/timers';
 import { staleOpenDate, beforeWakeTime } from '../domain/selectors';
 import { hasHealthPermissions, isUsageAccessGranted } from '../native';
-import { journalDay, journalReview, journalWorld } from '../memory/journal';
+import { journalAnswer, journalDay, journalReview, journalWorld } from '../memory/journal';
 import { setHapticsEnabled } from '../services/haptics';
 import { notifyPlanReady } from '../services/notifications';
 import { collectHealthDigest, collectUsageDigest } from '../services/signals';
@@ -505,25 +506,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
      * plan length. The extra day is written down and waits for its date.
      */
     const requestPlan = async (date: string, daysMissed = 0): Promise<void> => {
-      // A plan for that day already exists. One model call per window.
-      if (stateRef.current.plans[date]) return;
-      const today = dateKey(new Date(now()));
-      // A day that is already gone cannot be planned. The user was away:
-      // the days they missed are marked, and the next plan is for today.
-      if (date < today) return;
-      // An earlier day that is still open comes first. The return flow
-      // closes it. Two live days at once would share one quest-runtime
-      // table, and the work of the first day would be lost. A plan for a
-      // later day only waits in the book, so it is never blocked by this.
-      if (date <= today && staleOpenDate(stateRef.current, now())) return;
+      /**
+       * The call itself. The guards are checked here, after the wait, so
+       * they see the world as it is when the call actually starts.
+       */
+      const run = async (): Promise<void> => {
+        // A plan for that day already exists. One model call per window.
+        if (stateRef.current.plans[date]) return;
+        const today = dateKey(new Date(now()));
+        // A day that is already gone cannot be planned. The user was away:
+        // the days they missed are marked, and the next plan is for today.
+        if (date < today) return;
+        // An earlier day that is still open comes first. The return flow
+        // closes it. Two live days at once would share one quest-runtime
+        // table, and the work of the first day would be lost. A plan for a
+        // later day only waits in the book, so it is never blocked by this.
+        if (date <= today && staleOpenDate(stateRef.current, now())) return;
 
-      const inFlight = planRequestRef.current;
-      if (inFlight) {
-        await inFlight;
-        return;
-      }
-
-      const run = (async () => {
         beginPlanning();
         try {
           // The world as it is right now, not as it was when this action
@@ -624,13 +623,32 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         } finally {
           endPlanning();
         }
+      };
+
+      // The calls are serialised, not merged. A request that arrives while
+      // another one is running waits its turn instead of being swallowed:
+      // the day the user is about to live must never be left without a plan
+      // because another call happened to be in flight. When the wait is over
+      // the guards run again, so a request for a day the first call already
+      // wrote costs nothing.
+      const previous = planRequestRef.current;
+      const next = (async () => {
+        if (previous) {
+          try {
+            await previous;
+          } catch {
+            // The call that ran before stands or falls on its own. This one
+            // still runs.
+          }
+        }
+        await run();
       })();
 
-      planRequestRef.current = run;
+      planRequestRef.current = next;
       try {
-        await run;
+        await next;
       } finally {
-        if (planRequestRef.current === run) planRequestRef.current = null;
+        if (planRequestRef.current === next) planRequestRef.current = null;
       }
     };
 
@@ -643,7 +661,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       useTwoMinuteVersion: (questId) => update((previous) => useTwoMinuteVersion(previous, questId, now())),
       acceptInterrupt: (interruptId) => update((previous) => acceptInterrupt(previous, interruptId, now())),
       declineInterrupt: (interruptId) => update((previous) => declineInterrupt(previous, interruptId, now())),
-      answerQuestion: (cardId, answer) => update((previous) => answerQuestion(previous, cardId, answer, now())),
+      answerQuestion: (cardId, answer) => {
+        update((previous) => answerQuestion(previous, cardId, answer, now()));
+        // plan.md 7.4 — the answer is filed to the right memory location, so
+        // the next plan reads what the user said. The card's hidden reason
+        // says where it belongs.
+        const card = findQuestionCard(stateRef.current, cardId);
+        if (!card) return;
+        const label = answerLabel(card, answer);
+        setMemory((files) => journalAnswer(files, card, label, now()));
+      },
       skipQuestion: (cardId) => update((previous) => skipQuestion(previous, cardId)),
       closeDay: async (date, debrief) => {
         // The shared signals are read at the moment the day closes, and only

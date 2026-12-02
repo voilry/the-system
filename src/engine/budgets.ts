@@ -189,7 +189,11 @@ export interface ModeRules {
   dodgedQuestReturns: boolean;
   /** How blunt the mode is about dodges. */
   callsOutDodges: boolean;
-  /** Whether stakes are raised for a dodged quest. */
+  /**
+   * Whether the mode is hard about stakes: it takes the whole stake instead
+   * of half of it, and it raises the stake every time a quest is dodged.
+   * plan.md 8 — Standard notes a dodge, Hard and No Mercy punish it.
+   */
   raisesStakes: boolean;
 }
 

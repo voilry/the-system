@@ -12,7 +12,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DODGE_STAKE_STEP } from '../src/engine/budgets';
-import { raisedQuestStakes } from '../src/engine/economy';
+import { questStakesFor, raisedQuestStakes } from '../src/engine/economy';
 import type { IntensityMode } from '../src/engine/types';
 import {
   acceptQuest,
@@ -86,6 +86,35 @@ describe('the dodge', () => {
     expect(raised.xp).toBeLessThanOrEqual(180);
     expect(raised.gold).toBeLessThanOrEqual(90);
     expect(DODGE_STAKE_STEP).toBeGreaterThan(0);
+  });
+
+  it('raises the stake in Hard as well as in No Mercy', () => {
+    // plan.md 8 — Hard calls a dodge out and raises the stake. The quest
+    // does not come back, but the next one of the same kind is dearer.
+    const stakes = { xp: 10, gold: 5, keys: 0 };
+    const hard = questStakesFor(stakes, 'hard', 1);
+    const standard = questStakesFor(stakes, 'standard', 1);
+    expect(hard.xp).toBeGreaterThan(questStakesFor(stakes, 'hard', 0).xp);
+    // Standard only notes a dodge. It does not raise the price.
+    expect(standard.xp).toBe(questStakesFor(stakes, 'standard', 0).xp);
+  });
+
+  it('counts the keys the dodge actually took', () => {
+    // The screen shows what was paid. The keys were taken from the purse,
+    // so the number cannot be zero when the purse had keys.
+    const plan = validPlan();
+    const floor = plan.dungeons[0]?.floors[0];
+    if (!floor) throw new Error('the fixture has no floor');
+    floor.stakes = { xp: 10, gold: 5, keys: 1 };
+
+    const world = createWorld(NOW);
+    world.profile.mode = 'hard';
+    world.economy = { ...world.economy, xp: 100, gold: 50, bankedXp: 100, bankedGold: 50, keys: 2 };
+    const state = activatePlan(world, plan, NOW);
+
+    const dodged = declineQuest(state, floor.id, NOW);
+    expect(dodged.economy.keys).toBe(1);
+    expect(dodged.questRuntimes[floor.id]?.paidStakes?.keys).toBe(1);
   });
 
   it('does not charge for the same dodge twice', () => {

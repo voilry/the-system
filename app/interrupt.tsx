@@ -24,6 +24,7 @@ import { CurrencyChip } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { planForSealedEvent } from '../src/domain/selectors';
 import { systemLineFor } from '../src/domain/lines';
+import { questStakesFor } from '../src/engine/economy';
 import { dateKey } from '../src/engine/timers';
 import { usageFactsFor } from '../src/engine/world';
 import { haptics } from '../src/services/haptics';
@@ -139,7 +140,11 @@ export default function InterruptScreen(): React.ReactElement {
               }}
               variant="secondary"
             />
-            {quest?.stakes ? <CurrencyChip amounts={quest.stakes} tone="stakes" /> : null}
+            {quest?.stakes ? (
+              // The stake as the mode sees it: the number that would actually
+              // be taken if the interrupt is declined.
+              <CurrencyChip amounts={questStakesFor(quest.stakes, state.profile.mode)} tone="stakes" />
+            ) : null}
           </View>
         </View>
       </View>

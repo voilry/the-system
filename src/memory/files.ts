@@ -44,6 +44,7 @@ export const FILE_BUDGETS: Record<string, number> = {
   'user/needs-map.md': 6_000,
   'user/patterns.md': 8_000,
   'user/goals.md': 4_000,
+  'user/answers.md': 6_000,
   'world/stats.md': 6_000,
   'world/classes-titles.md': 6_000,
   'world/codex.md': 10_000,
@@ -171,9 +172,55 @@ export function appendToFile(
   return { ok: true, body };
 }
 
+/**
+ * Append a line to one section of a file, respecting the budget.
+ *
+ * The section has to exist: code owns the file set, so a section that is not
+ * there is a missing file and not something to invent on the spot. The line
+ * goes at the end of the section, and the rest of the file is untouched.
+ */
+export function appendToSection(
+  file: MemoryFile,
+  heading: string,
+  addition: string,
+): { ok: true; body: string } | { ok: false; error: string } {
+  const lines = file.body.split('\n');
+  const start = lines.findIndex((line) => line.trim().toLowerCase() === `## ${heading.toLowerCase()}`);
+  if (start < 0) return { ok: false, error: `No section "${heading}" in ${file.path}` };
+
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line !== undefined && line.trim().startsWith('## ')) {
+      end = i;
+      break;
+    }
+  }
+
+  // The blank lines at the end of the section stay at the end of the
+  // section, so the new line is not separated from the last one by a wall
+  // of empty space.
+  const tail: string[] = [];
+  while (end > start + 1 && (lines[end - 1] ?? '').trim() === '') {
+    end -= 1;
+    tail.unshift(lines[end] ?? '');
+  }
+
+  const next = [
+    ...lines.slice(0, end),
+    addition.trim(),
+    ...tail,
+    ...lines.slice(end),
+  ];
+  const body = next.join('\n');
+  if (byteSize(body) > budgetFor(file.path)) {
+    return { ok: false, error: `${file.path} would exceed its size budget. Compact it first.` };
+  }
+  return { ok: true, body };
+}
+
 /** The seed file set. */
-export function createMemoryFiles(now: number): MemoryFile[] {
-  const files: Array<[string, string, string]> = [
+export function createMemoryFiles(now: number): MemoryFile[] {  const files: Array<[string, string, string]> = [
     [
       'core/frozen-prompt.md',
       'The frozen system prompt: identity, world rules, tool contract, design philosophy, memory protocol and the safety floor.',
@@ -203,6 +250,11 @@ export function createMemoryFiles(now: number): MemoryFile[] {
     ['user/needs-map.md', 'Adaptive needs map: each area has a weight, a confidence and the evidence behind it.', '## map\n'],
     ['user/patterns.md', 'Observed patterns: best times of day, quest types completed versus skipped, dodge triggers.', '## patterns\n'],
     ['user/goals.md', 'The user goals that stay in charge of every plan.', '## goals\n'],
+    [
+      'user/answers.md',
+      'What the user answered when the System asked, and what each answer was about.',
+      '## answers\n',
+    ],
     ['world/stats.md', 'Stats the AI invented, each with the evidence that moves it.', '## stats\n'],
     ['world/classes-titles.md', 'Classes and titles earned by real patterns.', '## classes\n\n## titles\n'],
     ['world/codex.md', 'Sets, entries and the rules behind them.', '## sets\n'],
@@ -217,4 +269,18 @@ export function createMemoryFiles(now: number): MemoryFile[] {
   ];
 
   return files.map(([path, description, body]) => makeFile(path, description, body, now));
+}
+
+/**
+ * Forward compatibility for the memory files.
+ *
+ * A file added in a later version was never in the saved bundle, so an old
+ * install would have gone on without it. The seed files are added when they
+ * are missing; the files the user already has are left alone.
+ */
+export function migrateMemory(files: MemoryFile[]): MemoryFile[] {
+  const known = new Set(files.map((file) => file.path));
+  const missing = createMemoryFiles(Date.now()).filter((file) => !known.has(file.path));
+  if (missing.length === 0) return files;
+  return [...files, ...missing];
 }

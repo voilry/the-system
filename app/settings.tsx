@@ -47,7 +47,7 @@ const WAKE_TIMES = ['06:00', '07:00', '08:00', '09:00'];
 const AUTO_RUN_TIMES = ['21:00', '22:00', '23:00', '00:00'];
 
 export default function SettingsScreen(): React.ReactElement {
-  const { state, actions, provider, setProvider } = useStore();
+  const { state, actions, provider, setProvider, ready } = useStore();
   const [letterOpen, setLetterOpen] = useState(false);
   const [letter, setLetter] = useState(state.profile.letter);
   const [goalsText, setGoalsText] = useState(state.profile.goals.join('\n'));
@@ -66,6 +66,19 @@ export default function SettingsScreen(): React.ReactElement {
   const [model, setModel] = useState(provider.model);
   const [overlayGranted, setOverlayGranted] = useState(false);
   const [batteryExempt, setBatteryExempt] = useState(false);
+  // The provider settings live in the secure store and load with the app.
+  // The fields start from the loaded values, not from the defaults: a Save
+  // pressed before the load finished would write an empty key over a real
+  // one, and the key would be gone.
+  const [providerLoaded, setProviderLoaded] = useState(false);
+
+  React.useEffect(() => {
+    if (!ready || providerLoaded) return;
+    setApiKey(provider.apiKey);
+    setBaseUrl(provider.baseUrl);
+    setModel(provider.model);
+    setProviderLoaded(true);
+  }, [ready, providerLoaded, provider]);
 
   // The permissions are granted outside the app. The switches follow them
   // when the app comes back.
@@ -478,7 +491,7 @@ function Row({
   const content = (
     <View style={styles.row}>
       <Text variant="body-l">{label}</Text>
-      <Text variant="body" color={colors['text-2']}>
+      <Text variant="body" color={colors['text-2']} numberOfLines={1}>
         {value}
       </Text>
     </View>
