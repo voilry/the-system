@@ -74,6 +74,7 @@ export default function GateScreen(): React.ReactElement {
     }
     // The pool was empty. Say so, rather than leaving the user holding a
     // pill that did nothing.
+    setHolding(false);
     setFailed(true);
   }, [actions]);
 

@@ -982,6 +982,159 @@ describe('the market', () => {
     expect(rewards.gold).toBe(paid?.gold);
     expect(rewards.keys).toBe(paid?.keys);
   });
+
+  it('does not sell the same item twice', () => {
+    // The shelf is a shelf, not a catalogue. An item that has been bought is
+    // gone, and the coins are never taken for the same thing twice.
+    let state = start();
+    state = {
+      ...state,
+      marketStock: [
+        {
+          id: 'm8',
+          name: 'Streak shield',
+          type: 'streak-shield',
+          price: 100,
+          currency: 'gold',
+          description: 'Absorbs one missed day.',
+          effect: { type: 'shield-missed-day' },
+        },
+      ],
+      economy: { ...state.economy, gold: 500 },
+    };
+    const first = buyMarketItem(state, 'm8', NOW);
+    expect(first.ok).toBe(true);
+    expect(first.state.economy.gold).toBe(400);
+    expect(first.state.marketStock[0]?.sold).toBe(true);
+
+    const second = buyMarketItem(first.state, 'm8', NOW);
+    expect(second.ok).toBe(false);
+    // The second attempt took nothing.
+    expect(second.state.economy.gold).toBe(400);
+    expect(second.state.economy.streakShields).toBe(1);
+  });
+
+  it('refuses a cooldown lift when nothing is cooling down', () => {
+    // A lift that has nothing to lift hands over nothing. The coins stay in
+    // the purse, and the item stays on the shelf for later.
+    let state = start();
+    state = {
+      ...state,
+      marketStock: [
+        {
+          id: 'm9',
+          name: 'Cooldown lift',
+          type: 'cooldown-lift',
+          price: 100,
+          currency: 'gold',
+          description: 'Lifts the cooldown.',
+          effect: { type: 'lift-cooldown', minutes: 60 },
+        },
+      ],
+      economy: { ...state.economy, gold: 500 },
+    };
+    const result = buyMarketItem(state, 'm9', NOW);
+    expect(result.ok).toBe(false);
+    expect(result.state.economy.gold).toBe(500);
+    expect(result.error).toBeTruthy();
+  });
+
+  it('refuses a shard exchange when the Gate holds nothing rare', () => {
+    // The exchange promises a rare-or-better collectible. A pool of commons
+    // cannot keep that promise, so the shards stay where they are.
+    let state = start();
+    state = {
+      ...state,
+      gatePool: [
+        {
+          id: 'set1:common',
+          name: 'Court cloth',
+          description: 'Worn by the first dawn.',
+          rarity: 'common',
+          glyph: 'space',
+        },
+      ],
+      marketStock: [
+        {
+          id: 'm10',
+          name: 'Shard exchange',
+          type: 'shard-exchange',
+          price: 100,
+          currency: 'shards',
+          description: 'Trades shards for one rare or better collectible.',
+        },
+      ],
+      economy: { ...state.economy, shards: 500 },
+    };
+    const result = buyMarketItem(state, 'm10', NOW);
+    expect(result.ok).toBe(false);
+    expect(result.state.economy.shards).toBe(500);
+  });
+
+  it('keeps a bought item bought when the day is rewritten', () => {
+    // A mid-day rewrite brings a new stock. The item the user already paid
+    // for does not come back onto the shelf.
+    let state = start();
+    state = {
+      ...state,
+      marketStock: [
+        {
+          id: 'm11',
+          name: 'Streak shield',
+          type: 'streak-shield',
+          price: 100,
+          currency: 'gold',
+          description: 'Absorbs one missed day.',
+          effect: { type: 'shield-missed-day' },
+        },
+      ],
+      economy: { ...state.economy, gold: 500 },
+    };
+    const bought = buyMarketItem(state, 'm11', NOW);
+
+    const rewritten = validPlan({ date: '2026-01-01' });
+    rewritten.marketStock = [
+      {
+        id: 'm11',
+        name: 'Streak shield',
+        type: 'streak-shield',
+        price: 100,
+        currency: 'gold',
+        description: 'Absorbs one missed day.',
+        effect: { type: 'shield-missed-day' },
+      },
+    ];
+    const after = amendPlan(bought.state, rewritten, NOW);
+    expect(after.marketStock[0]?.sold).toBe(true);
+  });
+
+  it('adds the minutes of a second boost instead of replacing the first', () => {
+    // The coins are not taken for a boost the user cannot feel. The first
+    // boost had an hour left; after the second it has two.
+    const boost = (id: string) => ({
+      id,
+      name: 'Xp boost',
+      type: 'xp-boost' as const,
+      price: 100,
+      currency: 'gold' as const,
+      description: 'Multiplies the xp.',
+      effect: { type: 'xp-boost' as const, multiplier: 1.5, minutes: 60 },
+    });
+    let state = start();
+    state = {
+      ...state,
+      marketStock: [boost('m12'), boost('m13')],
+      economy: { ...state.economy, gold: 500 },
+    };
+    const first = buyMarketItem(state, 'm12', NOW);
+    expect(first.ok).toBe(true);
+    expect(first.state.boost?.until).toBe(NOW + 60 * 60_000);
+
+    const second = buyMarketItem(first.state, 'm13', NOW);
+    expect(second.ok).toBe(true);
+    expect(second.state.boost?.until).toBe(NOW + 2 * 60 * 60_000);
+    expect(second.state.boost?.multiplier).toBe(1.5);
+  });
 });
 
 describe('the mode lock', () => {

@@ -101,7 +101,7 @@ export default function QuestScreen(): React.ReactElement {
   const small = runtime?.usedTwoMinute === true;
   const title = small ? quest.twoMinute.title : quest.title;
   const target = small ? quest.twoMinute.target : quest.target;
-  const remaining = runtime ? remainingMinutes(runtime, now) : quest.timer.minutes;
+  const remaining = runtime ? remainingMinutes(runtime, now, quest.timer.kind) : quest.timer.minutes;
   const progress = running && runtime ? questProgress(runtime, quest, now) : 0;
 
   // plan.md 8 — every dodge raises the stake in the modes that raise it.

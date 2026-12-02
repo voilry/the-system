@@ -11,7 +11,7 @@
  * unreachable.
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -58,39 +58,52 @@ export function Ranking({ options, value, onChange }: RankingProps): React.React
   const dragY = useSharedValue(0);
   const startIndex = useRef(0);
 
-  const begin = (id: string, index: number) => {
+  /**
+   * The drag callbacks are stable.
+   *
+   * The gesture is built once per row. A gesture that is rebuilt when the
+   * drag starts replaces the native handler under the finger that is holding
+   * it, and the row can be left half-way down the list.
+   */
+  const begin = useCallback((id: string, index: number) => {
     startIndex.current = index;
     setDragId(id);
     haptics.selection();
-  };
+  }, []);
 
-  const end = (id: string) => {
-    const from = order.indexOf(id);
-    const to = Math.max(
-      0,
-      Math.min(order.length - 1, startIndex.current + Math.round(dragY.value / PITCH)),
-    );
-    if (from >= 0 && from !== to) {
+  const end = useCallback(
+    (id: string) => {
+      const from = order.indexOf(id);
+      const to = Math.max(
+        0,
+        Math.min(order.length - 1, startIndex.current + Math.round(dragY.value / PITCH)),
+      );
+      if (from >= 0 && from !== to) {
+        const next = [...order];
+        next.splice(from, 1);
+        next.splice(to, 0, id);
+        onChange(next);
+      }
+      dragY.value = withSpring(0, spring('spatial-fast'));
+      setDragId(undefined);
+    },
+    [dragY, onChange, order],
+  );
+
+  /** Move a row one place up or down. The screen reader's way. */
+  const move = useCallback(
+    (id: string, delta: number) => {
+      const from = order.indexOf(id);
+      const to = Math.max(0, Math.min(order.length - 1, from + delta));
+      if (from < 0 || from === to) return;
       const next = [...order];
       next.splice(from, 1);
       next.splice(to, 0, id);
       onChange(next);
-    }
-    dragY.value = withSpring(0, spring('spatial-fast'));
-    setDragId(undefined);
-  };
-
-  /** Move a row one place up or down. The screen reader's way. */
-  const move = (id: string, delta: number) => {
-    const from = order.indexOf(id);
-    const to = Math.max(0, Math.min(order.length - 1, from + delta));
-    if (from < 0 || from === to) return;
-    const next = [...order];
-    next.splice(from, 1);
-    next.splice(to, 0, id);
-    onChange(next);
-    haptics.selection();
-  };
+      haptics.selection();
+    },
+    [onChange, order],
+  );
 
   return (
     <View style={[styles.list, { height: Math.max(0, order.length * PITCH - ROW_GAP) }]}>

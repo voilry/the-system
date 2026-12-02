@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { GATE_ODDS, PITY_THRESHOLD } from '../src/engine/budgets';
 import { mulberry32 } from '../src/engine/economy';
-import { duplicateToShards, drawRarity, guaranteedPull, performPull, pityProgress } from '../src/engine/gates';
+import { duplicateToShards, drawRarity, guaranteedPull, performPull, pityProgress, poolHasRareOrBetter } from '../src/engine/gates';
 import { purchase } from '../src/engine/market';
 import { createEconomy } from '../src/engine/economy';
 import { mergeGatePool, poolRarities, setsFromPool, STARTER_GATE_POOL } from '../src/engine/gatePool';
@@ -83,6 +83,30 @@ describe('gates', () => {
     const rolls = [0.8, 0.5];
     const result = performPull(gapped, 0, () => rolls.shift() ?? 0.5);
     expect(result?.rarity).toBe('common');
+  });
+
+  it('falls back to the richest rarity below the drawn one', () => {
+    // The pool holds a common and an epic. A legendary draw cannot be paid
+    // out, so it falls back to the richest rarity the pool holds — the
+    // epic. Rolling a die between the common and the epic would make the
+    // odds on the screen a lie.
+    const thin = pool.filter((item) => item.rarity === 'common' || item.rarity === 'epic');
+    // The first roll draws the legendary, the second picks the item. The old
+    // code took the second roll against every rarity below the drawn one, so
+    // it paid the common.
+    const rolls = [0.999, 0.1];
+    const result = performPull(thin, 0, () => rolls.shift() ?? 0.5);
+    expect(result?.rarity).toBe('epic');
+    expect(result?.item.rarity).toBe('epic');
+  });
+
+  it('gives nothing through the shard exchange when the pool is thin', () => {
+    // The exchange promises a rare-or-better collectible. A pool of commons
+    // cannot keep that promise, so it gives nothing at all.
+    const commons = pool.filter((item) => item.rarity === 'common');
+    expect(guaranteedPull(commons, () => 0)).toBeNull();
+    expect(poolHasRareOrBetter(commons)).toBe(false);
+    expect(poolHasRareOrBetter(pool)).toBe(true);
   });
 
   it('pulls nothing from an empty pool', () => {

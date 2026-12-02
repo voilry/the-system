@@ -38,7 +38,7 @@ import {
   rollTier,
   type Rng,
 } from './economy';
-import { performPull, toCodexEntry, duplicateToShards, guaranteedPull, type GatePoolItem, type GatePullResult } from './gates';
+import { performPull, toCodexEntry, duplicateToShards, guaranteedPull, poolHasRareOrBetter, type GatePoolItem, type GatePullResult } from './gates';
 import { mergeCodexSets, mergeGatePool, setsFromPool, STARTER_GATE_POOL } from './gatePool';
 import { overrideRules } from './overrides';
 import { bookIds, uniquePlanIds } from './planIds';
@@ -631,6 +631,19 @@ export function noteUsage(state: WorldState, facts: UsageFacts, now: number): Wo
  * ------------------------------------------------------------------ */
 
 /**
+ * The shelf of the day.
+ *
+ * A new plan brings a new stock, and the stock that was on the shelf is
+ * replaced by it. What was already bought stays bought: the sold mark is
+ * carried over by id, so a rewrite of the day cannot put an item the user
+ * has paid for back on the shelf.
+ */
+export function mergeShelf(previous: MarketStockItem[], incoming: MarketStockItem[]): MarketStockItem[] {
+  const sold = new Set(previous.filter((item) => item.sold).map((item) => item.id));
+  return incoming.map((item) => (sold.has(item.id) ? { ...item, sold: true } : item));
+}
+
+/**
  * Put a validated plan on the stage. Quests start as `offered`, the day
  * starts as `active`, and the first dungeon is discovered.
  *
@@ -696,7 +709,7 @@ export function activatePlan(state: WorldState, rawPlan: Plan, now: number): Wor
     plan.gatePool,
   );
 
-  let next: WorldState = {
+let next: WorldState = {
     ...state,
     // The stored plan is merged under the new one, so a mark the code put on
     // the plan — the reveal that has already played — survives the day
@@ -712,7 +725,10 @@ export function activatePlan(state: WorldState, rawPlan: Plan, now: number): Wor
     interrupts,
     gatePool,
     codexSets: mergeCodexSets(state.codexSets, gatePool),
-    marketStock: plan.marketStock.length > 0 ? plan.marketStock : state.marketStock,
+    marketStock:
+      plan.marketStock.length > 0
+        ? mergeShelf(state.marketStock, plan.marketStock)
+        : state.marketStock,
     questionQueue: plan.questionCards.map((card) => card.id),
     questionSkips: [],
     // plan.md 10.7 — the phase is current the moment the day goes live.
@@ -1813,7 +1829,8 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
     questionQueue: [...keptQueue, ...cards.map((card) => card.id)],
     gatePool,
     codexSets: mergeCodexSets(state.codexSets, gatePool),
-    marketStock: next.marketStock.length > 0 ? next.marketStock : state.marketStock,
+    marketStock:
+      next.marketStock.length > 0 ? mergeShelf(state.marketStock, next.marketStock) : state.marketStock,
     midDayWakes: state.midDayWakes + 1,
     // The rewrite itself is a spend: the day asked the model to speak again.
     budget: {
@@ -2574,6 +2591,7 @@ export function marketItemSupported(item: MarketStockItem): boolean {
 export function marketPurchaseReady(
   state: WorldState,
   item: MarketStockItem,
+  now: number = Date.now(),
 ): { ok: boolean; error?: string } {
   switch (item.type) {
     case 'streak-shield':
@@ -2601,12 +2619,25 @@ export function marketPurchaseReady(
     }
 
     case 'xp-boost':
-    case 'cooldown-lift':
-      // Both write into the world itself, so there is nothing to look up.
       return { ok: true };
 
+    case 'cooldown-lift': {
+      // A lift that has nothing to lift hands over nothing. The item stays
+      // on the shelf — it is worth buying once something is cooling down.
+      const lifting = state.interrupts.some(
+        (interrupt) => interrupt.cooldownUntil !== undefined && interrupt.cooldownUntil > now,
+      );
+      if (!lifting) return { ok: false, error: 'Nothing is cooling down right now.' };
+      return { ok: true };
+    }
+
     case 'shard-exchange':
-      if (state.gatePool.length === 0) return { ok: false, error: 'The Gate has nothing to give yet.' };
+      // The exchange promises a rare-or-better collectible. A pool with
+      // nothing rare in it cannot keep that promise, so the shards stay in
+      // the purse.
+      if (!poolHasRareOrBetter(state.gatePool)) {
+        return { ok: false, error: 'The Gate has nothing rare to give yet.' };
+      }
       return { ok: true };
 
     case 'access-unlock':
@@ -2623,21 +2654,31 @@ export function buyMarketItem(state: WorldState, itemId: string, now: number = D
     return { ok: false, state, error: 'That item cannot be delivered yet.' };
   }
 
-  // The shard exchange buys a pick, so the pool has to hold something first.
-  if (item.type === 'shard-exchange' && state.gatePool.length === 0) {
-    return { ok: false, state, error: 'The Gate has nothing to give yet.' };
+  // An item that has been bought is gone. The shelf does not sell the same
+  // thing twice, and the coins are never taken for the same thing twice.
+  if (item.sold) {
+    return { ok: false, state, error: 'That one has already been bought.' };
   }
 
   // The coins are only spent when there is something to hand over. A reroll
-  // for a quest that is gone, or a pass for a day that is not in the book,
-  // is refused before the purchase and not after it.
-  const ready = marketPurchaseReady(state, item);
+  // for a quest that is gone, a pass for a day that is not in the book, or a
+  // lift for a cooldown that does not exist, is refused before the purchase
+  // and not after it.
+  const ready = marketPurchaseReady(state, item, now);
   if (!ready.ok) return { ok: false, state, error: ready.error };
 
   const result = purchase(state.economy, item);
   if (!result.ok) return { ok: false, state, error: result.error };
 
-  return { ok: true, state: applyMarketPurchase({ ...state, economy: result.economy }, item, now) };
+  const bought: MarketStockItem = { ...item, sold: true };
+  const shelf: MarketStockItem[] = state.marketStock.map((entry) =>
+    entry.id === itemId ? bought : entry,
+  );
+
+  return {
+    ok: true,
+    state: applyMarketPurchase({ ...state, economy: result.economy, marketStock: shelf }, item, now),
+  };
 }
 
 /** Apply a bought item to the world. The currency is already spent. */
@@ -2688,11 +2729,16 @@ function applyMarketPurchase(state: WorldState, item: MarketStockItem, now: numb
 
     case 'xp-boost': {
       if (item.effect?.type !== 'xp-boost') break;
+      const running = next.boost && next.boost.until > now ? next.boost : undefined;
+      const multiplier = Math.min(1.5, Math.max(1, item.effect.multiplier));
       next = {
         ...next,
         boost: {
-          multiplier: Math.min(1.5, Math.max(1, item.effect.multiplier)),
-          until: now + item.effect.minutes * 60_000,
+          // A second boost adds its minutes to the running one instead of
+          // replacing it. The coins are not taken for a boost the user
+          // cannot feel: the first one had an hour left and now it has two.
+          multiplier: Math.max(running?.multiplier ?? 1, multiplier),
+          until: Math.max(running?.until ?? now, now) + item.effect.minutes * 60_000,
         },
       };
       break;

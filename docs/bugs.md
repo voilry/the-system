@@ -289,6 +289,15 @@ the history survives context loss.*
 | B-273 | engine/market, engine/validator | A shard item could be priced at zero, and a free exchange is a free pull | Fixed |
 | B-274 | services/scheduler | The background worker left a day of a two-day plan unwritten | Fixed |
 | B-275 | ai/client | The deadline covered the headers but not the body of the answer | Fixed |
+| B-276 | engine/world | The market sold the same item again after it had been bought | Fixed |
+| B-277 | engine/world | A cooldown lift could be bought when nothing was cooling down | Fixed |
+| B-278 | engine/gates, engine/world | The shard exchange could hand over a common | Fixed |
+| B-279 | engine/gates | The Gate mixed every rarity below the drawn one when it fell back | Fixed |
+| B-280 | engine/timers | The night was measured to the hour, so a window could run an hour late | Fixed |
+| B-281 | engine/timers | The time left on a quest was the wall time and not the awake time | Fixed |
+| B-282 | app/index | The day opened with every question card in a row | Fixed |
+| B-283 | app/gate | The pill kept saying "Keep holding" after a pull that gave nothing | Fixed |
+| B-284 | components/Ranking, components/SliderAnswer | The drag gestures were rebuilt in the middle of a drag | Fixed |
 
 ---
 
@@ -6568,5 +6577,337 @@ provider is doing.
 **Verification.** `tests/provider.test.ts` — a provider that sends the headers
 and then stalls is given up on, and the answer says the planner did not
 answer in time. The test hangs without the fix.
+
+---
+
+## B-276 — The market sold the same item again after it had been bought
+
+**File:** `src/engine/world.ts`, `src/engine/types.ts`, `app/market.tsx`
+**Status:** Fixed
+
+**Symptom.** The user bought the xp boost. The boost ran for an hour. They
+bought the boost again — the shelf still had it on it — and the second
+purchase replaced the first one: the remaining time of the first boost was
+gone, and the coins for it were gone with it.
+
+Nothing in the market said an item could only be bought once. The shelf was a
+catalogue, and the catalogue sold the same thing as often as the user could
+pay for it.
+
+**Root cause.** The stock had no sold state. `buyMarketItem` looked the item
+up, took the coins and applied the effect. Nothing recorded that the item had
+been bought, so the second purchase found the same item and bought it again.
+
+The effect that was overwritten was the clearest symptom. An xp boost writes
+one boost into the world:
+
+```js
+boost: { multiplier: ..., until: now + item.effect.minutes * 60_000 },
+```
+
+A second boost overwrote the first one's `until`, so the hours the user had
+already paid for simply stopped counting.
+
+**Fix.** The shelf is a shelf, not a catalogue. A bought item is marked
+`sold`, the market screen does not show it, and a second purchase of the same
+item is refused before the coins are taken. The mark lives on the item, in
+the world, and it survives a mid-day rewrite of the day: `mergeShelf` carries
+the sold mark over by id, so a rewrite cannot put a paid-for item back on the
+shelf.
+
+A second xp boost now adds its minutes to the running one instead of
+replacing it. The first boost had an hour left; after the second it has two.
+The coins are never taken for a boost the user cannot feel.
+
+**Verification.** `tests/world.test.ts` — the second purchase of the same
+item is refused and the coins stay in the purse; a bought item is still sold
+after the day is rewritten; a second boost adds its minutes.
+
+---
+
+## B-277 — A cooldown lift could be bought when nothing was cooling down
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The user bought a cooldown lift. Nothing was on cooldown, so the
+lift had nothing to lift. The coins were spent and nothing in the world
+changed. The market screen then said "The cooldown is lifted." about a
+cooldown that had never existed.
+
+**Root cause.** The readiness check lumped the two items together:
+
+```js
+case 'xp-boost':
+case 'cooldown-lift':
+  // Both write into the world itself, so there is nothing to look up.
+  return { ok: true };
+```
+
+An xp boost writes into the world, so there is nothing to look up. A cooldown
+lift writes into the world too — but only if there is a cooldown in it to
+lift. The check never looked.
+
+**Fix.** The lift is ready only when an interrupt is actually cooling down.
+Otherwise the purchase is refused with "Nothing is cooling down right now."
+and the item stays on the shelf, where it is worth something later.
+
+The reason the code already had — "the coins are only spent when there is
+something to hand over" — was true for every other item and false for this
+one.
+
+**Verification.** `tests/world.test.ts` — a lift with nothing to lift is
+refused and the coins stay in the purse.
+
+---
+
+## B-278 — The shard exchange could hand over a common
+
+**File:** `src/engine/gates.ts`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The shard exchange promised "one rare or better collectible" on
+the screen and in the item's own description. The Gate pool held nothing but
+commons, so the exchange handed one over. The shards — the sink for
+duplicates — were spent on a common, which is the opposite of what a sink is
+for.
+
+**Root cause.** Two places made the same wrong assumption. The market only
+asked whether the pool was empty:
+
+```js
+if (state.gatePool.length === 0) return { ok: false, error: '...' };
+```
+
+and the exchange itself fell back to the whole pool when the pool held
+nothing rich:
+
+```js
+const usable = rich.length > 0 ? rich : pool;
+```
+
+A fallback that breaks the promise is not a fallback.
+
+**Fix.** `poolHasRareOrBetter` answers the question the promise asks. The
+market refuses the exchange when the Gate holds nothing rare, and the
+exchange itself gives nothing rather than giving a common. The shards stay
+in the purse.
+
+**Verification.** `tests/gates.test.ts` — a pool of commons gives nothing
+through the exchange. `tests/world.test.ts` — the purchase is refused and the
+shards stay.
+
+---
+
+## B-279 — The Gate mixed every rarity below the drawn one when it fell back
+
+**File:** `src/engine/gates.ts`
+**Status:** Fixed
+
+**Symptom.** The Gate drew a legendary — one percent of the pulls — and paid
+out a common most of the time. The odds on the screen said one percent, and
+the reveal said "common". The number the user was shown was not the number
+the user got.
+
+**Root cause.** The fallback took every rarity at or below the drawn one and
+picked from the lot:
+
+```js
+const usable = candidates.length > 0
+  ? candidates
+  : pool.filter((item) => RARITY_ORDER.indexOf(item.rarity) <= drawnIndex);
+```
+
+The doc comment above it said the pull "falls back to the richest rarity
+that is at or below it". The code fell back to a bag of everything below it.
+Against a pool of six commons and two epics, a legendary draw paid a common
+three times out of four.
+
+**Fix.** The fallback is the richest rarity the pool holds at or below the
+drawn one, and only the items of that rarity are in the bag. The legendary
+draw against that pool pays an epic, every time.
+
+**Verification.** `tests/gates.test.ts` — a legendary draw against a pool of
+a common and an epic pays the epic. The old code paid the common.
+
+---
+
+## B-280 — The night was measured to the hour, so a window could run an hour late
+
+**File:** `src/engine/timers.ts`
+**Status:** Fixed
+
+**Symptom.** A quest was accepted at half past midnight with an hour to do
+it. The window is supposed to pause during the quiet hours, so the hour was
+to be spent after the morning started. The quest expired at half past eight
+instead of eight — half an hour more than it was promised.
+
+The same arithmetic was wrong everywhere it was used. A span that started at
+half past ten in the evening and ran to half past eleven counted the whole
+hour, even though the half hour after eleven was the night.
+
+**Root cause.** The quiet hours were tested against the hour the walk
+happened to be in, not against the span:
+
+```js
+if (!isQuietTime(new Date(cursor), quiet)) {
+  const minutesInHour = Math.min(remaining, 60 - (new Date(cursor).getMinutes() % 60));
+  ...
+} else {
+  cursor += HOUR_MS;
+}
+```
+
+The walk moved in hour-long steps and asked one question at the start of each
+step. A step that began at half past midnight was quiet, and the step that
+ended it began at half past seven — so the quiet hours ended at 07:30
+instead of 07:00. The error was up to an hour, and it was always in the same
+direction: the night was longer and the windows were longer.
+
+**Fix.** The quiet hours are measured against the span. `quietOverlapMs`
+walks the span day by day and measures every window against it exactly, and
+`awakeIntervals` gives back the parts of the span that are awake. A window
+that starts inside the night is walked through the awake parts only, so the
+quest gets the minutes it was promised and not one minute more.
+
+**Verification.** `tests/timers.test.ts` — the night is measured to the
+minute and not to the hour; a window that starts inside the night expires at
+the hour the morning starts.
+
+---
+
+## B-281 — The time left on a quest was the wall time and not the awake time
+
+**File:** `src/engine/timers.ts`, `app/quest.tsx`, `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** The user accepted a quest with an hour to do it, at half past
+ten in the evening. At three in the morning the Space said "two hundred and
+ninety minutes left", and the quest screen showed a ring with almost nothing
+on it and a clock counting down to seven in the morning.
+
+The quest had one hour. The night had eaten the rest. The app said the user
+had five hours, which was true of the wall clock and false of the work.
+
+**Root cause.** The timer knew the window pauses during the quiet hours — the
+expiry was computed with the pause — but the countdown did not:
+
+```js
+export function remainingMinutes(runtime: QuestRuntime, now: number): number {
+  if (!runtime.expiresAt) return 0;
+  const remainingMs = runtime.expiresAt - now;
+  ...
+  return Math.ceil(remainingMs / MINUTE_MS);
+}
+```
+
+The wall time to the expiry was the time left, and the ring was a fraction of
+the wall time between the acceptance and the expiry — so it filled slowly
+through the night, while the user was asleep.
+
+**Fix.** The countdown and the ring are measured in awake time for a
+"start-within" quest, the same way the expiry is. At three in the morning the
+Space says "sixty minutes left" and the ring is where it was when the user
+went to sleep. A "finish-by" quest is a clock moment and does not pause, so
+it keeps the wall time.
+
+**Verification.** `tests/timers.test.ts` — the time left at three in the
+morning is the hour the quest was promised, and the ring measures the same
+window.
+
+---
+
+## B-282 — The day opened with every question card in a row
+
+**File:** `app/index.tsx`
+**Status:** Fixed
+
+**Symptom.** The user opened the app in the morning and was handed one
+question sheet, then the next one on top of it, then the next one on top of
+that. The model had written three cards for the day, and the app asked all
+three before the user could look at the day.
+
+plan.md 7.4 asks for the cards to work "the way a chat assistant shows live
+UI". Three sheets in a row is a form with a different name.
+
+**Root cause.** The queue was correct — the cards were queued in order — but
+nothing stopped the Space from asking the next one the moment the last was
+answered:
+
+```js
+if (presentedRef.current === queuedQuestion) return;
+presentedRef.current = queuedQuestion;
+router.push({ pathname: '/question', params: { cardId: queuedQuestion } });
+```
+
+The guard stopped the same card being asked twice. It said nothing about the
+next card, and the queue changed as soon as the answer was filed.
+
+**Fix.** One card is asked per visit to the Space. The rest of the queue
+waits for the next visit, so a card arrives when the user is there for it
+rather than in a stack at the day's opening.
+
+**Verification.** `npx tsc --noEmit`; the Space asks one card and waits.
+
+---
+
+## B-283 — The pill kept saying "Keep holding" after a pull that gave nothing
+
+**File:** `app/gate.tsx`
+**Status:** Fixed
+
+**Symptom.** The Gate had nothing to give. The line under the pill said so,
+and the pill itself still said "Keep holding" — the user was told to keep
+holding a button that had already been pressed and had already failed.
+
+**Root cause.** The failure branch of the pull set the message and not the
+state:
+
+```js
+setFailed(true);
+```
+
+The success branch set both. The holding state was left standing until the
+user happened to let go.
+
+**Fix.** The pull stops holding whether it succeeds or not. The pill says
+what is true.
+
+**Verification.** `npx tsc --noEmit`; the failed pull ends the hold.
+
+---
+
+## B-284 — The drag gestures were rebuilt in the middle of a drag
+
+**File:** `src/components/Ranking.tsx`, `src/components/SliderAnswer.tsx`
+**Status:** Fixed
+
+**Symptom.** The ranking answer and the slider answer dropped the row or
+stalled the thumb when the value changed. The value changed on every finger
+movement, and every change rebuilt the gesture.
+
+**Root cause.** The callbacks that the gesture calls were rebuilt on every
+value change, and the gesture was built from them:
+
+```js
+const apply = useCallback(
+  (raw: number) => {
+    const next = clamp(raw);
+    if (next !== value) onChange(next);
+  },
+  [clamp, onChange, value],
+);
+```
+
+A gesture that is rebuilt in the middle of a drag replaces the native handler
+under the finger that is holding it. The value and the callback are now read
+through refs, and the callbacks are stable.
+
+**Fix.** The value and the callback live in refs, the callbacks are stable,
+and the gesture is built once per row and once per slider. A drag runs on the
+handler it started with.
+
+**Verification.** `npx tsc --noEmit`; the callbacks have no dependency on the
+value they change.
 
 

@@ -47,6 +47,13 @@ export default function SpaceScreen(): React.ReactElement {
   const attemptedRef = useRef<string | undefined>(undefined);
   // The question card that was already shown, so it is never shown twice.
   const presentedRef = useRef<string | undefined>(undefined);
+  // Whether a card has been asked on this screen.
+  //
+  // The cards are a queue, not a form. The day opened with three sheets in a
+  // row — one answered, the next on top of it, the next on top of that —
+  // before the user could do anything at all. One card is asked per visit to
+  // the Space; the rest wait for the next one.
+  const askedRef = useRef(false);
   // The timer that takes the long-press line away again.
   const contextTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -126,9 +133,11 @@ export default function SpaceScreen(): React.ReactElement {
   );
 
   useEffect(() => {
+    if (askedRef.current) return;
     if (!queuedQuestion) return;
     if (questRunning) return;
     if (presentedRef.current === queuedQuestion) return;
+    askedRef.current = true;
     presentedRef.current = queuedQuestion;
     router.push({ pathname: '/question', params: { cardId: queuedQuestion } });
   }, [queuedQuestion, questRunning]);

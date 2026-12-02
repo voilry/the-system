@@ -121,6 +121,7 @@ ${outputShape}
 - The Gate pool holds six to twelve collectibles in themed sets. The id prefix names the set. The rarity is one of common, rare, epic, legendary. Code owns the odds and the pity counter.
 - The market sells what code can deliver. The effect belongs to the type: a streak shield carries { "type": "shield-missed-day" }, a quest reroll carries { "type": "reroll-quest", "questId": "the id of a quest in this day" }, a rest-day pass carries { "type": "rest-day", "date": "this day's date" }, an xp boost carries { "type": "xp-boost", "multiplier": 1.25, "minutes": 30 }, a cooldown lift carries { "type": "lift-cooldown", "minutes": 60 }, and a shard exchange carries no effect field at all.
 - A market item costs between ${PRICE_BOUNDS.min} and ${PRICE_BOUNDS.max} of its currency. A shard item is not free: shards are the sink for duplicates, so a free item breaks the economy.
+- Every market item is one purchase. Once the user has bought it, it is gone, so do not stock the same effect twice under different names. A cooldown lift is worth nothing while nothing is cooling down, and a shard exchange is worth nothing while the Gate holds nothing rare.
 - Do not sell an access unlock. The code cannot deliver a chain yet, and an item it cannot deliver takes the whole night down with it.
 - The decision line is one sentence on why this day is shaped this way. It goes into the decision log and the weekly review reads it.
 

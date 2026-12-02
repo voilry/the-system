@@ -261,6 +261,15 @@ export interface MarketStockItem {
   description: string;
   /** Fixed effect payload, bounded by code. */
   effect?: MarketEffect;
+  /**
+   * Set by code when the item has been bought.
+   *
+   * The shelf is a shelf, not a catalogue: an item that has been bought is
+   * gone, and the coins are never taken for the same thing twice. The model
+   * never writes this — the plan schema strips it, the way it strips every
+   * other code-owned mark.
+   */
+  sold?: boolean;
 }
 
 export type MarketItemType =

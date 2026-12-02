@@ -8,7 +8,7 @@
  */
 
 import { INTERRUPT_RULES } from './budgets';
-import type { Quest, QuestRuntime } from './types';
+import type { Quest, QuestRuntime, TimerKind } from './types';
 
 export const MINUTE_MS = 60_000;
 export const HOUR_MS = 60 * MINUTE_MS;
@@ -108,6 +108,10 @@ export function isQuietTime(date: Date, quiet = INTERRUPT_RULES.quietHours): boo
 /**
  * Elapsed wall time minus the time spent inside quiet hours. Timers pause
  * during quiet hours and sleep (plan.md 7.1).
+ *
+ * The quiet hours are measured against the span itself. A span that starts at
+ * 22:30 and runs to 23:30 crosses into the night, and the half hour that
+ * belongs to the night does not count.
  */
 export function effectiveElapsedMinutes(
   start: number,
@@ -115,16 +119,102 @@ export function effectiveElapsedMinutes(
   quiet = INTERRUPT_RULES.quietHours,
 ): number {
   if (end <= start) return 0;
-  let total = 0;
-  const cursor = new Date(start);
-  while (cursor.getTime() < end) {
-    const next = Math.min(end, cursor.getTime() + HOUR_MS);
-    if (!isQuietTime(cursor, quiet)) {
-      total += (next - cursor.getTime()) / MINUTE_MS;
-    }
-    cursor.setTime(next);
+  return (end - start - quietOverlapMs(start, end, quiet)) / MINUTE_MS;
+}
+
+/**
+ * The quiet window of one local day.
+ *
+ * The window may wrap midnight: the quiet hours run from 23:00 to 07:00,
+ * which is the end of the next local day. The times are built from the local
+ * calendar, so a clock that moves across a daylight-saving change still
+ * lands on the right hour.
+ */
+function quietWindow(
+  day: Date,
+  quiet = INTERRUPT_RULES.quietHours,
+): { from: number; to: number } {
+  const start = clockToMinutes(quiet.start);
+  const end = clockToMinutes(quiet.end);
+  const year = day.getFullYear();
+  const month = day.getMonth();
+  const date = day.getDate();
+  const from = new Date(year, month, date, Math.floor(start / 60), start % 60).getTime();
+  // The end of a window that wraps midnight is on the next local day. A
+  // window whose ends are the same is empty, which is what `isQuietTime`
+  // says as well.
+  const to =
+    end < start
+      ? new Date(year, month, date + 1, Math.floor(end / 60), end % 60).getTime()
+      : new Date(year, month, date, Math.floor(end / 60), end % 60).getTime();
+  return { from, to };
+}
+
+/**
+ * How much of a span falls inside the quiet hours.
+ *
+ * The answer is exact: the span is walked day by day and every window is
+ * measured against it. Checking the hour a span happens to start in was the
+ * old way, and it was wrong by up to an hour — a window that began at 23:30
+ * was treated as awake until half past midnight, and a night that began at
+ * 23:00 was counted as awake when the span started at 22:30.
+ */
+export function quietOverlapMs(
+  start: number,
+  end: number,
+  quiet = INTERRUPT_RULES.quietHours,
+): number {
+  if (end <= start) return 0;
+  let overlap = 0;
+  const first = new Date(start);
+  // The window that wraps midnight starts on the day before the span's own
+  // day, so the walk begins there.
+  let day = new Date(first.getFullYear(), first.getMonth(), first.getDate() - 1);
+  for (let guard = 0; guard < 400; guard += 1) {
+    const window = quietWindow(day, quiet);
+    if (window.from >= end) break;
+    const from = Math.max(start, window.from);
+    const to = Math.min(end, window.to);
+    if (to > from) overlap += to - from;
+    const year = day.getFullYear();
+    const month = day.getMonth();
+    const date = day.getDate();
+    day = new Date(year, month, date + 1);
   }
-  return total;
+  return overlap;
+}
+
+/**
+ * The parts of a span that are not quiet, in order.
+ *
+ * The parts never overlap, and the gap between them is always a quiet
+ * window that explains itself.
+ */
+function awakeIntervals(
+  start: number,
+  end: number,
+  quiet = INTERRUPT_RULES.quietHours,
+): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  if (end <= start) return out;
+  const first = new Date(start);
+  let day = new Date(first.getFullYear(), first.getMonth(), first.getDate() - 1);
+  let cursor = start;
+  for (let guard = 0; guard < 400; guard += 1) {
+    const window = quietWindow(day, quiet);
+    if (window.from >= end) break;
+    if (window.to > cursor) {
+      if (window.from > cursor) out.push([cursor, Math.min(window.from, end)]);
+      cursor = Math.max(cursor, window.to);
+    }
+    const year = day.getFullYear();
+    const month = day.getMonth();
+    const date = day.getDate();
+    day = new Date(year, month, date + 1);
+    if (cursor >= end) break;
+  }
+  if (cursor < end) out.push([cursor, end]);
+  return out;
 }
 
 /**
@@ -148,27 +238,41 @@ export function computeExpiry(
     }
     return now + quest.timer.minutes * MINUTE_MS;
   }
-  // start-within: the window counts only outside quiet hours.
-  let remaining = quest.timer.minutes;
-  let cursor = now;
-  while (remaining > 0) {
-    if (!isQuietTime(new Date(cursor), quiet)) {
-      const minutesInHour = Math.min(remaining, 60 - (new Date(cursor).getMinutes() % 60));
-      cursor += minutesInHour * MINUTE_MS;
-      remaining -= minutesInHour;
-    } else {
-      cursor += HOUR_MS;
-    }
+  // start-within: the window counts only outside quiet hours. The window is
+  // walked through the awake parts of the day, so a quest accepted inside the
+  // quiet hours still gets the full number of minutes once the day starts.
+  const horizon = now + (quest.timer.minutes + 24 * 60) * MINUTE_MS;
+  let remaining = quest.timer.minutes * MINUTE_MS;
+  for (const [from, to] of awakeIntervals(now, horizon, quiet)) {
+    const span = to - from;
+    if (span <= 0) continue;
+    if (span >= remaining) return from + remaining;
+    remaining -= span;
   }
-  return cursor;
+  return now + quest.timer.minutes * MINUTE_MS;
 }
 
-/** Remaining minutes on a running quest. */
-export function remainingMinutes(runtime: QuestRuntime, now: number): number {
+/**
+ * Remaining minutes on a running quest.
+ *
+ * A "start-within" window pauses during quiet hours, so the time left is the
+ * awake time left. A quest accepted at 22:50 has an hour left at three in
+ * the morning, not five: the night is not time the user can spend.
+ *
+ * A "finish-by" quest is a clock moment, and the clock does not pause: the
+ * wall time to the deadline is what is left.
+ */
+export function remainingMinutes(
+  runtime: QuestRuntime,
+  now: number,
+  kind: TimerKind = 'finish-by',
+): number {
   if (!runtime.expiresAt) return 0;
   const remainingMs = runtime.expiresAt - now;
   if (remainingMs <= 0) return 0;
-  return Math.ceil(remainingMs / MINUTE_MS);
+  if (kind !== 'start-within') return Math.ceil(remainingMs / MINUTE_MS);
+  const awake = remainingMs - quietOverlapMs(now, runtime.expiresAt);
+  return Math.max(0, Math.ceil(awake / MINUTE_MS));
 }
 
 /**
@@ -185,15 +289,27 @@ export function questTimerLabel(quest: Quest): string {
  * How much of the quest's window is gone. The window is measured from the
  * moment the quest was accepted, so a finish-by quest fills the ring between
  * the acceptance and the deadline instead of standing still.
+ *
+ * A "start-within" window is measured in awake time on both sides, so the
+ * ring does not fill while the user sleeps, and the number of minutes the
+ * quest promised is the number the ring measures.
  */
 export function questProgress(runtime: QuestRuntime, quest: Quest, now: number): number {
   if (!runtime.expiresAt) return 0;
-  const total = runtime.acceptedAt
-    ? runtime.expiresAt - runtime.acceptedAt
-    : quest.timer.minutes * MINUTE_MS;
+  const accepted = runtime.acceptedAt ?? now;
+  const total = runtime.expiresAt - accepted;
   if (total <= 0) return 0;
+  if (quest.timer.kind !== 'start-within') {
+    const left = runtime.expiresAt - now;
+    const fraction = 1 - left / total;
+    if (!Number.isFinite(fraction)) return 0;
+    return Math.max(0, Math.min(1, fraction));
+  }
+  const awakeTotal = total - quietOverlapMs(accepted, runtime.expiresAt);
+  if (awakeTotal <= 0) return 0;
   const left = runtime.expiresAt - now;
-  const fraction = 1 - left / total;
+  const awakeLeft = left - quietOverlapMs(now, runtime.expiresAt);
+  const fraction = 1 - awakeLeft / awakeTotal;
   if (!Number.isFinite(fraction)) return 0;
   return Math.max(0, Math.min(1, fraction));
 }

@@ -93,7 +93,10 @@ export default function MarketScreen(): React.ReactElement {
     // The shelf only shows what the code can deliver. An item the code
     // cannot hand over is not a product, and a product the user cannot buy
     // is a lie.
-    () => state.marketStock.filter(marketItemSupported),
+    //
+    // An item that has been bought is gone: the shelf is a shelf, not a
+    // catalogue, and the coins are never taken for the same thing twice.
+    () => state.marketStock.filter((item) => marketItemSupported(item) && !item.sold),
     [state.marketStock],
   );
 

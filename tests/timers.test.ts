@@ -18,6 +18,8 @@ import {
   nextWakeDateKey,
   questProgress,
   questTimerLabel,
+  quietOverlapMs,
+  remainingMinutes,
   weekKey,
 } from '../src/engine/timers';
 import { quest, validPlan } from './fixtures';
@@ -147,6 +149,24 @@ describe('quiet hours', () => {
     const end = new Date(2026, 0, 1, 13, 0).getTime();
     expect(effectiveElapsedMinutes(start, end)).toBe(60);
   });
+
+  it('measures the night exactly, not to the hour', () => {
+    // The night begins at 23:00 and ends at 07:00. A span that starts at
+    // 22:30 crosses into it, and the half hour that belongs to the night
+    // does not count as awake time.
+    const start = new Date(2026, 0, 1, 22, 30).getTime();
+    const end = new Date(2026, 0, 1, 23, 30).getTime();
+    expect(effectiveElapsedMinutes(start, end)).toBe(30);
+    expect(quietOverlapMs(start, end)).toBe(30 * 60_000);
+  });
+
+  it('finds the quiet time inside a span that starts during the night', () => {
+    // The span starts at half past midnight and ends at half past eight.
+    // The night ends at 07:00, so an hour and a half of it is awake.
+    const start = new Date(2026, 0, 1, 0, 30).getTime();
+    const end = new Date(2026, 0, 1, 8, 30).getTime();
+    expect(effectiveElapsedMinutes(start, end)).toBe(90);
+  });
 });
 
 describe('expiry', () => {
@@ -165,6 +185,40 @@ describe('expiry', () => {
     const now = new Date(2026, 0, 1, 12, 0).getTime();
     const expiry = computeExpiry(quest, now);
     expect(expiry - now).toBe(60 * 60_000);
+  });
+
+  it('does not shorten a window that starts inside the night', () => {
+    // A quest accepted at half past midnight still gets its full hour. The
+    // night is not time the user can spend, so the window waits for the
+    // morning. The old arithmetic started the hour at 07:30 and the quest
+    // ran half an hour late.
+    const start = quest({ timer: { kind: 'start-within', minutes: 60 } });
+    const now = new Date(2026, 0, 1, 0, 30).getTime();
+    const expiry = computeExpiry(start, now);
+    expect(new Date(expiry).getHours()).toBe(8);
+    expect(new Date(expiry).getMinutes()).toBe(0);
+  });
+
+  it('counts the awake time that is left, not the wall time', () => {
+    // A quest accepted as the night begins still has its full hour at three
+    // in the morning, not five. The night is not time the user can spend.
+    const start = quest({ timer: { kind: 'start-within', minutes: 60 } });
+    const accepted = new Date(2026, 0, 1, 23, 0).getTime();
+    const expiry = computeExpiry(start, accepted);
+    // The hour starts at 07:00, when the day starts.
+    expect(new Date(expiry).getHours()).toBe(8);
+    const runtime = {
+      questId: start.id,
+      state: 'in-progress' as const,
+      pausedMinutes: 0,
+      acceptedAt: accepted,
+      expiresAt: expiry,
+    };
+    const middleOfTheNight = new Date(2026, 0, 2, 3, 0).getTime();
+    expect(remainingMinutes(runtime, middleOfTheNight, 'start-within')).toBe(60);
+    // The ring measures the same window: no awake time has passed yet.
+    expect(questProgress(runtime, start, middleOfTheNight)).toBe(0);
+    expect(questProgress(runtime, start, new Date(2026, 0, 2, 7, 30).getTime())).toBeCloseTo(0.5);
   });
 });
 

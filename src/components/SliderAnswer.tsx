@@ -9,7 +9,7 @@
  * a drag, so the card is usable with a screen reader and with one thumb.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
@@ -69,12 +69,24 @@ export function SliderAnswer({
     position.value = withSpring(percent, spring('spatial-fast'));
   }, [percent, position]);
 
+  /**
+   * The value and the callback are read through refs.
+   *
+   * The gesture is built once. A gesture that is rebuilt every time the value
+   * changes is rebuilt in the middle of a drag — once per finger movement —
+   * and the native handler is replaced under the finger that is holding it.
+   */
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
   const apply = useCallback(
     (raw: number) => {
       const next = clamp(raw);
-      if (next !== value) onChange(next);
+      if (next !== valueRef.current) onChangeRef.current(next);
     },
-    [clamp, onChange, value],
+    [clamp],
   );
 
   /** A touch on the track sets the value where the finger landed. */
@@ -100,13 +112,16 @@ export function SliderAnswer({
     [applyX],
   );
 
-  const nudge = (direction: 1 | -1) => {
-    const next = clamp(value + direction * bounds.step);
-    if (next !== value) {
-      onChange(next);
-      haptics.selection();
-    }
-  };
+  const nudge = useCallback(
+    (direction: 1 | -1) => {
+      const next = clamp(valueRef.current + direction * bounds.step);
+      if (next !== valueRef.current) {
+        onChangeRef.current(next);
+        haptics.selection();
+      }
+    },
+    [bounds.step, clamp],
+  );
 
   const thumbStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: position.value * Math.max(0, width) - THUMB / 2 }],
