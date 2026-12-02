@@ -191,6 +191,19 @@ export function planCandidates(parsed: unknown): unknown[] {
 }
 
 /**
+ * The date a candidate claims, before it is validated.
+ *
+ * The plan book is keyed by date, so a plan for a day nobody asked for is a
+ * day the world never agreed to live. The date is read here so the right
+ * candidate can be found for each day of the request.
+ */
+export function candidateDate(candidate: unknown): string | undefined {
+  if (!candidate || typeof candidate !== 'object') return undefined;
+  const date = (candidate as { date?: unknown }).date;
+  return typeof date === 'string' ? date : undefined;
+}
+
+/**
  * The user message of the nightly call.
  *
  * It is built from parts, and the parts are the things the plan is written
@@ -351,9 +364,31 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
   const notes: string[] = [];
   let attempts = 0;
   let lastError: string | undefined;
+  // The errors of the attempt before this one. They go back to the model so
+  // the next answer fixes what the last one got wrong. Only the last
+  // attempt: the errors before it were about a plan that no longer exists,
+  // and asking the model to fix something it already fixed is noise.
+  let carriedIssues: string[] = [];
 
   while (attempts <= MAX_PLAN_RETRIES) {
     attempts += 1;
+    // The errors of this attempt alone. They become the errors of the next
+    // attempt, and they are the only ones that do.
+    const attemptIssues: string[] = [];
+    // The warnings of a plan that was thrown away are thrown away with it.
+    // Only the plan that was accepted has something to say about the next
+    // night.
+    const attemptNotes: string[] = [];
+    const note = (message: string) => {
+      attemptIssues.push(message);
+      issues.push(message);
+    };
+    const retry =
+      carriedIssues.length > 0
+        ? `\n\n# Validation errors from your previous attempt\n${carriedIssues
+            .map((issue) => `- ${issue}`)
+            .join('\n')}\n\nFix these and return the full plan again.`
+        : '';
     let completion: CompletionResult;
     try {
       completion = await completePlan(
@@ -363,12 +398,7 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
           messages: [
             {
               role: 'user',
-              content:
-                attempts === 1
-                  ? user
-                  : `${user}\n\n# Validation errors from your previous attempt\n${issues
-                      .map((issue) => `- ${issue}`)
-                      .join('\n')}\n\nFix these and return the full plan again.`,
+              content: attempts === 1 ? user : `${user}${retry}`,
             },
           ],
         },
@@ -384,7 +414,8 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     try {
       parsed = extractJson(completion.text);
     } catch (error) {
-      issues.push(error instanceof Error ? error.message : 'Unparseable response');
+      note(error instanceof Error ? error.message : 'Unparseable response');
+      carriedIssues = attemptIssues;
       continue;
     }
 
@@ -394,22 +425,35 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     const validated: Plan[] = [];
     let failed = false;
 
-    for (const [index, candidate] of candidates.entries()) {
-      const expectedDate = dates[index];
+    for (const expectedDate of dates) {
+      // The plan for the day that was asked for. A candidate for another day
+      // is ignored: the plan book is keyed by date, and a day nobody asked
+      // for is a day the world never agreed to live.
+      const matching = candidates.find((entry) => candidateDate(entry) === expectedDate);
+      // A single answer is taken as it is, so a model that writes the wrong
+      // date is told what is wrong with it.
+      const candidate = matching ?? (candidates.length === 1 ? candidates[0] : undefined);
+      if (!candidate) {
+        failed = true;
+        note(`date: there is no plan for ${expectedDate}`);
+        continue;
+      }
       const result = validatePlan(candidate, context);
       if (!result.ok || !result.plan) {
         failed = true;
-        issues.push(...result.issues.map((issue) => `${issue.path}: ${issue.message}`));
+        for (const issue of result.issues) {
+          note(`${issue.path}: ${issue.message}`);
+        }
         continue;
       }
-      if (expectedDate && result.plan.date !== expectedDate) {
+      if (result.plan.date !== expectedDate) {
         failed = true;
-        issues.push(`date: the plan is for ${result.plan.date}, not ${expectedDate}`);
+        note(`date: the plan is for ${result.plan.date}, not ${expectedDate}`);
         continue;
       }
       // The warnings of a plan that was accepted. They do not block the day,
       // and they are not thrown away either.
-      notes.push(
+      attemptNotes.push(
         ...result.issues
           .filter((issue) => issue.severity === 'warning')
           .map((issue) => `${issue.path}: ${issue.message}`),
@@ -417,7 +461,11 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
       validated.push(result.plan);
     }
 
+    // The errors of this attempt are what the next answer has to fix.
+    carriedIssues = attemptIssues;
+
     if (!failed && validated.length > 0) {
+      notes.push(...attemptNotes);
       return {
         ok: true,
         plan: validated[0],

@@ -270,6 +270,16 @@ the history survives context loss.*
 | B-254 | domain/selectors | The Space offered nothing when a day was left open | Fixed |
 | B-255 | components/Forms | The input label fell back onto the text of a filled field | Fixed |
 | B-256 | theme/tokens | Raw colours lived outside the token file | Fixed |
+| B-257 | ai/planner, state/store | The model's plans were handed to the days by position, not by date | Fixed |
+| B-258 | ai/planner | The retry prompt lost the errors of the failed attempt | Fixed |
+| B-259 | ai/planner | The warnings of a thrown-away plan travelled to the next night | Fixed |
+| B-260 | memory/journal | The weekly review's record was dropped when the log was full | Fixed |
+| B-261 | memory/journal | The weekly review's patterns were dropped when the file was full | Fixed |
+| B-262 | memory/tools | The tool layer could write outside the memory folders | Fixed |
+| B-263 | engine/questions | The answer was filed under the UTC day, not the local day | Fixed |
+| B-264 | domain/selectors | The reveal could show the last plan in the book instead of the next one | Fixed |
+| B-265 | engine/economy | The next quest undid a rank drop | Fixed |
+| B-266 | hooks/lifecycle | A failed usage read stopped the timers from expiring | Fixed |
 
 ---
 
@@ -5992,5 +6002,279 @@ ember colour.
 
 **Fix.** `colors.scrim` and `colors.shadow` are tokens now, and the
 notification channels use `colors.ember`. A colour is named in one place.
+
+---
+
+## B-257 — The model's plans were handed to the days by position, not by date
+
+**File:** `src/ai/planner.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** A two-day plan could put the wrong day on the stage. The model
+answered with the days in the other order, or with three plans for two days,
+or with one plan where two were asked for — and the code took the first
+answer as tomorrow and the second as the day after, whatever the plan said
+about its own date.
+
+The worst case was silent: the model answered with one plan for a two-day
+request. The loop ran once, validated it against the first date, found no
+error, and returned it. The second day was simply never written, and the
+user woke up to a day with no plan and no message about why.
+
+The store had the same habit: it took the first plan of the answer as the
+day that goes live and the rest as the days that wait, so an answer in the
+wrong order put the wrong day on the stage.
+
+**Root cause.** The loop walked the *candidates* and read the date from the
+loop counter:
+
+```js
+for (const [index, candidate] of candidates.entries()) {
+  const expectedDate = dates[index];
+```
+
+The plan book is keyed by date, so the date is the identity of a plan. Reading
+it from the position of the answer instead is reading the wrong thing.
+
+**Fix.** The loop walks the *days* and finds the candidate that claims each
+one. `candidateDate` reads the date a candidate claims before it is
+validated, so the right plan is found for every day of the request. A day
+with no candidate is an error, and the error names the day that is missing.
+
+The store sorts the plans by date and puts the plan for the requested day
+first. A day the model did not write is filled in by the starter plan, so a
+two-day request always leaves two days in the book: the model wrote one day
+and the world goes dark for a night; the code does not.
+
+**Verification.** `tests/planner.test.ts` — the days come back in the other
+order and each day still gets its own plan; a plan for a day nobody asked for
+is ignored; a day the model left out is named in the issues.
+
+---
+
+## B-258 — The retry prompt lost the errors of the failed attempt
+
+**File:** `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** The model wrote a plan that failed validation. The retry went out
+with the heading "Validation errors from your previous attempt" and nothing
+under it. The model was asked to fix a plan it was never told what was wrong
+with, and the night was lost to a prompt with an empty list.
+
+**Root cause.** The errors of an attempt were collected in a list that was
+created inside the loop. The retry prompt was built from that list at the
+start of the *next* iteration, by which time the list belonged to the new
+attempt and was empty. The list went out of scope with the attempt that
+filled it.
+
+**Fix.** The errors of the last attempt are carried over and sent with the
+next one. Only the last attempt: the errors before it were about a plan that
+no longer exists, and asking the model to fix something it already fixed is
+noise.
+
+**Verification.** `tests/planner.test.ts` — the retry prompt carries the
+errors of the attempt it is fixing.
+
+---
+
+## B-259 — The warnings of a thrown-away plan travelled to the next night
+
+**File:** `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** The planner handed the next night a warning about a plan that had
+never existed. The warnings of an attempt were collected as they came, and
+they stayed in the list even when the attempt was thrown away whole — the
+night's first answer was good for one day and broken for the other, so the
+attempt was discarded, but its warnings were already in the list the next
+attempt would read.
+
+**Root cause.** The warnings were pushed into the result's list at the moment
+they were read, not at the moment the plan was accepted. An attempt is
+accepted as a whole or not at all.
+
+**Fix.** The warnings of an attempt live in the attempt. They are merged into
+the result only when the attempt is the one that is accepted, and the record
+of what went wrong is kept either way.
+
+**Verification.** `tests/planner.test.ts` — a discarded attempt's warning
+does not reach the next night, and the record of the failure is still kept.
+
+---
+
+## B-260 — The weekly review's record was dropped when the log was full
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** The decision log filled its budget, and the weekly review's
+summary and handoff were thrown away. The day journal writes its lines the
+same way and makes room first; the review did not, so the one record of a
+week that actually happened was the line that got dropped.
+
+**Root cause.** `journalReview` wrote with `writeNote`, which refuses a write
+that does not fit, and ignored the refusal. `journalDay` writes with
+`writeLog`, which trims the log and writes again. The two paths had drifted.
+
+**Fix.** The review writes its lines through `writeLog` as well. The log is
+trimmed to the number of lines the planner reads, and to the bare minimum if
+that is still not enough, so the newest record survives.
+
+**Verification.** `tests/memory.test.ts` — a full decision log makes room for
+the review's summary.
+
+---
+
+## B-261 — The weekly review's patterns were dropped when the file was full
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** The weekly review rewrote the pattern file, and the rewrite did
+not fit the file's budget. The patch was refused, the refusal was ignored,
+and the patterns the review had just written — the whole point of the
+review — were gone.
+
+**Root cause.** A patch replaces the whole section, so the size of the old
+content does not matter: what matters is the size of the model's own list. A
+refusal there has no fallback, and the code that writes the file also has to
+decide what to do with a list that is too long.
+
+**Fix.** The patterns are written with a fallback. First as they are; then
+merged, because the near-duplicates in a review's list are the same
+observation twice; then cut down to the twenty that came first. The review's
+conclusions are never lost to a full file.
+
+**Verification.** `tests/memory.test.ts` — four hundred patterns are written
+into a file that holds far fewer, and the ones that fit are there.
+
+---
+
+## B-262 — The tool layer could write outside the memory folders
+
+**File:** `src/memory/tools.ts`, `src/memory/files.ts`
+**Status:** Fixed
+
+**Symptom.** The tool layer took any path it was given. A path that walked
+out of the memory (`../secrets.md`), an absolute path, a path in a folder
+that does not exist, or a path that was not a markdown file, was accepted by
+`readFile`, `writeNote` and `patchMemory`. `core/` was the only path that was
+refused.
+
+**Root cause.** The tool contract names the folders the memory is made of,
+but nothing checked that a path was one of them. The check was left to the
+caller, and the caller is a model.
+
+**Fix.** `isMemoryPath` decides what a path of the brain is: inside a known
+folder, a markdown file, no traversal, nothing absolute. The tool layer
+refuses anything else, with a reason the model can read.
+
+**Verification.** `tests/memory.test.ts` — five paths that walk out of the
+memory are refused by all three tools, and nothing was written.
+
+---
+
+## B-263 — The answer was filed under the UTC day, not the local day
+
+**File:** `src/engine/questions.ts`
+**Status:** Fixed
+
+**Symptom.** A user east of Greenwich who answered a question card at one in
+the morning had that answer dated to the day before. The planner read the
+date and thought the answer belonged to yesterday.
+
+**Root cause.** The date was taken with `toISOString().slice(0, 10)`, which
+is the day in Greenwich. Every other day in the app is a local calendar day
+(`dateKey`), so this one line was the only place where the app's days and the
+phone's days disagreed.
+
+**Fix.** The answer is dated with `dateKey`, like every other day.
+
+**Verification.** `tests/questions.test.ts` — the answer is filed under the
+local day.
+
+---
+
+## B-264 — The reveal could show the last plan in the book instead of the next one
+
+**File:** `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** The Plan reveal showed the wrong day. The plan book holds one or
+two days, and when the day before them was missing, the reveal fell back to
+the *last* plan in the book — the day after the one the user was about to
+live. A plan from last week could be shown too, as long as it was not closed.
+
+**Root cause.** The fallback walked the dates backwards and took the last
+plan that was not closed. The plan the user is about to live is the *earliest*
+day ahead, and a plan from the past is not a day ahead at all.
+
+**Fix.** The fallback walks the dates forwards and returns the earliest day
+that is still ahead and is not closed. The doc comment said this already; the
+code now does it.
+
+**Verification.** `tests/selectors.test.ts` — with a gap in the book, the
+reveal shows the day after the gap, not the last day in it.
+
+---
+
+## B-265 — The next quest undid a rank drop
+
+**File:** `src/engine/economy.ts`
+**Status:** Fixed
+
+**Symptom.** A missed day in No Mercy dropped the user's rank, and the very
+next completed quest put it back. The consequence that plan.md 8 promises for
+the hardest mode lasted until the user did anything at all.
+
+**Root cause.** The rank was re-derived from the level on every reward:
+
+```js
+const rank = rankForLevel(level);
+```
+
+The penalty had forced the rank one step below the level, but the level did
+not move — the loss is capped at the level floor — so the next reward
+recomputed the rank the penalty had just taken away.
+
+**Fix.** The rank is earned by levelling up. A reward only re-derives the
+rank when the level moved; otherwise the rank stands, dropped or not. A rank
+that was dropped is given back by levelling up.
+
+**Verification.** `tests/economy.test.ts` — the rank stays dropped after the
+next quest and comes back when the user levels up.
+
+---
+
+## B-266 — A failed usage read stopped the timers from expiring
+
+**File:** `src/hooks/useAppLifecycle.ts`
+**Status:** Fixed
+
+**Symptom.** The app came back from the background and the usage read failed.
+The quest timers did not expire, the sealed content was not evaluated, and an
+unhandled rejection was reported. The day kept running a quest that had run
+out of time.
+
+**Root cause.** The expiry and the evaluation were chained behind the read:
+
+```js
+void actions.syncUsage().then(() => {
+  actions.expireOverdue();
+  update(...);
+});
+```
+
+A rejection skips the callback. The read is a convenience; the timers are not.
+
+**Fix.** The read is caught, and the expiry and the evaluation run either
+way. The store's own requests never reject either: `requestPlan` and
+`ensureTodayPlan` keep their fallback and swallow the rest, so a caller that
+fires a request without watching it cannot leave an unhandled rejection
+behind.
+
+**Verification.** `npx tsc --noEmit`; the lifecycle reads the usage and then
+evaluates, with or without the reading.
 
 

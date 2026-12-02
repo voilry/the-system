@@ -12,6 +12,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { answerLabel, answerTopic, findQuestionCard, recentAnswers } from '../src/engine/questions';
+import { dateKey } from '../src/engine/timers';
 import type { QuestionCard } from '../src/engine/types';
 import { answerQuestion, createWorld } from '../src/engine/world';
 import { journalAnswer } from '../src/memory/journal';
@@ -151,6 +152,16 @@ describe('what the plan reads', () => {
     }
     expect(recentAnswers(world)).toHaveLength(10);
     expect(recentAnswers(world, 3)).toHaveLength(3);
+  });
+
+  it('files the answer under the local day', () => {
+    // The day the user answered is their day, not the day it was in
+    // Greenwich. An answer given late at night east of Greenwich belongs to
+    // the new day.
+    const at = Date.UTC(2026, 0, 1, 23, 30);
+    const world = answerQuestion(worldWithCard(), 'c1', 'morning', at);
+    const notes = recentAnswers(world);
+    expect(notes[0]?.date).toBe(dateKey(new Date(at)));
   });
 });
 

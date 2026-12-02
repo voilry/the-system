@@ -268,6 +268,7 @@ Every file, with a one-line purpose.
 | `tests/reviewSchema.test.ts` | The shapes the review and the Awakening have to answer in. |
 | `tests/scheduler.test.ts` | The auto-run worker: the close, the fallback when the model is down, and the setting that stops it. |
 | `tests/persistence.test.ts` | What survives on the device: the provider settings, the key, and a secure store that cannot be reached. |
+| `tests/planner.test.ts` | The nightly call: which plan belongs to which day, what the retry prompt carries, and what a thrown-away attempt leaves behind. |
 
 ### CI
 
@@ -295,18 +296,18 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 5.4 Auto-run and notifications | done | The daily notices are scheduled; the background task closes the day at or after the auto-run time, journals it and plans the next one, falling back to the starter plan if the provider is unreachable; the battery exemption is offered in Settings. Best effort by design. The worker settles the day the user actually left open, not the calendar day. It reads the auto-run setting before it closes anything, it writes the world down even when the model call fails, and Settings says whether the worker is really registered. |
 | 5.5 Missed days and return flow | done | `markMissedDays`, `app/return.tsx`, one planning call with `days_missed`. A day that was never opened is missed even when a plan was written for it, because a written plan does not open the day. A day closed in the past does not plan for a day in the past: the next day the user can live is today. |
 | 6.1 What a plan contains | done | Every field is in `src/engine/types.ts` and the zod schema. |
-| 6.2 Plan length | done | `settings.planLengthDays` is a user setting (one or two days). The planner asks for one or two days, the answer carries a list, and the second day waits for its date. Two days can sit in the book at once, so their ids are kept apart by `src/engine/planIds.ts`, and the book itself is `src/engine/planBook.ts`. **Deviation** — logged in section 5. |
-| 6.3 The nightly planning flow | done | Digest → pre-digest → prompt → validate → retry → fallback, in `src/ai/planner.ts`. The digest names every quest the day held, sealed content included. The plan carries the decision line and the journal writes it into `ops/decisions-log.md`. The warnings the validator raised on the last plan travel with the world and are handed to the next prompt. The prompt teaches every market effect shape the schema accepts, so a stock the code can honour survives the night. |
+| 6.2 Plan length | done | `settings.planLengthDays` is a user setting (one or two days). The planner asks for one or two days, the answer carries a list, and the second day waits for its date. The days are matched by the date each plan claims, and a day the model did not write is filled in by the starter plan, so the book always holds every day of the request. Two days can sit in the book at once, so their ids are kept apart by `src/engine/planIds.ts`, and the book itself is `src/engine/planBook.ts`. **Deviation** — logged in section 5. |
+| 6.3 The nightly planning flow | done | Digest → pre-digest → prompt → validate → retry → fallback, in `src/ai/planner.ts`. The digest names every quest the day held, sealed content included. The plan carries the decision line and the journal writes it into `ops/decisions-log.md`. The warnings the validator raised on the last plan travel with the world and are handed to the next prompt. The prompt teaches every market effect shape the schema accepts, so a stock the code can honour survives the night. The days are matched by the date the plan claims, not by the position of the answer, and the retry prompt carries the errors of the attempt it is fixing. |
 | 6.3b If the planning call fails | done | `scaleDownPlan` runs the lighter version of the previous plan; `buildStarterPlan` covers the first run. The fallback carries the average of its own quest predictions and the stakes of the mode it is built for, so it passes the validator it exists to satisfy. A mid-day rewrite has no fallback: the day stays as it is. |
 | 6.4 Mid-day AI wakes | done | The plan's wake triggers are evaluated by the same condition evaluator the contingency rules use. A trigger rewrites the rest of the day once, inside the budget, and the plan becomes `amended`. The user can also wake the System by setting an override. |
 | 6.5 Random-time behaviour | done | Sealed events carry a window; code rolls the exact moment inside it. |
 | 7.1 Quests | done | Full anatomy, eight states, two timer kinds, quiet-hour pausing, three verification methods. A finish-by quest shows its deadline, not its length, and the two-minute version has its own two-minute clock. A quest can be dodged: the quest screen offers the way out of a quest without doing it, the stakes are on the screen first, and the engine records what the dodge actually cost. The price of a dodge is one number, owned by the engine: what the mode takes of the written stake, raised by the dodges so far. The celebration shows what the quest actually paid, after the roll and the boost. |
 | 7.2 Dungeons | done | 2–5 floors, boss last, one active dungeon, collapse and reopen. The floor lock lives in the engine, so a locked floor cannot be accepted or started by any path. The chain's own states run: taking a floor enters the dungeon, clearing a floor moves it on, the boss floor is entered as `boss` and clearing it ends the chain. A chain that is broken by a dodge, or that was not cleared when the day closed, collapses — and the digest says so, so the planner can reopen it smaller. |
 | 7.3 Hidden, event and interrupt quests | done | Sealed events, contingencies, interrupt cap, decline cooldown, quiet hours, native overlay delivery. A sealed quest is a quest like any other once it is revealed: it can be accepted, run, completed and paid, and it counts in the day it belongs to. All three kinds of sealed event fire on their own schedule when they have no rule. The usage conditions — scrolling and idling — are evaluated against the real minutes the phone read, and the System line names the real number. |
-| 7.4 Question cards | done | Five input types, hidden learning reason, daily cap, a real delivery path: the plan's cards are queued on activation, the Space shows them over the top, and a skipped card is never asked again. A card that was already waiting survives a rewrite. The answer is not a dead end: it is filed in the memory at the location its hidden reason names, and the last answers are given to the planner, so the next day is written from what the user said. A written answer is capped by code, because the file it is filed into has a budget of its own. |
+| 7.4 Question cards | done | Five input types, hidden learning reason, daily cap, a real delivery path: the plan's cards are queued on activation, the Space shows them over the top, and a skipped card is never asked again. A card that was already waiting survives a rewrite. The answer is not a dead end: it is filed in the memory at the location its hidden reason names, and the last answers are given to the planner, so the next day is written from what the user said. A written answer is capped by code, because the file it is filed into has a budget of its own. The day an answer belongs to is the user's local day, like every other day in the app. |
 | 7.5 Stats, ranks, classes and titles | done | Ranks from the code curve; stat evidence is declared; at most one stat per week is enforced by the cap. The first stats come from the awakening distillation, so they exist from day one. Classes are earned through behavior: the weekly review may award one, the unlock window opens once, and the world bible keeps the list. |
 | 7.6 Personas and voice | done | The System, Sarcastic and Cute; style guides in `core/personas/`. The pre-written reply lines (plan.md 6.1) are picked and shown when a quest ends: on time, late, partial, streak, personal best or dodged. |
-| 8. Intensity modes | done | Three modes, seven-day lock-in when lowering, percentage losses with weekly caps, streak shields. The lock-in starts with the choice in the Awakening. The mode owns what a dodge means: Standard notes it, Hard calls it out and raises the stake, No Mercy raises the stake and hands the same quest back until it is cleared. A sealed quest carries the ceilings of the mode like any other quest, and a fallback built for the mode carries its stake ceilings too. |
+| 8. Intensity modes | done | Three modes, seven-day lock-in when lowering, percentage losses with weekly caps, streak shields. The lock-in starts with the choice in the Awakening. The mode owns what a dodge means: Standard notes it, Hard calls it out and raises the stake, No Mercy raises the stake and hands the same quest back until it is cleared. A sealed quest carries the ceilings of the mode like any other quest, and a fallback built for the mode carries its stake ceilings too. A rank that a penalty dropped stays dropped until the user levels up: a consequence the next quest undoes is not a consequence. |
 | 9.1 The five reward layers | done | Instant roll, visible stats, Gate loot, access unlocks, insight line on close. |
 | 9.2 Gacha aimed at effort | done | Keys only from completed quests; the roll lands after the work. |
 | 9.3 Gates | done | Code-owned odds, visible pity, duplicates to shards, no real money. A pull falls back *down* the rarity ladder, never above the drawn rarity. The pull is recorded with the time it happened, the win is written into `world/codex.md`, and the Gate can be opened with a screen reader as well as by holding the pill. |
@@ -318,10 +319,10 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 10.3 What it writes down | done | The `user/`, `world/` and `ops/` folders with per-file budgets. The closed day is written down by `src/memory/journal.ts`, so the next plan reads the history back. The profile carries the goals, the constraints, what works, what fails and what to avoid. The codex is written down as well, so the collection the user is building is in the memory the next plan reads. |
 | 10.4 The needs map | done | Weighted areas with confidence and evidence, written by the awakening distillation and rewritten by the weekly review. |
 | 10.5 Prediction versus actual | done | Per-quest and per-day predictions are scored in the digest, and the closed days are scored against the mode's target in `src/engine/calibration.ts`. The nightly plan and the weekly review both get the verdict. |
-| 10.6 The weekly review | done | `runWeeklyReview` in `src/ai/planner.ts`, wired into the store: it runs once a week, `applyWeeklyReview` owns the limits and `journalReview` writes the result down. The review is given the week's digests and the memory files, because "reviews which quest types and timings worked" needs the evidence. |
+| 10.6 The weekly review | done | `runWeeklyReview` in `src/ai/planner.ts`, wired into the store: it runs once a week, `applyWeeklyReview` owns the limits and `journalReview` writes the result down. The review is given the week's digests and the memory files, because "reviews which quest types and timings worked" needs the evidence. The review's own record is written the way the day's is written: the log makes room first, and the patterns are merged and cut down rather than dropped when they do not fit. |
 | 10.7 World phases | done | `phaseForDays` and the taper multipliers in `src/engine/taper.ts`. The phase is written into the profile when a day goes live, when a day closes and when a day is missed. |
 | 11. The self-improvement foundation | done | Goals plus feedback, self-monitoring, cues, two-minute versions, identity votes, calibrated difficulty. |
-| 12. The brain: memory and files | done | Folders, file budgets, MAP, section reads, patch writes, handoff notes, read-before-write, read-only `core/`. A patch replaces the whole section, so what is written can be read back, and the logs roll over instead of filling up and dropping a closed day. `src/memory/compact.ts` merges near-duplicate observations and trims the logs. |
+| 12. The brain: memory and files | done | Folders, file budgets, MAP, section reads, patch writes, handoff notes, read-before-write, read-only `core/`. A patch replaces the whole section, so what is written can be read back, and the logs roll over instead of filling up and dropping a closed day. `src/memory/compact.ts` merges near-duplicate observations and trims the logs. A path that walks out of the memory is refused at the tool level, so the model cannot write outside the folders the brain is made of. |
 | 13. Frozen versus free | done | The frozen list is enforced in code: bounds, odds, states, budgets, safety floor, tool tiers. A mid-day rewrite cannot push the day over the interrupt or question budget. |
 | 14.1 Signals | done | Every signal type has a producer now, and the day's signals are written into `ops/events.md` when the day closes. The app opening, the health summary, the review coming due and the user's own note are recorded with a reason for the run; `idle_detected` and `scroll_threshold_hit` are computed by code from the usage, once, at the crossing. |
 | 14.2 States | done | All state enums match the document. The user overrides exist and the System respects them: the stakes are void, the interrupts and questions are held back, the notices stop and the planner writes a lighter day. The review and the Awakening have schemas, so an answer that breaks the bounds is a failed call rather than a broken world. |
@@ -365,7 +366,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 15.4 Interrupt | done | `app/interrupt.tsx` plus the native overlay. Both read the plan that actually holds the interrupt, and both show a System line that carries a fact — written by the plan, or derived from the condition. Both quote the same amounts, written by one formatter. The takeover is a choice only while the interrupt is waiting for one. |
 | 15.5 Complete Day | done | `app/complete-day.tsx`. The ceremony counts the quests the day held, sealed content included, and it never strands the user. The three reward numerals count up one after another and they count what the purse really paid. The Core contracts while the day ends and pulses while the plan is written, and the first line says what is true at that moment. |
 | 15.6 Return | done | `app/return.tsx`. The facts, the cost, and the day that closes. |
-| 15.7 Plan reveal | done | `app/plan-reveal.tsx`. The beat plays itself in 2.4 seconds and shows the plan that is about to run — today's in the morning, tomorrow's at the close of the night before. The screen is told which plan it shows, so the mark and the picture cannot disagree. It plays once per plan: the plan records that it has played, and the mark survives the day opening. Enter opens Today only when the plan is live. |
+| 15.7 Plan reveal | done | `app/plan-reveal.tsx`. The beat plays itself in 2.4 seconds and shows the plan that is about to run — today's in the morning, tomorrow's at the close of the night before. The screen is told which plan it shows, so the mark and the picture cannot disagree. It plays once per plan: the plan records that it has played, and the mark survives the day opening. Enter opens Today only when the plan is live. When the book holds more than one day, the reveal shows the earliest day ahead, never the last one in the book. |
 | 15.8 Gate | done | `app/gate.tsx`. The hold is the gate, the odds and the pity counter are always visible, and an empty pool says so. |
 | 15.9 Codex | done | `app/codex.tsx`. The full grid from the start: a locked entry is the item's own shape in a darker tone, and its sheet shows the hint. |
 | 15.10 Market | done | `app/market.tsx`. Each item has its own shape, an unaffordable item is dimmed but can still be opened, and the buy sheet repeats the price once. A purchase the code cannot deliver is refused with a line, and the coins stay in the purse. |
@@ -566,6 +567,15 @@ Choices the documents did not specify, or where a lean was needed.
 | 175 | The prompt teaches every shape the schema accepts. | The prompt offered one effect and a type the code refuses. Any plan that stocked a reroll, a boost or a lift was rejected wholesale, for a reason the model had no way of knowing. |
 | 176 | The purse is the record of what a day paid. | The boost changes the xp a quest pays. The ceremony and the digest read the payment the engine wrote, so the wallet and the summary cannot disagree. |
 | 177 | An open day is always closable from the Space. | The new day's plan waits while an older day is open, so without this the Space said "Nothing scheduled." and offered nothing. The Core opens into its arch, because the day is waiting to be closed. |
+| 178 | A plan belongs to the day it names. | The plan book is keyed by date, so the date the answer claims decides which day it belongs to. Matching by position gave the wrong day to the wrong plan and lost a day of a two-day plan without a word. A day the model did not write is filled in by the starter plan, so the book always holds every day the request asked for. |
+| 179 | The retry carries the errors of the attempt it fixes. | The list of errors was scoped to the attempt that filled it, so the prompt that asked for a fix was empty. The model cannot fix what it was never told. |
+| 180 | A thrown-away attempt leaves nothing behind. | The warnings of a discarded attempt belong to that attempt. Only the accepted plan has something to say about the next night. |
+| 181 | The review's record is never the line that gets dropped. | The weekly review writes its lines through the same log that makes room first, and its patterns are merged and cut down instead of being refused when they do not fit. |
+| 182 | The memory is a set of folders, and the tool layer says so. | A path that walks out of the brain is refused with a reason the model can read, whatever the caller named. |
+| 183 | Every day is the user's local day. | The answer to a question card is dated with `dateKey`, like every other day in the app. One line in Greenwich time was one line too many. |
+| 184 | The next plan is the earliest day ahead. | The reveal shows the day the user is about to live, not the last day in the book and not a day from last week. |
+| 185 | A rank is earned by levelling up. | The penalty may force the rank one step down, but the loss is capped at the level floor, so the level does not move. Re-deriving the rank on every reward undid the consequence the moment the user did anything. |
+| 186 | A failed read never stops the stage. | The usage digest is a convenience. The timers still expire and the sealed content is still evaluated when the read fails, and a request that has its own fallback never rejects. |
 
 ---
 
@@ -606,7 +616,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. Also clean with `--noUnusedLocals --noUnusedParameters`. |
-| Engine | `npm test` | 452 tests, 25 files, all passing. |
+| Engine | `npm test` | 465 tests, 26 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Re-run after the second audit pass: the export succeeded. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -624,7 +634,7 @@ Choices the documents did not specify, or where a lean was needed.
    the workflow; the log branch and the job summary are not.
 2. **The audit pass continues.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 256 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 266 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen. What is left is
    the on-device pass: the drag gestures, the morning flow, 130% font scale
    and reduced motion.
@@ -633,9 +643,11 @@ Choices the documents did not specify, or where a lean was needed.
    fakes. The first live run will show whether the rewrite prompt keeps the
    voice and whether the merged plan reads as one day rather than two.
 4. **The two-day plan has not run against a real model either.** The answer
-   reader accepts a single plan, a bare list and a `plans` wrapper, so a
-   provider that ignores the two-day shape still produces one usable day.
-   The second day is simply missing until the next call.
+   reader accepts a single plan, a bare list and a `plans` wrapper. The days
+   are now matched by the date the plan claims, and a day the model did not
+   write is filled in by the starter plan, so the book always holds both
+   days. What is still unknown is whether the model honours the two-day
+   shape at all.
 5. **The awakening distillation has not run against a real model.** The
    engine, the bounds and the merge are tested with a fake answer. The first
    live run will show whether the model honours "do not invent lore the
@@ -718,3 +730,14 @@ Choices the documents did not specify, or where a lean was needed.
 27. The boost is counted now. Buy an xp boost, clear a quest, and check that
     the Complete Day ceremony and the digest show the boosted number and not
     the written one.
+28. The two-day plan is matched by date now. With a provider configured and a
+    two-day plan length, check that the second day is written at all: a model
+    that answers with one plan must leave the second day planned, and a model
+    that answers with the days in the other order must still give each day
+    its own plan.
+29. The rank drop sticks now. In No Mercy, miss a day and check the rank on
+    You: it must still be down after the next cleared quest, and it comes
+    back when the level moves.
+30. The review keeps its record now. Fill the decision log, let the weekly
+    review run, and check that its summary is in `ops/decisions-log.md` and
+    its patterns are in `user/patterns.md`.

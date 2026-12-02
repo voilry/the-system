@@ -16,7 +16,12 @@
 import type { LiveBudget } from '../engine/budgets';
 import { answerTopic } from '../engine/questions';
 import type { DayDigest, Plan, Signal } from '../engine/types';
-import { compactPatterns, trimSection } from './compact';
+import {
+  compactPatterns,
+  mergeNearDuplicates,
+  parsePatternLine,
+  trimSection,
+} from './compact';
 import { appendToSection, budgetFor, byteSize, type MemoryFile } from './files';
 import { MemoryTools, TOOL_LIMITS } from './tools';
 
@@ -396,6 +401,32 @@ export function journalDay(
 }
 
 /**
+ * Write the review's patterns into the pattern file.
+ *
+ * The patterns are the point of the review, so they are not lost to a full
+ * file. The near-duplicates go first — the same merge the file uses for its
+ * own lines — and if that is still too much, the list is cut down to the
+ * patterns that came first.
+ */
+function writePatterns(tools: MemoryTools, patterns: string[]): boolean {
+  const body = (lines: string[]) =>
+    ['## patterns', '', ...lines.map((pattern) => `- ${pattern}`)].join('\n');
+
+  if (tools.patchMemory('user/patterns.md', 'patterns', body(patterns)).ok) return true;
+
+  const merged = mergeNearDuplicates(
+    patterns
+      .map((pattern) => parsePatternLine(pattern))
+      .filter((entry): entry is { dates: string[]; text: string } => Boolean(entry)),
+  ).map((entry) => entry.text);
+  if (tools.patchMemory('user/patterns.md', 'patterns', body(merged)).ok) return true;
+
+  // Still too big. The patterns that came first are the ones that stay.
+  const kept = merged.slice(0, 20);
+  return tools.patchMemory('user/patterns.md', 'patterns', body(kept)).ok;
+}
+
+/**
  * Fold a weekly review into the memory files. The model rewrites the
  * patterns; code writes them down.
  */
@@ -426,14 +457,13 @@ export function journalReview(
   });
 
   if (review.patterns && review.patterns.length > 0) {
-    tools.patchMemory(
-      'user/patterns.md',
-      'patterns',
-      ['## patterns', '', ...review.patterns.map((pattern) => `- ${pattern}`)].join('\n'),
-    );
+    writePatterns(tools, review.patterns);
   }
-  if (review.summary) tools.writeNote('ops/decisions-log.md', `- review: ${review.summary}`);
-  if (review.handoff) tools.writeNote('scratch/notes-to-self.md', `- review: ${review.handoff}`);
+  // The logs are written the way the day writes them: the log is trimmed
+  // first when it is full, so the review's record is never the line that
+  // gets dropped.
+  if (review.summary) writeLog(tools, 'ops/decisions-log.md', `- review: ${review.summary}`);
+  if (review.handoff) writeLog(tools, 'scratch/notes-to-self.md', `- review: ${review.handoff}`);
 
   // plan.md 12.2 — the classes and titles the user has earned belong in the
   // world bible. The file was seeded and never written, so the planner read

@@ -68,6 +68,26 @@ export function isCoreFile(path: string): boolean {
   return path.startsWith('core/');
 }
 
+/**
+ * Is this path a file of the brain?
+ *
+ * The memory is a set of folders the app owns. A path that walks out of them
+ * (`../`), that is absolute, or that is not a markdown file is not a note:
+ * it is a mistake, and a mistake that writes is a mistake that cannot be
+ * taken back.
+ *
+ * The check is at the tool level, so it holds no matter who names the path.
+ */
+export function isMemoryPath(path: string): boolean {
+  if (path.length === 0) return false;
+  if (path.includes('\\') || path.startsWith('/')) return false;
+  if (!path.endsWith('.md')) return false;
+  const parts = path.split('/');
+  if (parts.some((part) => part === '' || part === '.' || part === '..')) return false;
+  const folder = parts[0];
+  return folder !== undefined && MEMORY_FOLDERS.includes(folder as MemoryFolder);
+}
+
 /** Text size in bytes. */
 export function byteSize(text: string): number {
   return new TextEncoder().encode(text).length;

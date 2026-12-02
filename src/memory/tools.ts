@@ -19,6 +19,7 @@ import {
   budgetFor,
   byteSize,
   isCoreFile,
+  isMemoryPath,
   listSections,
   makeFile,
   patchSection,
@@ -242,6 +243,7 @@ export class MemoryTools {
 
   /** Read a file, or one section of it. */
   readFile(path: string, section?: string): ToolResult {
+    if (!isMemoryPath(path)) return fail(`"${path}" is not a memory file`, 'permission');
     const file = this.state.files.find((entry) => entry.path === path);
     if (!file) return fail(`No file at ${path}`);
     if (!section) {
@@ -260,6 +262,7 @@ export class MemoryTools {
 
   /** Write notes to self. */
   writeNote(path: string, body: string): ToolResult {
+    if (!isMemoryPath(path)) return fail(`"${path}" is not a memory file`, 'permission');
     if (isCoreFile(path)) return fail('core/ is read-only', 'permission');
     const file = this.state.files.find((entry) => entry.path === path);
     if (!file) {
@@ -276,6 +279,7 @@ export class MemoryTools {
 
   /** Patch a section of a file. */
   patchMemory(path: string, heading: string, replacement: string): ToolResult {
+    if (!isMemoryPath(path)) return fail(`"${path}" is not a memory file`, 'permission');
     if (isCoreFile(path)) return fail('core/ is read-only', 'permission');
     const file = this.state.files.find((entry) => entry.path === path);
     if (!file) return fail(`No file at ${path}`);

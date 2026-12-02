@@ -76,14 +76,17 @@ export function isLivePlan(plan: Plan): boolean {
  * and a plan from last week is not what the user is about to live.
  */
 export function nextPlan(state: WorldState, now: number): Plan | undefined {
-  const tomorrow = addDaysKey(dateKey(new Date(now)), 1);
+  const today = dateKey(new Date(now));
+  const tomorrow = addDaysKey(today, 1);
   const written = state.plans[tomorrow];
   // A closed plan is history, not the next thing to live.
   if (written && written.state !== 'closed') return written;
+  // The earliest day that is still ahead. The book can hold more than one
+  // day, and the last plan in it is not the next one the user lives when
+  // the day before it is missing.
   const dates = Object.keys(state.plans).sort();
-  for (let index = dates.length - 1; index >= 0; index -= 1) {
-    const key = dates[index];
-    if (!key) continue;
+  for (const key of dates) {
+    if (key <= today) continue;
     const plan = state.plans[key];
     if (plan && plan.state !== 'closed') return plan;
   }

@@ -504,6 +504,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
      *
      * plan.md 6.2 — the call covers one or two days, according to the user's
      * plan length. The extra day is written down and waits for its date.
+     *
+     * The days the model did not write are filled in by the starter plan, so
+     * a two-day request always leaves two days in the book. The model wrote
+     * one day and the world goes dark for a night; the code does not.
      */
     const requestPlan = async (date: string, daysMissed = 0): Promise<void> => {
       /**
@@ -554,11 +558,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
               }),
             );
           }
+          // The model wrote some of the days and not all of them. The days
+          // it did not write are filled in by the starter plan, so the book
+          // holds every day the request asked for.
+          const missing = dates.filter((day) => !plans.some((plan) => plan.date === day));
+          if (missing.length > 0) {
+            plans = [
+              ...plans,
+              ...missing.map((day) =>
+                buildStarterPlan({
+                  date: day,
+                  goals: current.profile.goals,
+                  persona: current.profile.persona,
+                  mode: current.profile.mode,
+                }),
+              ),
+            ];
+          }
 
           update((previous) => {
             // A plan that already landed for the day is never overwritten.
             if (previous.plans[date]) return previous;
-            const [first, ...rest] = plans;
+            // The plan for the day that was asked for is the one that goes
+            // live; the days after it wait for their date. The order of the
+            // answer does not decide the order of the book.
+            const ordered = [...plans].sort((a, b) => a.date.localeCompare(b.date));
+            const first = ordered.find((plan) => plan.date === date) ?? ordered[0];
+            const rest = ordered.filter((plan) => plan !== first);
             // The notes the validator raised are written into the world: the
             // next plan is written with them, and so is the one the
             // background worker writes.
@@ -655,6 +681,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       planRequestRef.current = next;
       try {
         await next;
+      } catch {
+        // The call has its own fallback: the starter plan runs the day. A
+        // request never rejects, so a caller that fires it and forgets the
+        // result cannot leave an unhandled rejection behind.
       } finally {
         if (planRequestRef.current === next) planRequestRef.current = null;
       }
@@ -838,40 +868,46 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       activatePlan: (plan) => update((previous) => activatePlan(previous, plan, now())),
       requestPlan,
       ensureTodayPlan: async () => {
-        const today = dateKey(new Date(now()));
-        const current = stateRef.current;
-        const existing = current.plans[today];
-        if (existing) {
-          // A plan written ahead of time waits for its day. When the day
-          // comes, it goes live: the quests are offered and the day opens.
-          //
-          // But not while an earlier day is still open. Two live days at
-          // once would share one quest-runtime table, and the work of the
-          // first day would be lost. The return flow closes it first.
-          if (existing.state !== 'validated') return;
-          if (staleOpenDate(current, now())) return;
-          // The plan waits for the user's wake time when the reveal is
-          // held for morning. The day opens when the user is there for it.
-          if (planWaits(current, today, now())) return;
-          update((previous) => activatePlan(previous, existing, now()));
-          return;
+        try {
+          const today = dateKey(new Date(now()));
+          const current = stateRef.current;
+          const existing = current.plans[today];
+          if (existing) {
+            // A plan written ahead of time waits for its day. When the day
+            // comes, it goes live: the quests are offered and the day opens.
+            //
+            // But not while an earlier day is still open. Two live days at
+            // once would share one quest-runtime table, and the work of the
+            // first day would be lost. The return flow closes it first.
+            if (existing.state !== 'validated') return;
+            if (staleOpenDate(current, now())) return;
+            // The plan waits for the user's wake time when the reveal is
+            // held for morning. The day opens when the user is there for it.
+            if (planWaits(current, today, now())) return;
+            update((previous) => activatePlan(previous, existing, now()));
+            return;
+          }
+          if (providerReady(providerRef.current)) {
+            await requestPlan(today);
+            return;
+          }
+          // No provider configured: the starter plan keeps the day running.
+          const starter = buildStarterPlan({
+            date: today,
+            goals: current.profile.goals,
+            persona: current.profile.persona,
+            mode: current.profile.mode,
+          });
+          if (planWaits(current, today, now())) {
+            update((previous) => ({ ...previous, plans: stagePlans(previous.plans, [starter]) }));
+            return;
+          }
+          update((previous) => activatePlan(previous, starter, now()));
+        } catch {
+          // The day keeps whatever plan it already has. The request never
+          // rejects, so a caller that fires it without watching cannot leave
+          // an unhandled rejection behind.
         }
-        if (providerReady(providerRef.current)) {
-          await requestPlan(today);
-          return;
-        }
-        // No provider configured: the starter plan keeps the day running.
-        const starter = buildStarterPlan({
-          date: today,
-          goals: current.profile.goals,
-          persona: current.profile.persona,
-          mode: current.profile.mode,
-        });
-        if (planWaits(current, today, now())) {
-          update((previous) => ({ ...previous, plans: stagePlans(previous.plans, [starter]) }));
-          return;
-        }
-        update((previous) => activatePlan(previous, starter, now()));
       },
       expireOverdue: () => update((previous) => expireQuests(previous, now())),
       /**

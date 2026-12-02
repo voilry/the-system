@@ -39,6 +39,39 @@ describe('level and rank', () => {
     const result = applyPenalty(economy, { xp: 100000, gold: 0, weekKey: '2026-W01', weeklyCutCap: 1 });
     expect(result.economy.xp).toBeGreaterThanOrEqual(120);
   });
+
+  it('keeps a dropped rank dropped until the user levels up', () => {
+    // plan.md 8 — in No Mercy a missed day can drop a rank step. A
+    // consequence that the next quest undoes is not a consequence, so the
+    // rank is earned by levelling up and is given back by levelling up.
+    const xp = 3000;
+    const economy = {
+      ...createEconomy(),
+      xp,
+      level: levelForXp(xp),
+      rank: 'C' as const,
+      bankedXp: xp,
+    };
+    const dropped = applyPenalty(economy, {
+      xp: 0,
+      gold: 0,
+      rankStep: true,
+      weekKey: '2026-W01',
+      weeklyCutCap: 0.25,
+    });
+    expect(dropped.economy.rank).toBe('D');
+    expect(dropped.rankDrop).toBe(true);
+
+    // The next quest does not give the rank back.
+    const afterQuest = applyQuestReward(dropped.economy, { xp: 10, gold: 1, keys: 0 });
+    expect(afterQuest.economy.rank).toBe('D');
+    expect(afterQuest.ranksGained).toEqual([]);
+
+    // Levelling up does.
+    const levelled = applyQuestReward(dropped.economy, { xp: 100000, gold: 1, keys: 0 });
+    expect(levelled.economy.level).toBeGreaterThan(dropped.economy.level);
+    expect(levelled.economy.rank).toBe(rankForLevel(levelled.economy.level));
+  });
 });
 
 describe('rolls', () => {

@@ -175,7 +175,12 @@ export function applyQuestReward(
 
   const xp = economy.xp + xpGained;
   const level = levelForXp(xp);
-  const rank = rankForLevel(level);
+  // The rank is earned by levelling up. A rank that a penalty dropped is
+  // only given back when the user levels up again: plan.md 8 says a missed
+  // day in No Mercy can drop a rank step, and a consequence the next quest
+  // undoes is not a consequence.
+  const levelledUp = level > economy.level;
+  const rank = levelledUp ? rankForLevel(level) : economy.rank;
   const levelsGained = Math.max(0, level - economy.level);
   const ranksGained: Rank[] = [];
 

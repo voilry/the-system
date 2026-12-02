@@ -78,6 +78,24 @@ describe('the next plan', () => {
     expect(nextPlan(closed, NOW)).toBeUndefined();
     expect(revealPlan(closed, NOW)).toBeUndefined();
   });
+
+  it('is the earliest day ahead, not the last one in the book', () => {
+    // The book holds two days and the day before them is missing. The user
+    // lives the earlier one first.
+    const state = active();
+    const later = validPlan({ date: '2026-01-03', state: 'validated' });
+    const sooner = validPlan({ date: '2026-01-02', state: 'validated' });
+    const book = {
+      ...state,
+      activePlanDate: undefined,
+      plans: { '2026-01-01': state.plans['2026-01-01']!, '2026-01-02': sooner, '2026-01-03': later },
+    };
+    // Tomorrow is written, so it wins.
+    expect(nextPlan(book, NOW)?.date).toBe('2026-01-02');
+    // Tomorrow is missing: the day after it is the next one to live.
+    const gap = { ...book, plans: { '2026-01-01': state.plans['2026-01-01']!, '2026-01-03': later } };
+    expect(nextPlan(gap, NOW)?.date).toBe('2026-01-03');
+  });
 });
 
 describe('the plan on show', () => {

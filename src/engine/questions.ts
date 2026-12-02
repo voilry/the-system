@@ -14,6 +14,7 @@
  */
 
 import type { QuestionCard } from './types';
+import { dateKey } from './timers';
 import type { QuestionAnswer, WorldState } from './world';
 
 /** How many answers the planner is given at once. */
@@ -115,7 +116,10 @@ export function recentAnswers(state: WorldState, limit = ANSWER_HISTORY_LIMIT): 
     const card = findQuestionCard(state, entry.cardId);
     if (!card) continue;
     notes.push({
-      date: new Date(entry.at).toISOString().slice(0, 10),
+      // The day the answer was given is a local day. A user east of
+      // Greenwich who answers at one in the morning gave that answer on the
+      // new day, not on the day before it.
+      date: dateKey(new Date(entry.at)),
       prompt: card.prompt,
       answer: answerLabel(card, entry.answer),
       reason: card.reason,

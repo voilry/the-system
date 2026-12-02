@@ -105,6 +105,18 @@ describe('the tool layer', () => {
     expect(result.reason).toBe('permission');
   });
 
+  it('refuses a path that walks out of the memory', () => {
+    // The brain is a set of folders the app owns. A path that leaves them
+    // is not a note, and a note that writes cannot be taken back.
+    const tools = makeTools();
+    for (const path of ['../secrets.md', '/etc/passwd', 'user/../../x.md', 'notes.txt', 'elsewhere/x.md']) {
+      expect(tools.writeNote(path, 'A note.').ok).toBe(false);
+      expect(tools.patchMemory(path, 'notes', '## notes\nA note.').ok).toBe(false);
+      expect(tools.readFile(path).ok).toBe(false);
+    }
+    expect(tools.state.files.some((file) => file.path.includes('..'))).toBe(false);
+  });
+
   it('requires a prior read before changing the stats', () => {
     const tools = makeTools();
     const result = tools.proposeStat('world/stats.md', 'stats', '## stats\nA new stat.');
@@ -479,6 +491,44 @@ describe('the journal', () => {
     // The day was still written down: the log made room for it.
     expect(summary?.body).toContain('2026-01-01 · normal · run');
     expect(summary?.size).toBeLessThanOrEqual(8_000);
+  });
+
+  it('keeps the review\'s own record when a log has filled its budget', () => {
+    // The decision log is full. The review's summary is a record of a week
+    // that actually happened, so the log makes room for it.
+    const full = createMemoryFiles(Date.now()).map((file) =>
+      file.path === 'ops/decisions-log.md'
+        ? makeFile(
+            file.path,
+            file.description,
+            `## decisions\n${Array.from({ length: 400 }, (_, i) => `- 2026-01-01 · old decision ${i}`).join('\n')}\n`,
+            Date.now(),
+          )
+        : file,
+    );
+    const files = journalReview(full, { summary: 'The week held.' });
+    const log = files.find((file) => file.path === 'ops/decisions-log.md');
+    expect(log?.body).toContain('review: The week held.');
+    expect(log?.size).toBeLessThanOrEqual(8_000);
+  });
+
+  it('keeps the review\'s patterns when they do not fit the file', () => {
+    // The model wrote more than the pattern file can hold. The patterns are
+    // the point of the review, so they are merged and cut down instead of
+    // being dropped.
+    const patterns = Array.from(
+      { length: 400 },
+      (_, i) => `observation ${'x'.repeat(24)}${i} about the morning`,
+    );
+    const files = journalReview(createMemoryFiles(Date.now()), { patterns });
+    const file = files.find((entry) => entry.path === 'user/patterns.md');
+    expect(file?.body).toContain('## patterns');
+    expect(file?.body).toContain(`observation ${'x'.repeat(24)}0 about the morning`);
+    expect(file?.size).toBeLessThanOrEqual(8_000);
+    // The file holds the patterns that fit, not all four hundred of them.
+    const lines = (file?.body ?? '').split('\n').filter((line) => line.startsWith('- '));
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.length).toBeLessThanOrEqual(20);
   });
 });
 

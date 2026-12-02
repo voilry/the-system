@@ -166,10 +166,17 @@ export function useAppLifecycle(): void {
       // plan.md 7.3 — the System catches the user scrolling. The digest is
       // read now, while the app was in the background, and the conditions
       // are evaluated with the real numbers.
-      void actions.syncUsage().then(() => {
-        actions.expireOverdue();
-        update((previous) => evaluateSealedEvents(previous, eventContext(previous, Date.now())));
-      });
+      //
+      // A failed read does not stop the rest: the timers still expire and
+      // the sealed content is still evaluated. A device that cannot read
+      // the usage must not leave yesterday's quest running forever.
+      void actions
+        .syncUsage()
+        .catch(() => undefined)
+        .then(() => {
+          actions.expireOverdue();
+          update((previous) => evaluateSealedEvents(previous, eventContext(previous, Date.now())));
+        });
     };
 
     const subscription = AppState.addEventListener('change', onChange);
