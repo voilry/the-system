@@ -230,6 +230,42 @@ export function Core({
     transform: [{ scale: breathe.value * squash.value }],
   }));
 
+  const canvas = (
+    <Canvas style={StyleSheet.absoluteFill}>
+      <Path path={path} color={colors.bone} />
+      <Group clip={path}>
+        <Rect x={0} y={0} width={size} height={size}>
+          <Fill>
+            <LinearGradient
+              start={vec(0, 0)}
+              end={vec(size, size)}
+              colors={[colors.bone, colors['bone-dim']]}
+            />
+          </Fill>
+        </Rect>
+        <Path path={liquidPath} color={colors.ember} />
+      </Group>
+    </Canvas>
+  );
+
+  // The Core is a button only where it is the primary action: the Space.
+  // Everywhere else it is a picture of the System, and it says so — an
+  // element that announces itself as a button and does nothing when it is
+  // pressed is a lie the screen reader has to tell. A decorative Core does
+  // not answer a press either, so it does not pretend to be pressable.
+  if (!onPress) {
+    return (
+      <Animated.View
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={accessibilityLabel}
+        style={[styles.wrap, { width: size, height: size }, breatheStyle]}
+      >
+        {canvas}
+      </Animated.View>
+    );
+  }
+
   return (
     <Pressable
       accessibilityRole="button"
@@ -246,21 +282,7 @@ export function Core({
       delayLongPress={420}
     >
       <Animated.View style={[styles.wrap, { width: size, height: size }, breatheStyle]}>
-        <Canvas style={StyleSheet.absoluteFill}>
-          <Path path={path} color={colors.bone} />
-          <Group clip={path}>
-            <Rect x={0} y={0} width={size} height={size}>
-              <Fill>
-                <LinearGradient
-                  start={vec(0, 0)}
-                  end={vec(size, size)}
-                  colors={[colors.bone, colors['bone-dim']]}
-                />
-              </Fill>
-            </Rect>
-            <Path path={liquidPath} color={colors.ember} />
-          </Group>
-        </Canvas>
+        {canvas}
       </Animated.View>
     </Pressable>
   );

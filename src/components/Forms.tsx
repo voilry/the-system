@@ -91,13 +91,22 @@ export function Input({
         style,
       ]}
     >
-      <Animated.View style={[styles.inputLabel, animatedLabel]}>
+      <Animated.View
+        style={[styles.inputLabel, animatedLabel]}
+        // The floating label is a picture of the label. The field itself
+        // carries the name, so a screen reader reads it once.
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
         <Text variant="caption" color={isLetter ? colors.ink : colors['text-2']}>
           {label}
         </Text>
       </Animated.View>
       <TextInput
         {...rest}
+        // The field has to say what it is. A field with no name is a field
+        // a screen reader cannot describe.
+        accessibilityLabel={rest.accessibilityLabel ?? label}
         onFocus={handleFocus}
         onBlur={handleBlur}
         onChangeText={handleChangeText}

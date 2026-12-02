@@ -30,16 +30,47 @@ export interface PersistedBundle {
 }
 
 export async function loadWorld(): Promise<PersistedBundle | null> {
+  let worldRaw: string | null = null;
+  let memoryRaw: string | null = null;
   try {
-    const [worldRaw, memoryRaw] = await Promise.all([
+    const stored = await Promise.all([
       AsyncStorage.getItem(WORLD_KEY),
       AsyncStorage.getItem(MEMORY_KEY),
     ]);
-    if (!worldRaw) return null;
-    const world = JSON.parse(worldRaw) as WorldState;
-    const memory = memoryRaw ? (JSON.parse(memoryRaw) as MemoryFile[]) : createMemoryFiles(Date.now());
+    worldRaw = stored[0];
+    memoryRaw = stored[1];
+  } catch {
+    return null;
+  }
+  if (!worldRaw) return null;
+
+  let world: WorldState;
+  try {
+    world = JSON.parse(worldRaw) as WorldState;
+  } catch {
+    // The stored world could not be read. The app starts fresh rather than
+    // ending on a broken screen.
+    return null;
+  }
+
+  // The memory is read on its own. A memory that cannot be read is a lost
+  // memory, not a lost world: the world holds the days, the levels, the
+  // plans and the money. One broken file must not take the whole history
+  // with it.
+  let memory: MemoryFile[] = [];
+  try {
+    const parsed: unknown = memoryRaw ? JSON.parse(memoryRaw) : null;
+    if (Array.isArray(parsed)) memory = parsed as MemoryFile[];
+  } catch {
+    memory = [];
+  }
+  if (memory.length === 0) memory = createMemoryFiles(Date.now());
+
+  try {
     return { world: migrate(world), memory: migrateMemory(memory) };
   } catch {
+    // The stored shape is not something this version can repair. The app
+    // starts fresh rather than ending on a broken screen.
     return null;
   }
 }

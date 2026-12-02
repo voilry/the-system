@@ -110,7 +110,12 @@ export interface AnswerNote {
 }
 
 export function recentAnswers(state: WorldState, limit = ANSWER_HISTORY_LIMIT): AnswerNote[] {
-  const answers = state.questionAnswers.slice(-limit);
+  // The number of answers is a number of answers. `slice(-0)` is
+  // `slice(0)`, which is the whole list, so a limit of zero has to be
+  // caught before the slice.
+  const count = Math.max(0, Math.floor(limit));
+  if (count === 0) return [];
+  const answers = state.questionAnswers.slice(-count);
   const notes: AnswerNote[] = [];
   for (const entry of answers) {
     const card = findQuestionCard(state, entry.cardId);

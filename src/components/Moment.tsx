@@ -7,7 +7,7 @@
  * act, and it scales with importance.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
@@ -64,6 +64,41 @@ export function Moment({
   const settle = useSharedValue(0);
   const timing = TIMING[importance];
 
+  /**
+   * The callbacks are read through refs.
+   *
+   * The effect that runs the moment is not rebuilt when the caller passes a
+   * new function, so a callback captured when the moment opened would be the
+   * one it ends with — even when the caller has moved on and the new
+   * callback is the one that knows what is true now.
+   */
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+  const onSkipRef = useRef(onSkip);
+  onSkipRef.current = onSkip;
+  const hapticRef = useRef(haptic);
+  hapticRef.current = haptic;
+
+  /**
+   * The timers, so a skip can take them back.
+   *
+   * A skip ends the moment at once. The timers that were still waiting would
+   * otherwise fire later and end it a second time, and the caller would be
+   * told twice about one moment.
+   */
+  const timers = useRef<{
+    burst?: ReturnType<typeof setTimeout>;
+    settle?: ReturnType<typeof setTimeout>;
+    done?: ReturnType<typeof setTimeout>;
+  }>({});
+
+  const clearTimers = () => {
+    clearTimeout(timers.current.burst);
+    clearTimeout(timers.current.settle);
+    clearTimeout(timers.current.done);
+    timers.current = {};
+  };
+
   useEffect(() => {
     if (!visible) {
       setPhase('done');
@@ -80,26 +115,30 @@ export function Moment({
 
     const burstTimer = setTimeout(() => {
       setPhase('burst');
-      if (haptic !== 'none') haptics.notification(haptic);
+      if (hapticRef.current !== 'none') haptics.notification(hapticRef.current);
       bloomScale.value = withSpring(1, spring('spatial-fast'));
       contract.value = withSpring(1, spring('spatial-fast'));
     }, timing.anticipation);
+    timers.current.burst = burstTimer;
 
     const settleTimer = setTimeout(() => {
       setPhase('settle');
       settle.value = withSpring(1, spring('effects-default'));
       dim.value = withTiming(0, { duration: timing.settle });
     }, timing.anticipation + timing.burst);
+    timers.current.settle = settleTimer;
 
     const doneTimer = setTimeout(() => {
       setPhase('done');
-      onDone?.();
+      onDoneRef.current?.();
     }, timing.anticipation + timing.burst + timing.settle);
+    timers.current.done = doneTimer;
 
     return () => {
       clearTimeout(burstTimer);
       clearTimeout(settleTimer);
       clearTimeout(doneTimer);
+      timers.current = {};
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, importance]);
@@ -132,8 +171,12 @@ export function Moment({
         accessibilityLabel="Skip"
         style={styles.skip}
         onPress={() => {
-          onSkip?.();
-          onDone?.();
+          // The moment ends here and now. The timers that were still waiting
+          // are taken back, so the caller is told once.
+          clearTimers();
+          setPhase('done');
+          onSkipRef.current?.();
+          onDoneRef.current?.();
         }}
       >
         <Glyph name="close" size={20} color={colors['text-2']} />

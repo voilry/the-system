@@ -36,6 +36,14 @@ export function nightlyPlanningPrompt(options: {
    */
   rewrite?: boolean;
   /**
+   * Why the day changed.
+   *
+   * The reason is written by code: an override the user set, a trigger the
+   * plan wrote, a request from the user. The model cannot see any of it on
+   * its own, and a day rewritten without a reason is a day rewritten blind.
+   */
+  rewriteReason?: string;
+  /**
    * plan.md 10.5 — how far off the last plans were.
    *
    * The model scored itself against the days that closed. The line says
@@ -76,8 +84,9 @@ export function nightlyPlanningPrompt(options: {
     : '';
   const dates = options.dates && options.dates.length > 0 ? options.dates : [options.date];
   const multi = dates.length > 1;
+  const rewriteReason = options.rewriteReason?.trim() ?? '';
   const heading = options.rewrite
-    ? `The day changed. Rewrite the rest of ${options.date}.`
+    ? `The day changed${rewriteReason ? ` because ${rewriteReason}` : ''}. Rewrite the rest of ${options.date}.`
     : multi
       ? `Write the plans for ${dates.join(' and ')}.`
       : `Write tomorrow's plan for ${options.date}.`;
@@ -96,6 +105,7 @@ Days missed: ${options.daysMissed}.
 ${options.focusNeed ? `Focus need to lean into: ${options.focusNeed}.` : ''}
 ${overrideLine ? `${overrideLine}` : ''}
 ${options.recentQuestTitles.length > 0 ? `Recent quest titles. Do not repeat them: ${options.recentQuestTitles.slice(-12).join(' | ')}` : ''}
+${options.rewrite && rewriteReason ? `The day changed because: ${rewriteReason}. Write the rest of the day around that.` : ''}
 ${options.phase ? `\nWorld phase: ${options.phase}. ${phaseNote(options.phase)}\n` : ''}
 ${options.calibration ? `\n# How far off you were\n\n${options.calibration}\n` : ''}
 

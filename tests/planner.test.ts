@@ -206,4 +206,27 @@ describe('planNextDay', () => {
     // The record of what went wrong is still kept.
     expect(result.issues.some((issue) => issue.includes('reward'))).toBe(true);
   });
+
+  it('tells the model why the day is being rewritten', async () => {
+    // A mid-day wake happens because something changed. The model cannot see
+    // the override, the trigger or the request, so the reason has to travel
+    // with the call.
+    client.completePlan.mockResolvedValue(
+      answer(JSON.stringify({ plans: [planFor('2026-01-01', 'First day.')] })),
+    );
+
+    const result = await planNextDay({
+      state: createWorld(Date.UTC(2026, 0, 1, 7, 0)),
+      settings,
+      date: '2026-01-01',
+      dates: ['2026-01-01'],
+      daysMissed: 0,
+      rewrite: true,
+      rewriteReason: 'the user is sick',
+    });
+
+    expect(result.ok).toBe(true);
+    const call = client.completePlan.mock.calls[0]?.[1] as { messages: Array<{ content: string }> };
+    expect(call.messages[0]?.content).toContain('the user is sick');
+  });
 });

@@ -59,6 +59,14 @@ export interface PlannerInput {
    */
   rewrite?: boolean;
   /**
+   * Why the day is being rewritten.
+   *
+   * The reason is the whole point of the wake: the user is ill, the schedule
+   * moved, the plan itself asked for it. A rewrite without a reason is a
+   * rewrite the model has to guess at.
+   */
+  rewriteReason?: string;
+  /**
    * What the last plan was warned about.
    *
    * The validator's warnings do not block a day, so they would never reach
@@ -333,6 +341,7 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     ...(state.settings.override ? { override: state.settings.override } : {}),
     dates,
     ...(input.rewrite ? { rewrite: true } : {}),
+    ...(input.rewrite && input.rewriteReason ? { rewriteReason: input.rewriteReason } : {}),
     ...(calibration ? { calibration: calibration.line } : {}),
     phase: state.profile.worldPhase,
   });

@@ -474,6 +474,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
             dates: [date],
             daysMissed: 0,
             rewrite: true,
+            // The reason travels with the call. The model cannot see why the
+            // day is being rewritten, so a rewrite without it is a rewrite
+            // the model has to guess at.
+            ...(reason.trim().length > 0 ? { rewriteReason: reason.trim() } : {}),
             memory: { files: memoryRef.current, notes: [] },
           });
           if (!result.plan) return;
@@ -495,7 +499,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       } finally {
         if (replanRef.current === next) replanRef.current = null;
       }
-      void reason;
     };
 
     /**

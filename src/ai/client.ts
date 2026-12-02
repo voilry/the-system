@@ -155,6 +155,10 @@ export async function complete(
   const timer = setTimeout(() => controller.abort(), COMPLETION_TIMEOUT_MS);
   const forwardAbort = () => controller.abort();
   signal?.addEventListener('abort', forwardAbort);
+  // A signal that was already aborted never fires again, so the call it
+  // cancelled would still have gone out to the provider. The request that
+  // was cancelled before it started does not start.
+  if (signal?.aborted) controller.abort();
 
   // A local server takes no bearer token. Sending an empty one makes some of
   // them answer 401.

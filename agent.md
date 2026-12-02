@@ -117,7 +117,7 @@ Every file, with a one-line purpose.
 | `app/gate.tsx` | Gate: press-and-hold pull, reveal, pity counter and odds. |
 | `app/codex.tsx` | Codex: collected and locked shapes per set. |
 | `app/market.tsx` | Market: Gates and Shop tabs, two-column stock, buy sheet. |
-| `app/question.tsx` | Question card: five input types over a bottom sheet. |
+| `app/question.tsx` | Question card: five input types over a bottom sheet. A ranking is filed with its places. |
 | `app/settings.tsx` | Settings: a plain list of the settings that exist and matter. |
 | `app/stat.tsx` | One stat: evidence line and a soft trend line. |
 
@@ -152,7 +152,7 @@ Every file, with a one-line purpose.
 | `src/engine/taper.ts` | The world phases and the fading of the game layer (plan.md 9.6, 10.7). |
 | `src/engine/reviewSchema.ts` | The shapes the weekly review and the Awakening hand back, with the bounds code owns (plan.md 10.1, 10.6, 13, 17). |
 | `src/engine/starterPlan.ts` | The locally authored plan used when no model is reachable. |
-| `src/engine/questions.ts` | The question cards: which card an id belongs to, what the user picked, and the hidden reason that says where the answer is filed. |
+| `src/engine/questions.ts` | The question cards: which card an id belongs to, what the user picked, and the hidden reason that says where the answer is filed. A ranking keeps its places; a limit of zero asks for nothing. |
 | `src/engine/world.ts` | The world state and the day loop: plan lifecycle, quests, dungeons, interrupts, close, return, the mid-day rewrite, economy actions, the shelf of the market. |
 
 ### `src/ai/` — the brain
@@ -160,8 +160,8 @@ Every file, with a one-line purpose.
 | Path | Purpose |
 |---|---|
 | `src/ai/personas.ts` | The three persona style guides. |
-| `src/ai/client.ts` | OpenAI-compatible client, JSON-schema mode, JSON extraction, and the rule for when there is a model to talk to. |
-| `src/ai/planner.ts` | The nightly planning flow: pre-digest, prompt, validate, retry, fallback. The prompt is a pure function of its parts, so it can be read in a test. The two-day plan set. The mid-day rewrite. The weekly review. |
+| `src/ai/client.ts` | OpenAI-compatible client, JSON-schema mode, JSON extraction, and the rule for when there is a model to talk to. The deadline covers the whole exchange, and a call that was cancelled before it started does not start. |
+| `src/ai/planner.ts` | The nightly planning flow: pre-digest, prompt, validate, retry, fallback. The prompt is a pure function of its parts, so it can be read in a test. The two-day plan set. The mid-day rewrite, which carries the reason it happened. The weekly review. |
 | `src/ai/awakening.ts` | The awakening distillation: one call that reads the letter and writes down the profile, the needs map and the first stats. |
 | `src/ai/prompts/frozen.ts` | The frozen system prompt and the safety floor block. |
 | `src/ai/prompts/tasks.ts` | The nightly planning, weekly review and awakening task prompts. |
@@ -182,7 +182,7 @@ Every file, with a one-line purpose.
 | Path | Purpose |
 |---|---|
 | `src/state/store.tsx` | React store over the pure engine, with actions and persistence. |
-| `src/state/persistence.ts` | AsyncStorage persistence of the world and memory; SecureStore for the API key; the migration that repairs a world — and the plans inside it — written by an older build. |
+| `src/state/persistence.ts` | AsyncStorage persistence of the world and memory; SecureStore for the API key; the migration that repairs a world — and the plans inside it — written by an older build. The world and the memory are read on their own, so one broken file is one broken file. |
 
 ### `src/services/` — the IO around the engine
 
@@ -202,13 +202,13 @@ Every file, with a one-line purpose.
 | `src/components/Text.tsx` | Typography component and the System line. |
 | `src/components/Button.tsx` | Primary, system, secondary and quiet buttons with press springs and haptics. |
 | `src/components/Surfaces.tsx` | Chip, currency chip, shape card, numeral, progress, switch, notice, selectable shape. |
-| `src/components/Forms.tsx` | Input and bottom sheet. The sheet carries its own gesture root. |
+| `src/components/Forms.tsx` | Input and bottom sheet. The sheet carries its own gesture root. The field carries its own accessible name; the floating label is a picture of it. |
 | `src/components/Ranking.tsx` | The ranking answer: 56-pixel pills, drag to reorder, the handle only while dragging. |
 | `src/components/SliderAnswer.tsx` | The slider answer: a thick pill track, a bone thumb, drag to set the value. |
 | `src/components/Shell.tsx` | The screen shell and the floating dock. The dock owns the route map. |
 | `src/components/Glyph.tsx` | Solid filled SVG glyphs. |
-| `src/components/Moment.tsx` | The three-beat moment choreography. |
-| `src/components/core/Core.tsx` | The Core: Skia morph, breathing, liquid fill, interaction. |
+| `src/components/Moment.tsx` | The three-beat moment choreography. It ends once: the callbacks are read through refs, and a skip takes the timers back. |
+| `src/components/core/Core.tsx` | The Core: Skia morph, breathing, liquid fill, interaction. A button on the Space, a picture of the System everywhere else. |
 | `src/components/core/geometry.ts` | Sampled outlines per rank and the point interpolation. |
 
 ### `src/domain/`, `src/hooks/`, `src/native/`
@@ -304,7 +304,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 7.1 Quests | done | Full anatomy, eight states, two timer kinds, quiet-hour pausing, three verification methods. A finish-by quest shows its deadline, not its length, and the two-minute version has its own two-minute clock. A quest can be dodged: the quest screen offers the way out of a quest without doing it, the stakes are on the screen first, and the engine records what the dodge actually cost. The price of a dodge is one number, owned by the engine: what the mode takes of the written stake, raised by the dodges so far. The celebration shows what the quest actually paid, after the roll and the boost. The quiet hours are measured against the span and not to the hour, so a window that starts inside the night gets exactly the minutes it was promised, and the time left on the screen is the awake time that is left. |
 | 7.2 Dungeons | done | 2–5 floors, boss last, one active dungeon, collapse and reopen. The floor lock lives in the engine, so a locked floor cannot be accepted or started by any path. The chain's own states run: taking a floor enters the dungeon, clearing a floor moves it on, the boss floor is entered as `boss` and clearing it ends the chain. A chain that is broken by a dodge, or that was not cleared when the day closed, collapses — and the digest says so, so the planner can reopen it smaller. |
 | 7.3 Hidden, event and interrupt quests | done | Sealed events, contingencies, interrupt cap, decline cooldown, quiet hours, native overlay delivery. A sealed quest is a quest like any other once it is revealed: it can be accepted, run, completed and paid, and it counts in the day it belongs to. All three kinds of sealed event fire on their own schedule when they have no rule. The usage conditions — scrolling and idling — are evaluated against the real minutes the phone read, and the System line names the real number. |
-| 7.4 Question cards | done | Five input types, hidden learning reason, daily cap, a real delivery path: the plan's cards are queued on activation, the Space shows them over the top, and a skipped card is never asked again. A card that was already waiting survives a rewrite. One card is asked at a time: the cards are live UI, not a form, and the day does not open with three sheets in a row. The next card waits for the Space to have been in front of the user for a while, and a card is never pushed over another screen, so the queue is drained without a stack and without a card that is never asked. A sealed question is a card like any other and is checked the same way. The answer is not a dead end: it is filed in the memory at the location its hidden reason names, and the last answers are given to the planner, so the next day is written from what the user said. A written answer is capped by code, because the file it is filed into has a budget of its own. The day an answer belongs to is the user's local day, like every other day in the app. |
+| 7.4 Question cards | done | Five input types, hidden learning reason, daily cap, a real delivery path: the plan's cards are queued on activation, the Space shows them over the top, and a skipped card is never asked again. A card that was already waiting survives a rewrite. One card is asked at a time: the cards are live UI, not a form, and the day does not open with three sheets in a row. The next card waits for the Space to have been in front of the user for a while, and a card is never pushed over another screen, so the queue is drained without a stack and without a card that is never asked. A sealed question is a card like any other and is checked the same way. The answer is not a dead end: it is filed in the memory at the location its hidden reason names, and the last answers are given to the planner, so the next day is written from what the user said. A ranking is filed with its places, so the order the user set survives into the memory and into the next plan. A written answer is capped by code, because the file it is filed into has a budget of its own. The day an answer belongs to is the user's local day, like every other day in the app. |
 | 7.5 Stats, ranks, classes and titles | done | Ranks from the code curve; stat evidence is declared; at most one stat per week is enforced by the cap. The first stats come from the awakening distillation, so they exist from day one. Classes are earned through behavior: the weekly review may award one, the unlock window opens once, and the world bible keeps the list. |
 | 7.6 Personas and voice | done | The System, Sarcastic and Cute; style guides in `core/personas/`. The pre-written reply lines (plan.md 6.1) are picked and shown when a quest ends: on time, late, partial, streak, personal best or dodged. |
 | 8. Intensity modes | done | Three modes, seven-day lock-in when lowering, percentage losses with weekly caps, streak shields. The lock-in starts with the choice in the Awakening. The mode owns what a dodge means: Standard notes it, Hard calls it out and raises the stake, No Mercy raises the stake and hands the same quest back until it is cleared. A sealed quest carries the ceilings of the mode like any other quest, and a fallback built for the mode carries its stake ceilings too. A rank that a penalty dropped stays dropped until the user levels up: a consequence the next quest undoes is not a consequence, and every missed day drops one step rather than the first one being given back by the next. |
@@ -329,8 +329,8 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 14.3 Budgets | done | Nudges, interrupts, questions, mid-day wakes, quiet hours, rest cadence. The day keeps a ledger of what it has spent (`WorldState.budget`), and the caps live in one place, `DAY_BUDGET_LIMITS`. A budget that is spent stays spent, whatever the plan asked for. |
 | 14.4 Tool permission tiers | done | Free, validated, gated and forbidden, enforced in `src/memory/tools.ts`. The gated tier spends the live day's ledger, so the tool layer and the stage cannot disagree about what the day has left. The free tier can search the memory by meaning and answers with snippets; a hit counts as a read. The validated tier writes the file it names and only after that file was read. |
 | 15. The prompts | done | Frozen prompt plus the three task prompts. |
-| 16.1 Android only | done | Usage Access, overlay, exact alarms, Health Connect, battery exemption, offline-first. A tapped notice is followed only while the interrupt it points at is still waiting for an answer, and a notice is acted on once: the stored response is cleared when it is used. The world is read back through a migration that repairs the plans inside it, so a day written by an older build opens instead of crashing. |
-| 16.2 The AI stack | done | OpenAI-compatible endpoint, JSON-schema mode, caching of the frozen prompt, one call per day. A model on the user's own machine needs no key, so "is there a model" and "is there an API key" are two questions. The call has a deadline that covers the whole exchange, headers and body alike: a provider that answers and then goes quiet is given up on at ninety seconds. |
+| 16.1 Android only | done | Usage Access, overlay, exact alarms, Health Connect, battery exemption, offline-first. A tapped notice is followed only while the interrupt it points at is still waiting for an answer, and a notice is acted on once: the stored response is cleared when it is used. The world is read back through a migration that repairs the plans inside it, so a day written by an older build opens instead of crashing. The world and the memory are read on their own: one broken note file does not cost the user their levels, their days and their money. |
+| 16.2 The AI stack | done | OpenAI-compatible endpoint, JSON-schema mode, caching of the frozen prompt, one call per day. A model on the user's own machine needs no key, so "is there a model" and "is there an API key" are two questions. The call has a deadline that covers the whole exchange, headers and body alike: a provider that answers and then goes quiet is given up on at ninety seconds. A call that was cancelled before it started does not start. A mid-day rewrite carries the reason it happened, so the model writes the day around what changed instead of guessing. |
 | 16.3 Small on-device models as stagehands | deviated | The pre-digest uses a deterministic local hashing embedder, not a learned small model. It is offline and free, but it is not a MiniLM. Logged in section 5. |
 | 16.4 Privacy | done | Digests only, on-device usage summaries, explicit signal toggles. The usage digest is read when the app comes back to the foreground and only when the user shared the signal; nothing is collected in the background, and no app list ever crosses the bridge. Turning the signal off takes the numbers the app already read with it. |
 | 17. Embeddings | deviated | The full embedding pipeline exists (index, cosine search, rebuildable sidecar) but ships a hashed bag-of-words model instead of a downloaded ONNX MiniLM. The search works off it: the index is per line, the fingerprint is a hash of the body, and a hit has to share a word with the question. Logged in section 5. |
@@ -355,7 +355,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 7. Space and layout | done | Base unit 4, 24dp margins, edge-to-edge, 48/56dp targets. |
 | 8. Motion | done | The spring token table, press scale, entrances, exits, reduced motion. |
 | 9. Haptics and sound | done | Haptics on by default with the documented mapping, all routed through `src/services/haptics.ts` so the Settings switch works. Sound is optional in v1: the app ships silent and offers no toggle. **Deviation** — logged in section 5. |
-| 10. The Core | done | Skia morph by interpolated points, liquid fill, breathing, rank forms, tap and hold. |
+| 10. The Core | done | Skia morph by interpolated points, liquid fill, breathing, rank forms, tap and hold. The Core is a button only on the Space, where it is the primary action; everywhere else it is a picture of the System that says what it is and does not pretend to be pressable. |
 | 11. The Space | done | Core, one line, one action, the dock, one optional caption. |
 | 12. Navigation | done | Four destinations in a floating dock; details open as sheets or takeovers. |
 | 13. Components | done | Button, chip, shape card, sheet, input, question chips, numeral, progress, notice, switch. The ranking and the slider answers are their own components: 56-pixel pills, a dragged thumb on a thick track. |
@@ -599,6 +599,14 @@ Choices the documents did not specify, or where a lean was needed.
 | 207 | Every missed day drops a step. | The penalty re-derived the rank from the level before dropping it, so the second missed day gave the first drop back. The rank follows the level down and a drop stays dropped until the user levels up. |
 | 208 | A number of hits is a number of hits. | The memory search used the count it was given, and a negative count asked for everything but the last entry. The count is clamped. |
 | 209 | One card at a time, and all of them. | A flag that lived for the lifetime of the Space meant the other cards were never asked. The wait is a dwell instead of a flag: the cards arrive one at a time, and they all arrive. |
+| 210 | The Core is a button only where it is an action. | On seven screens the Core announced itself as a button and did nothing when it was pressed. It is a picture of the System everywhere except the Space. |
+| 211 | A rewrite carries its reason. | The System woke the model to rewrite the day and never said why. The reason is the point of the wake: it travels with the call and the prompt says it. |
+| 212 | An answer keeps its shape. | A ranking was filed as a list, so the places the user set were never written down. The answer is filed as what it is: ids and places. |
+| 213 | A field says what it is. | Every input in the app was announced by its contents and nothing else. The field carries the name; the floating label is a picture of it. |
+| 214 | A limit of zero is no answers. | `slice(-0)` is `slice(0)`, so asking for no answers returned every answer the user had ever given. The limit is clamped before the slice. |
+| 215 | A call that was cancelled before it started does not start. | An already-aborted signal never fires again, so the listener alone let the cancelled call go out anyway. The signal is read as well as listened to. |
+| 216 | A moment ends once. | The moment called the callback it was given when it opened, and a skip left the timers running. The callbacks are read through refs and a skip takes the timers back. |
+| 217 | One broken file is one broken file. | The world and the memory were read inside one `try`, so a note file that could not be parsed took the levels, the days and the money with it. They are read on their own now. |
 
 ---
 
@@ -639,7 +647,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. Also clean with `--noUnusedLocals --noUnusedParameters`. |
-| Engine | `npm test` | 497 tests, 26 files, all passing. |
+| Engine | `npm test` | 503 tests, 26 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Re-run after the second audit pass: the export succeeded. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -657,7 +665,7 @@ Choices the documents did not specify, or where a lean was needed.
    the workflow; the log branch and the job summary are not.
 2. **The audit pass continues.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 291 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 299 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen. What is left is
    the on-device pass: the drag gestures, the morning flow, 130% font scale
    and reduced motion.
@@ -807,3 +815,14 @@ Choices the documents did not specify, or where a lean was needed.
 43. The rank drops every time now. In No Mercy, miss two days and check that
     the rank on You is two steps down, and that a cleared quest does not give
     the first step back.
+44. The Core says what it is now. With TalkBack on, open You, the Gate, a
+    quest and the Space: the Core is a picture of the System everywhere but
+    the Space, where it is a button.
+45. A rewrite knows why now. Set the "sick" override in the middle of a day
+    with a provider configured, and check that the model was asked to rewrite
+    the day because the user is ill — the reason is in the prompt.
+46. A broken note file does not cost the world. Write a line of nonsense into
+    the memory store and reopen the app: the levels, the days and the plans
+    are all still there.
+47. The fields have names now. With TalkBack on, open Settings and tap into
+    the endpoint field: it says what it is before it says what is in it.

@@ -143,4 +143,30 @@ describe('the deadline', () => {
       vi.useRealTimers();
     }
   });
+
+  it('does not talk to a provider that was cancelled before the call started', async () => {
+    // A signal that was already aborted never fires again, so a listener
+    // alone would let the call go out anyway.
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      const signal = init.signal as AbortSignal | undefined;
+      if (signal?.aborted) throw new Error('aborted');
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: '{}' } }] }),
+        text: async () => '',
+      };
+    }) as unknown as typeof fetch;
+
+    const controller = new AbortController();
+    controller.abort();
+    try {
+      await expect(
+        complete(settings(), { system: 'the prompt', messages: [] }, controller.signal),
+      ).rejects.toThrow('aborted');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
 });

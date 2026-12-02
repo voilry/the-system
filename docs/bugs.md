@@ -305,6 +305,14 @@ the history survives context loss.*
 | B-289 | memory/tools | The search took the number of hits it was given | Fixed |
 | B-290 | app/index | The cards were asked once per app session, not once per visit | Fixed |
 | B-291 | ai/awakening, ai/prompts | The awakening asked for a first plan the answer does not carry | Fixed |
+| B-292 | components/core/Core | The Core was announced as a button on every screen but the Space | Fixed |
+| B-293 | state/store, ai/planner, ai/prompts | The reason for a mid-day rewrite was thrown away | Fixed |
+| B-294 | app/question, engine/questions | The ranking answer was filed without its places | Fixed |
+| B-295 | components/Forms | The fields had no name for a screen reader | Fixed |
+| B-296 | engine/questions | A limit of zero asked for every answer | Fixed |
+| B-297 | ai/client | A call that was already cancelled was still made | Fixed |
+| B-298 | components/Moment | The moment called the callback it was given when it opened | Fixed |
+| B-299 | state/persistence | A broken memory file cost the user the whole world | Fixed |
 
 ---
 
@@ -7163,5 +7171,288 @@ goals, the baseline, the schedule and what has failed before.
 
 **Verification.** `npx tsc --noEmit`; the prompt and the call agree with the
 schema and with each other.
+
+---
+
+## B-292 — The Core was announced as a button on every screen but the Space
+
+**File:** `src/components/core/Core.tsx`
+**Status:** Fixed
+
+**Symptom.** On the You screen, the Gate, the quest, the interrupt, the
+Awakening, the Complete Day ceremony and the plan reveal, the Core was read
+out by a screen reader as a button. It was not one. Pressing it did nothing
+except a small haptic and a squash. The only screen where the Core really is
+the primary action is the Space.
+
+**Root cause.** The Core was always a `Pressable` with
+`accessibilityRole="button"`, whether or not it had anything to do:
+
+```tsx
+<Pressable
+  accessibilityRole="button"
+  accessibilityLabel={accessibilityLabel}
+  onPress={onPress}
+  ...
+```
+
+`onPress` is optional, so the component had one shape for both cases. The
+press feedback and the haptic lived in the same wrapper, so a decorative
+element answered a touch with a buzz.
+
+**Fix.** The Core has two shapes. With an action it is a button: the press
+scale, the haptic and the long press are all there. Without one it is a
+picture of the System: it announces itself with its label, it does not
+answer a press and it does not pretend to be pressable.
+
+The label is kept on both, so the rank on You and the state of the quest are
+still read out — they are facts, not actions.
+
+**Verification.** `npx tsc --noEmit`; the button role and the press wrapper
+exist only where there is an action to take.
+
+---
+
+## B-293 — The reason for a mid-day rewrite was thrown away
+
+**File:** `src/state/store.tsx`, `src/ai/planner.ts`, `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The user set the override "sick" in the middle of a day. The
+System woke the model and asked it to rewrite the rest of the day — without
+saying that the user was ill. The model saw a day that was already running
+and was asked to "write only the part that is left", with no reason at all.
+
+**Root cause.** The reason was carried all the way to the store and then
+dropped on the floor:
+
+```js
+const requestReplan = async (date: string, reason: string): Promise<void> => {
+  // ...
+  const result = await planNextDay({
+    // ...
+    rewrite: true,
+    // no reason anywhere
+  });
+  // ...
+  void reason;
+};
+```
+
+`void reason;` is the shape of an argument that was never used. The prompt
+had a place for it — "The day changed. Rewrite the rest of {date}" — and no
+way to fill it.
+
+**Fix.** The reason travels with the call. The planner carries it, and the
+prompt says it twice: in the heading ("The day changed because the user is
+sick") and in the context ("The day changed because: ..."). The reasons are
+written by code — an override, a trigger from the plan, a request from the
+user — so they are short and they are true.
+
+**Verification.** `tests/planner.test.ts` — a rewrite carries its reason into
+the prompt the model reads.
+
+---
+
+## B-294 — The ranking answer was filed without its places
+
+**File:** `app/question.tsx`, `src/engine/questions.ts`
+**Status:** Fixed
+
+**Symptom.** A ranking card asked the user to put four things in order. The
+answer was filed as a list of ids. The memory line and the planner read
+"Focus, Sleep, Run, Read" — the order, but not the places. The places were
+never written, even though the code that reads an answer had a whole branch
+for them, and the comment above it said what a ranking is.
+
+**Root cause.** The card's answer type allows a record of ids and their
+places, and `answerLabel` reads it:
+
+```js
+// A ranking is a record of ids and their places.
+return Object.entries(answer)
+  .map(([id, place]) => `${place}. ${option ? option.label : id}`)
+  .join(', ');
+```
+
+The screen never produced one. It filed the ordered array:
+
+```tsx
+<Pressable onPress={() => answer(rankingOrder)} ...>
+```
+
+so the record branch was dead code and the "places" only ever existed as the
+position in an array.
+
+**Fix.** The screen files the record it always meant to file: each option id
+with its place. The memory line now reads "1. Focus, 2. Sleep, 3. Run,
+4. Read", which is what the user did and what the planner can use.
+
+**Verification.** `npx tsc --noEmit`; `tests/questions.test.ts` already
+covers the reading of a ranking record.
+
+---
+
+## B-295 — The fields had no name for a screen reader
+
+**File:** `src/components/Forms.tsx`
+**Status:** Fixed
+
+**Symptom.** Every field in the app was announced by its contents and
+nothing else. "Endpoint", "API key", "Your answer", the letter — a screen
+reader user was told that there was an editable text field, and not what it
+was for.
+
+**Root cause.** The label was drawn, not connected:
+
+```tsx
+<Animated.View style={[styles.inputLabel, animatedLabel]}>
+  <Text variant="caption">{label}</Text>
+</Animated.View>
+<TextInput {...rest} ... />
+```
+
+A `Text` next to a `TextInput` is not a label for it. The floating label is
+a picture of a label, and the field itself had no accessible name.
+
+**Fix.** The field carries the name, and the floating label is hidden from
+the accessibility tree so the name is read once and not twice. A caller that
+gives the field its own name keeps it.
+
+**Verification.** `npx tsc --noEmit`; the field has a name and the label is
+not read a second time.
+
+---
+
+## B-296 — A limit of zero asked for every answer
+
+**File:** `src/engine/questions.ts`
+**Status:** Fixed
+
+**Symptom.** Asking for zero answers returned every answer the user had ever
+given.
+
+**Root cause.** The limit was passed straight to a slice:
+
+```js
+const answers = state.questionAnswers.slice(-limit);
+```
+
+`slice(-0)` is `slice(0)`, which is the whole list. A limit of zero — and a
+limit of any negative number — asked for everything.
+
+**Fix.** The limit is a number of answers: it is rounded down, it cannot be
+negative, and zero answers is no answers. The check happens before the
+slice.
+
+**Verification.** `tests/questions.test.ts` — a limit of zero and a limit of
+minus three both return nothing.
+
+---
+
+## B-297 — A call that was already cancelled was still made
+
+**File:** `src/ai/client.ts`
+**Status:** Fixed
+
+**Symptom.** A planning call whose signal had already been aborted still went
+out to the provider. The model was asked for a day the user had already
+cancelled.
+
+**Root cause.** The abort was only wired as a listener:
+
+```js
+const forwardAbort = () => controller.abort();
+signal?.addEventListener('abort', forwardAbort);
+```
+
+A signal that was aborted before the listener was attached never fires
+again, so a call that started already cancelled went out anyway.
+
+**Fix.** The signal is read as well as listened to: a call that was
+cancelled before it started does not start.
+
+**Verification.** `tests/provider.test.ts` — a call with an already-aborted
+signal never reaches a provider that would have answered.
+
+---
+
+## B-298 — The moment called the callback it was given when it opened
+
+**File:** `src/components/Moment.tsx`
+**Status:** Fixed
+
+**Symptom.** The moment was a component contract that did not hold: it called
+the `onDone` it was given when it opened, not the one it was given when it
+ended. A caller whose callback depended on what had happened in the meantime
+acted on stale values, and a caller whose callback changed identity while
+the moment was open was called with the old one.
+
+**Root cause.** The effect that runs the moment read the callbacks from its
+own closure, and the effect was not rebuilt when they changed:
+
+```js
+useEffect(() => {
+  // ...
+  const doneTimer = setTimeout(() => {
+    setPhase('done');
+    onDone?.();          // the callback from the render that opened it
+  }, timing.anticipation + timing.burst + timing.settle);
+  return () => { clearTimeout(doneTimer); ... };
+}, [visible, importance]);
+```
+
+The same effect also left the timers running after a skip: the skip called
+`onDone` at once, and the timer that was still waiting called it again a
+second later. Every caller in the app happens to hide the moment when it
+ends, which cancelled the timer — so the second call never landed. It was
+one re-render away from landing.
+
+**Fix.** The callbacks are read through refs, so the moment always ends with
+the caller's latest ones. The timers are held so a skip can take them back:
+a skip ends the moment once, and the caller is told once.
+
+**Verification.** `npx tsc --noEmit`; the moment calls the callback it was
+given when it ended, and a skip ends it exactly once.
+
+---
+
+## B-299 — A broken memory file cost the user the whole world
+
+**File:** `src/state/persistence.ts`
+**Status:** Fixed
+
+**Symptom.** One memory file that could not be parsed took the user's whole
+history with it. The app started as if it had never been opened: no levels,
+no days, no plans, no money. The world was in the other file and it was
+readable the whole time.
+
+**Root cause.** The two files were read inside one `try`, and one failure
+took both down:
+
+```js
+try {
+  const world = JSON.parse(worldRaw) as WorldState;
+  const memory = memoryRaw ? (JSON.parse(memoryRaw) as MemoryFile[]) : createMemoryFiles(Date.now());
+  return { world: migrate(world), memory: migrateMemory(memory) };
+} catch {
+  return null;
+}
+```
+
+`loadWorld` returning `null` means "there is no world": the app starts fresh
+and the next save overwrites what was there. A memory that was not even a
+list of files did the same thing — `migrateMemory` expects a list, and
+anything else threw.
+
+**Fix.** The world and the memory are read on their own. A world that cannot
+be read still starts the app fresh; a memory that cannot be read is seeded
+again and the world comes back whole. The days, the levels, the plans and
+the money live in the world, and one broken note file does not take them
+with it.
+
+**Verification.** `tests/persistence.test.ts` — a broken memory and a memory
+that is not a list both leave the world readable; a broken world still
+starts fresh.
 
 

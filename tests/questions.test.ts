@@ -154,6 +154,14 @@ describe('what the plan reads', () => {
     expect(recentAnswers(world, 3)).toHaveLength(3);
   });
 
+  it('gets no answers at all when the limit is zero', () => {
+    // `slice(-0)` is `slice(0)`, which is the whole list. A limit of zero is
+    // a limit of zero.
+    const world = answerQuestion(worldWithCard(), 'c1', 'morning', NOW);
+    expect(recentAnswers(world, 0)).toHaveLength(0);
+    expect(recentAnswers(world, -3)).toHaveLength(0);
+  });
+
   it('files the answer under the local day', () => {
     // The day the user answered is their day, not the day it was in
     // Greenwich. An answer given late at night east of Greenwich belongs to

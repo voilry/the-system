@@ -53,10 +53,55 @@ vi.mock('expo-secure-store', () => ({
   }),
 }));
 
-import { loadProviderSettings, saveProviderSettings } from '../src/state/persistence';
+import { loadProviderSettings, loadWorld, saveProviderSettings } from '../src/state/persistence';
+import { createWorld } from '../src/engine/world';
 
 const PROVIDER_KEY = 'the-system/provider/v1';
 const API_KEY_NAME = 'the_system_api_key';
+const WORLD_KEY = 'the-system/world/v1';
+const MEMORY_KEY = 'the-system/memory/v1';
+
+describe('the world on the device', () => {
+  beforeEach(() => {
+    devices.ordinary.clear();
+    devices.secure.clear();
+    devices.secureBroken = false;
+  });
+
+  it('keeps the world when the memory cannot be read', async () => {
+    // The memory and the world are two files. One of them being broken is
+    // one broken thing, not the whole history: the days, the levels and the
+    // plans live in the world.
+    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    devices.ordinary.set(WORLD_KEY, JSON.stringify(world));
+    devices.ordinary.set(MEMORY_KEY, '{ this is not json');
+
+    const bundle = await loadWorld();
+
+    expect(bundle).not.toBeNull();
+    expect(bundle?.world.economy.level).toBe(world.economy.level);
+    // The memory is seeded again rather than lost with the world.
+    expect(bundle?.memory.length ?? 0).toBeGreaterThan(0);
+  });
+
+  it('keeps the world when the memory is not a list of files', async () => {
+    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    devices.ordinary.set(WORLD_KEY, JSON.stringify(world));
+    devices.ordinary.set(MEMORY_KEY, JSON.stringify({ files: [] }));
+
+    const bundle = await loadWorld();
+
+    expect(bundle).not.toBeNull();
+    expect(bundle?.memory.length ?? 0).toBeGreaterThan(0);
+  });
+
+  it('starts fresh when the world cannot be read', async () => {
+    devices.ordinary.set(WORLD_KEY, '{ this is not json');
+    devices.ordinary.set(MEMORY_KEY, JSON.stringify([]));
+
+    expect(await loadWorld()).toBeNull();
+  });
+});
 
 describe('the provider settings on the device', () => {
   beforeEach(() => {

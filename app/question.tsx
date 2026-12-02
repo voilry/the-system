@@ -73,6 +73,12 @@ export default function QuestionScreen(): React.ReactElement {
     ...ranking,
     ...orderedOptions.filter((id) => !ranking.includes(id)),
   ];
+  // A ranking is a record of ids and their places, so the places are part
+  // of the answer and not just the order of the list.
+  const rankingAnswer: Record<string, number> = {};
+  rankingOrder.forEach((id, index) => {
+    rankingAnswer[id] = index + 1;
+  });
 
   return (
     <View style={styles.screen}>
@@ -152,7 +158,7 @@ export default function QuestionScreen(): React.ReactElement {
                   value={ranking}
                   onChange={setRanking}
                 />
-                <Pressable accessibilityRole="button" onPress={() => answer(rankingOrder)} style={styles.option}>
+                <Pressable accessibilityRole="button" onPress={() => answer(rankingAnswer)} style={styles.option}>
                   <Text variant="label" color={colors.ember}>
                     Answer
                   </Text>
