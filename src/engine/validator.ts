@@ -135,6 +135,38 @@ function sealedQuests(plan: Plan): Quest[] {
 }
 
 /**
+ * The bounds of one question card.
+ *
+ * A choice card with no options and a slider with no bounds open a sheet
+ * that cannot be answered. The card is refused here, whether it sits in the
+ * plan's own cards or inside a sealed event.
+ */
+function questionCardIssues(
+  card: Plan['questionCards'][number],
+  path: string,
+  issues: ValidationIssue[],
+): void {
+  if (card.type === 'single-choice' || card.type === 'multi-select' || card.type === 'ranking') {
+    if (!card.options || card.options.length < 2) {
+      issues.push({
+        path: `${path}.options`,
+        message: 'Choice and ranking cards need at least two options',
+        severity: 'error',
+      });
+    }
+  }
+  if (card.type === 'slider') {
+    if (card.min === undefined || card.max === undefined || card.max <= card.min) {
+      issues.push({
+        path,
+        message: 'A slider needs a min below its max',
+        severity: 'error',
+      });
+    }
+  }
+}
+
+/**
  * The economy bounds of one quest.
  *
  * A quest carries these whether the user can see it from the start or it is
@@ -541,24 +573,28 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
     });
   }
   for (const card of plan.questionCards) {
-    if (card.type === 'single-choice' || card.type === 'multi-select' || card.type === 'ranking') {
-      if (!card.options || card.options.length < 2) {
-        issues.push({
-          path: `questionCards.${card.id}.options`,
-          message: 'Choice and ranking cards need at least two options',
-          severity: 'error',
-        });
-      }
+    questionCardIssues(card, `questionCards.${card.id}`, issues);
+  }
+
+  /**
+   * A sealed question is a card like any other.
+   *
+   * The card lives inside a sealed event, so it is not in `questionCards` —
+   * but it is shown the same way, on the same sheet, with the same controls.
+   * A card with no options opens a sheet with a prompt and nothing else: a
+   * dead end the user can only skip. The card is checked where it is found.
+   */
+  for (const event of plan.sealed) {
+    if (event.kind !== 'question') continue;
+    if (!event.question) {
+      issues.push({
+        path: `sealed.${event.id}.question`,
+        message: 'A sealed question needs a card',
+        severity: 'error',
+      });
+      continue;
     }
-    if (card.type === 'slider') {
-      if (card.min === undefined || card.max === undefined || card.max <= card.min) {
-        issues.push({
-          path: `questionCards.${card.id}`,
-          message: 'A slider needs a min below its max',
-          severity: 'error',
-        });
-      }
-    }
+    questionCardIssues(event.question, `sealed.${event.id}.question`, issues);
   }
 
   /* ---------------- contingencies ---------------- */

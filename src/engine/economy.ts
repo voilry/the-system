@@ -280,10 +280,16 @@ export function applyPenalty(economy: EconomyState, input: PenaltyInput): Penalt
   const xp = next.xp - xpLost;
   const gold = next.gold - goldLost;
   const level = levelForXp(xp);
-  let rank = rankForLevel(level);
+  // The rank follows the level down, and it never sits above what the level
+  // earns. A rank that an earlier penalty dropped stays dropped: the drop
+  // is given back by levelling up, not by the next missed day.
+  const earned = rankForLevel(level);
+  let rank = rankIndex(economy.rank) > rankIndex(earned) ? earned : economy.rank;
   let rankDrop = false;
 
   if (input.rankStep && rankIndex(rank) > 0) {
+    // One step down from where the rank is now. The mode says a missed day
+    // can drop a rank step, and every missed day drops one.
     rank = rankAtIndex(rankIndex(rank) - 1);
     rankDrop = true;
   }

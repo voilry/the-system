@@ -72,6 +72,50 @@ describe('level and rank', () => {
     expect(levelled.economy.level).toBeGreaterThan(dropped.economy.level);
     expect(levelled.economy.rank).toBe(rankForLevel(levelled.economy.level));
   });
+
+  it('drops the rank again for every missed day', () => {
+    // The mode says a missed day can drop one rank step. Two missed days
+    // are two steps: the second one must not give the first one back.
+    const xp = 3000;
+    const economy = {
+      ...createEconomy(),
+      xp,
+      level: levelForXp(xp),
+      rank: 'C' as const,
+      bankedXp: xp,
+    };
+    const first = applyPenalty(economy, {
+      xp: 0,
+      gold: 0,
+      rankStep: true,
+      weekKey: '2026-W01',
+      weeklyCutCap: 0.25,
+    });
+    expect(first.economy.rank).toBe('D');
+
+    const second = applyPenalty(first.economy, {
+      xp: 0,
+      gold: 0,
+      rankStep: true,
+      weekKey: '2026-W01',
+      weeklyCutCap: 0.25,
+    });
+    expect(second.economy.rank).toBe('E');
+    expect(second.rankDrop).toBe(true);
+  });
+
+  it('never drops the rank below the lowest one', () => {
+    const economy = { ...createEconomy(), xp: 0, level: 1, rank: 'E' as const };
+    const result = applyPenalty(economy, {
+      xp: 0,
+      gold: 0,
+      rankStep: true,
+      weekKey: '2026-W01',
+      weeklyCutCap: 0.25,
+    });
+    expect(result.economy.rank).toBe('E');
+    expect(result.rankDrop).toBe(false);
+  });
 });
 
 describe('rolls', () => {

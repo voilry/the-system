@@ -35,6 +35,11 @@ export interface AwakeningResult {
  * There is no fallback here: a failed distillation leaves the profile as the
  * user wrote it. The raw profile is already usable — the distillation only
  * adds the model's reading of it.
+ *
+ * The model reads the letter and what the user told the System during the
+ * Awakening — the goals, the baseline, the schedule and what has failed
+ * before. The question cards come later: they are written by a plan, and a
+ * plan is written after the profile is read.
  */
 export async function runAwakening(input: {
   state: WorldState;

@@ -308,19 +308,23 @@ export class MemoryTools {
    */
   searchMemory(query: string, topK = 5): ToolResult {
     if (!query.trim()) return fail('Nothing to search for');
+    // The number of hits is a number of hits. A negative one would ask the
+    // index for everything but the last entry, and a huge one would pull the
+    // whole memory into one answer.
+    const limit = Math.max(1, Math.min(20, Math.floor(topK) || 1));
     const index = this.index();
     if (index.entries.size === 0) return ok('Memory is empty.');
 
     const vector = this.model().embedSync(query);
     // The candidates are widened, because the word filter runs after the
     // search: a real hit can sit below a collision that shares no word.
-    const candidates = index.embedding.searchWithVector(vector, topK * 4, SEARCH_THRESHOLD);
+    const candidates = index.embedding.searchWithVector(vector, limit * 4, SEARCH_THRESHOLD);
     const hits = candidates
       .filter((hit) => {
         const entry = index.entries.get(hit.id);
         return entry ? sharesWord(query, entry.text) : false;
       })
-      .slice(0, topK);
+      .slice(0, limit);
     if (hits.length === 0) return ok(`Nothing in memory matches "${query.trim()}".`);
 
     const lines = hits.map((hit) => {

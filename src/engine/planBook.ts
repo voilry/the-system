@@ -18,7 +18,7 @@
 
 import { bookIds, uniquePlanIds } from './planIds';
 import { buildStarterPlan } from './starterPlan';
-import type { IntensityMode, PersonaId, Plan } from './types';
+import type { DayRuntime, IntensityMode, PersonaId, Plan, PlanState } from './types';
 
 /**
  * The plans for a window of days, with the gaps filled in.
@@ -74,4 +74,123 @@ export function stagePlans(base: Record<string, Plan>, plans: Plan[]): Record<st
     staged[plan.date] = { ...unique, state: 'validated' };
   }
   return staged;
+}
+
+/* ------------------------------------------------------------------ *
+ * Reading back a stored plan
+ * ------------------------------------------------------------------ */
+
+const PLAN_STATES: PlanState[] = [
+  'drafting',
+  'validated',
+  'active',
+  'amended',
+  'closed',
+  'reviewed',
+];
+
+const DAY_TYPES = ['normal', 'boss-day', 'recovery', 'rest', 'catch-up'];
+
+function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function asObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function asText(value: unknown, fallback: string): string {
+  return typeof value === 'string' && value.length > 0 ? value : fallback;
+}
+
+/**
+ * Repair a plan that was stored by an older version of the app.
+ *
+ * The world is saved as JSON and read back exactly as it was written. A plan
+ * written before a field existed comes back without that field, and the day
+ * that holds it crashes on the first line that reads it — `plan.sealed.filter`
+ * is not optional in the code that runs it.
+ *
+ * The repair fills in what a newer version added and keeps everything the
+ * older version wrote. A plan that cannot be repaired — no id, no date — is
+ * dropped: a day without a date cannot be opened.
+ *
+ * The fallback state is what the plan is assumed to be when the stored plan
+ * does not say. A day that was on the stage when the app was last closed is
+ * still on the stage, so the reader passes `active` for it; a plan that was
+ * written ahead of its date is still waiting, so it passes `validated`.
+ */
+export function migratePlan(raw: unknown, fallbackState: PlanState = 'validated'): Plan | null {
+  const plan = asObject(raw);
+  const id = plan.id;
+  const date = plan.date;
+  if (typeof id !== 'string' || id.length === 0) return null;
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+
+  const state = PLAN_STATES.includes(plan.state as PlanState)
+    ? (plan.state as PlanState)
+    : fallbackState;
+  const dayType = DAY_TYPES.includes(plan.dayType as string)
+    ? (plan.dayType as Plan['dayType'])
+    : 'normal';
+  const predictions = asObject(plan.predictions);
+  const dayCompletion = predictions.dayCompletion;
+
+  return {
+    id,
+    date,
+    dayType,
+    focus: asText(plan.focus, 'The day ahead.'),
+    focusNeed: asText(plan.focusNeed, 'physiological'),
+    dungeons: asArray(plan.dungeons) as Plan['dungeons'],
+    quests: asArray(plan.quests) as Plan['quests'],
+    sealed: asArray(plan.sealed) as Plan['sealed'],
+    contingencies: asArray(plan.contingencies) as Plan['contingencies'],
+    questionCards: asArray(plan.questionCards) as Plan['questionCards'],
+    replyLines: asObject(plan.replyLines) as Plan['replyLines'],
+    gateTheme: asText(plan.gateTheme, 'Gate relics'),
+    gatePool: asArray(plan.gatePool) as Plan['gatePool'],
+    marketStock: asArray(plan.marketStock) as Plan['marketStock'],
+    wakeTriggers: asArray(plan.wakeTriggers) as Plan['wakeTriggers'],
+    predictions: {
+      dayCompletion:
+        typeof dayCompletion === 'number' && Number.isFinite(dayCompletion)
+          ? Math.max(0, Math.min(1, dayCompletion))
+          : 0,
+    },
+    decision: typeof plan.decision === 'string' ? plan.decision : undefined,
+    fallback: typeof plan.fallback === 'boolean' ? plan.fallback : undefined,
+    amendedAt: typeof plan.amendedAt === 'number' ? plan.amendedAt : undefined,
+    revealShownAt: typeof plan.revealShownAt === 'number' ? plan.revealShownAt : undefined,
+    state,
+  };
+}
+
+/**
+ * Repair every plan the world holds.
+ *
+ * The book is keyed by the date the plan belongs to, and the plan's own date
+ * wins: a plan stored under the wrong key would never be found again, because
+ * every lookup in the app asks for the date.
+ *
+ * The day records say which plans were on the stage. A plan that was on the
+ * stage when the app was closed is still on the stage after the update.
+ */
+export function migratePlans(
+  raw: unknown,
+  days: Record<string, DayRuntime> = {},
+): Record<string, Plan> {
+  const out: Record<string, Plan> = {};
+  for (const value of Object.values(asObject(raw))) {
+    const source = asObject(value);
+    const date = source.date;
+    const wasOnStage =
+      typeof date === 'string' && days[date]?.state === 'active';
+    const plan = migratePlan(value, wasOnStage ? 'active' : 'validated');
+    if (!plan) continue;
+    out[plan.date] = plan;
+  }
+  return out;
 }

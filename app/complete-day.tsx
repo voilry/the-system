@@ -61,8 +61,12 @@ export default function CompleteDayScreen(): React.ReactElement {
   }).length;
   const total = quests.length;
 
-  const doneCount = useCountUp(phase === 'tally' ? done : 0, 700);
-  const totalCount = useCountUp(phase === 'tally' ? total : 0, 700);
+  // The tally counts up once and stays. The number that was counted is the
+  // number the ceremony reports: a tally that went back to zero when the
+  // rewards appeared would say the user cleared nothing.
+  const tallyShown = phase !== 'closing';
+  const doneCount = useCountUp(tallyShown ? done : 0, 700);
+  const totalCount = useCountUp(tallyShown ? total : 0, 700);
 
   // The engine owns the reward maths, so the ceremony and the digest always
   // show the same numbers.

@@ -145,6 +145,38 @@ describe('validatePlan', () => {
     expect(result.issues.some((issue) => issue.path === 'sealed.i1.condition')).toBe(true);
   });
 
+  it('rejects a sealed question card that cannot be answered', () => {
+    // The card is shown on the same sheet as any other card. A choice card
+    // with no options opens a sheet with a prompt and nothing else.
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'q9',
+      kind: 'question',
+      window: { start: '13:00', end: '14:00' },
+      question: {
+        id: 'q9-card',
+        type: 'single-choice',
+        prompt: 'How is the energy today?',
+        reason: 'learning: daily energy',
+      },
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'sealed.q9.question.options')).toBe(true);
+  });
+
+  it('rejects a sealed question event with no card at all', () => {
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'q10',
+      kind: 'question',
+      window: { start: '13:00', end: '14:00' },
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'sealed.q10.question')).toBe(true);
+  });
+
   it('rejects a broken clock inside a contingency', () => {
     const plan = validPlan();
     plan.contingencies.push({

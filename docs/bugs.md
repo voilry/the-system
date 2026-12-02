@@ -298,6 +298,13 @@ the history survives context loss.*
 | B-282 | app/index | The day opened with every question card in a row | Fixed |
 | B-283 | app/gate | The pill kept saying "Keep holding" after a pull that gave nothing | Fixed |
 | B-284 | components/Ranking, components/SliderAnswer | The drag gestures were rebuilt in the middle of a drag | Fixed |
+| B-285 | state/persistence, engine/planBook | A stored plan was read back exactly as it was written | Fixed |
+| B-286 | app/complete-day | The tally counted back down to zero when the rewards appeared | Fixed |
+| B-287 | engine/validator | A sealed question card was never checked | Fixed |
+| B-288 | engine/economy | A second missed day gave the first rank drop back | Fixed |
+| B-289 | memory/tools | The search took the number of hits it was given | Fixed |
+| B-290 | app/index | The cards were asked once per app session, not once per visit | Fixed |
+| B-291 | ai/awakening, ai/prompts | The awakening asked for a first plan the answer does not carry | Fixed |
 
 ---
 
@@ -6847,7 +6854,8 @@ next card, and the queue changed as soon as the answer was filed.
 waits for the next visit, so a card arrives when the user is there for it
 rather than in a stack at the day's opening.
 
-**Verification.** `npx tsc --noEmit`; the Space asks one card and waits.
+**Verification.** `npx tsc --noEmit`; the Space asks one card at a time and
+waits for the next one.
 
 ---
 
@@ -6909,5 +6917,251 @@ handler it started with.
 
 **Verification.** `npx tsc --noEmit`; the callbacks have no dependency on the
 value they change.
+
+---
+
+## B-285 — A stored plan was read back exactly as it was written
+
+**File:** `src/state/persistence.ts`, `src/engine/planBook.ts`
+**Status:** Fixed
+
+**Symptom.** A day written by an older build of the app crashed the moment it
+was opened. The screen showed nothing, and the Space showed a day with no
+quests in it. The crash was on the first line that read a field the old plan
+did not have:
+
+```js
+plan.sealed.filter((event) => event.kind === 'interrupt')
+```
+
+**Root cause.** The world is stored as JSON and read back exactly as it was
+written. The migration filled in the *world* — a missing pool, a missing
+history, a missing budget — but the plans inside it were copied across whole:
+
+```js
+plans: world.plans ?? {},
+```
+
+Every field a newer version added to a plan was therefore optional in
+practice and mandatory in the code: `sealed`, `contingencies`,
+`questionCards`, `marketStock`, `wakeTriggers`, `gatePool`, `predictions`.
+The day loop reads all of them without a guard.
+
+The same hole was open for the last closed plan, which is a plan too, and for
+the stats, which the You screen reads a delta from.
+
+**Fix.** The plan book repairs a plan when it is read back. `migratePlan`
+fills in what a newer version added and keeps everything the older version
+wrote; `migratePlans` repairs the whole book and keys it by the date the plan
+belongs to, because every lookup in the app asks for a date. A plan that
+cannot be repaired — no id, no date — is dropped: a day without a date cannot
+be opened, and a half-plan is worse than no plan.
+
+The state of a stored plan is taken from the day records when the plan does
+not say: a day that was on the stage when the app was closed is still on the
+stage after the update, and a plan that was written ahead of its date is still
+waiting for it. A plan that is dropped takes the pointer to it with it.
+
+**Verification.** `tests/planBook.test.ts` — a plan written before the sealed
+events existed comes back with the fields filled in; a plan that was on the
+stage stays on the stage; a plan without an id or a date is dropped; the book
+is keyed by the plan's own date.
+
+---
+
+## B-286 — The tally counted back down to zero when the rewards appeared
+
+**File:** `app/complete-day.tsx`
+**Status:** Fixed
+
+**Symptom.** The Complete Day ceremony counted up to "2/4", the rewards
+appeared — and the tally above them counted back down to "0/0" while the user
+read the numbers they had earned.
+
+**Root cause.** The count-up is driven by the phase of the ceremony, and the
+tally was only given a target during the tally phase:
+
+```js
+const doneCount = useCountUp(phase === 'tally' ? done : 0, 700);
+```
+
+The tally phase ends after nine hundred milliseconds and the rewards phase
+begins, so the target went back to zero and the number counted down. The
+rewards were not affected: their target was already "everything after the
+tally".
+
+**Fix.** The tally is latched. Once the ceremony has left the closing beat,
+the target is the number of the day, and the number stays where it counted
+up to.
+
+**Verification.** `npx tsc --noEmit`; the tally target no longer falls back
+to zero after the tally phase.
+
+---
+
+## B-287 — A sealed question card was never checked
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The System opened a sheet with a question on it and nothing to
+answer it with. The user could read the prompt and skip, and nothing else.
+The card had been written inside a sealed event, so it had never been through
+the checks the plan's own cards go through.
+
+**Root cause.** The validator checked the cards of the plan and stopped
+there:
+
+```js
+for (const card of plan.questionCards) {
+  // A choice card needs two options. A slider needs a min below its max.
+}
+```
+
+A sealed question is a card like any other — it is found by the same lookup
+(`findQuestionCard` searches the sealed events too), it is shown on the same
+sheet and it is answered the same way. The check simply never reached it.
+
+**Fix.** The card checks live in one place and run over both: the plan's own
+cards and the card of every sealed question event. A sealed question with no
+card at all is refused too.
+
+**Verification.** `tests/validator.test.ts` — a sealed choice card with no
+options is refused, and a sealed question event with no card is refused.
+
+---
+
+## B-288 — A second missed day gave the first rank drop back
+
+**File:** `src/engine/economy.ts`
+**Status:** Fixed
+
+**Symptom.** In No Mercy the user missed a day and the rank dropped one step.
+They missed another day the next week, and the rank did not move: it was the
+same step down as before. No Mercy says a missed day "can drop one rank step"
+— every missed day dropped one.
+
+**Root cause.** The penalty re-derived the rank from the level before it
+dropped it:
+
+```js
+let rank = rankForLevel(level);
+if (input.rankStep && rankIndex(rank) > 0) {
+  rank = rankAtIndex(rankIndex(rank) - 1);
+}
+```
+
+The level earns the rank, so the level's rank is where the drop starts. The
+first missed day dropped the user from C to D. The second missed day started
+from the level again — C — and dropped to D. The first drop was quietly
+undone, and a rank drop was worth one missed day no matter how many there
+were.
+
+**Fix.** The rank follows the level down and never sits above what the level
+earns, and a rank an earlier penalty dropped stays dropped. The rank step
+is taken from where the rank is now, so every missed day drops one and the
+drop is only given back by levelling up.
+
+**Verification.** `tests/economy.test.ts` — two missed days drop two steps,
+and the lowest rank is never dropped below.
+
+---
+
+## B-289 — The search took the number of hits it was given
+
+**File:** `src/memory/tools.ts`
+**Status:** Fixed
+
+**Symptom.** A search for "topK = -1" returned nearly the whole memory: every
+entry but the last. The number of hits was used twice — once to widen the
+candidate list and once to cut it — and a negative number cut from the end of
+the list instead of the start.
+
+**Root cause.** The number was passed straight through:
+
+```js
+const candidates = index.embedding.searchWithVector(vector, topK * 4, SEARCH_THRESHOLD);
+const hits = candidates.filter(...).slice(0, topK);
+```
+
+`slice(0, -1)` is every element but the last one. A caller that asked for no
+hits got all of them.
+
+**Fix.** The number of hits is a number of hits: it is clamped to between one
+and twenty, and a number that is not a whole number is rounded down.
+
+**Verification.** `npx tsc --noEmit`; the limit is clamped before it reaches
+the index.
+
+---
+
+## B-290 — The cards were asked once per app session, not once per visit
+
+**File:** `app/index.tsx`
+**Status:** Fixed
+
+**Symptom.** The day opened with one question sheet — the fix for the stack
+of sheets — and the other two cards the model had written were never asked.
+Not on the next visit to the Space, not after a quest, not for the rest of
+the day. The plan had three cards and the user saw one.
+
+**Root cause.** The pass that stopped the stack of sheets used a flag that
+was set for the lifetime of the screen:
+
+```js
+const askedRef = useRef(false);
+// ...
+if (askedRef.current) return;
+askedRef.current = true;
+```
+
+The Space stays mounted while the user walks through the app: the question
+sheet is pushed on top of it, the quest screen is pushed on top of it, and
+the Space underneath never unmounts. The flag was therefore true for the rest
+of the session, and the queue behind it never moved.
+
+**Fix.** The cards are asked one at a time, and the next one waits for the
+Space to have been in front of the user for a while. The first card of the
+visit is asked at once; the rest arrive after the Space has been sitting
+there for forty-five seconds with no quest running. A card is never pushed
+over another screen: the Space has to be the focused one.
+
+The card that is already presented is still never presented again, so a
+skipped card is not asked twice and a card answered on another screen does
+not come back.
+
+**Verification.** `npx tsc --noEmit`; the queue is drained one card at a
+time, and the wait is a dwell rather than a flag.
+
+---
+
+## B-291 — The awakening asked for a first plan the answer does not carry
+
+**File:** `src/ai/prompts/tasks.ts`, `src/ai/awakening.ts`
+**Status:** Fixed
+
+**Symptom.** The Awakening asked the model to write "their first profile,
+their first stats, their first needs map and their first plan". The answer
+has no plan in it: the schema does not carry one, the shape is stripped, and
+the plan is written by the planner on the profile the awakening returns. The
+model was asked for a thing it could not deliver, and a plan-shaped key in
+the answer was thrown away.
+
+The file that made the call also said the model "reads the letter and the
+answers" — and no answers were passed to it. The answers belong to the
+question cards, and the cards are written by a plan, and a plan is written
+after the profile is read.
+
+**Root cause.** The prompt and the comment had drifted from the code: the
+prompt was written when the Awakening wrote the first plan as well, and the
+comment was never corrected when the two calls were split.
+
+**Fix.** The prompt asks for the profile, the stats and the needs map, and
+says plainly that the first plan is written by the planner on the profile it
+returns. The comment says what the model actually reads: the letter, the
+goals, the baseline, the schedule and what has failed before.
+
+**Verification.** `npx tsc --noEmit`; the prompt and the call agree with the
+schema and with each other.
 
 

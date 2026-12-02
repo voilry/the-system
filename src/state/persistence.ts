@@ -16,6 +16,7 @@ import * as SecureStore from 'expo-secure-store';
 import { createMemoryFiles, migrateMemory, type MemoryFile } from '../memory/files';
 import type { ProviderSettings } from '../ai/client';
 import { STARTER_GATE_POOL } from '../engine/gatePool';
+import { migratePlan, migratePlans } from '../engine/planBook';
 import { createWorld, type WorldState } from '../engine/world';
 
 const WORLD_KEY = 'the-system/world/v1';
@@ -72,7 +73,13 @@ export function migrate(world: WorldState): WorldState {
     profile: { ...base.profile, ...world.profile },
     settings: { ...base.settings, ...world.settings },
     economy: { ...base.economy, ...world.economy },
-    stats: world.stats ?? [],
+    stats: (world.stats ?? []).map((stat) => ({
+      ...stat,
+      // A stat written before the delta and the history existed comes back
+      // without them, and the screen shows "+undefined" for a delta.
+      delta: typeof stat.delta === 'number' ? stat.delta : 0,
+      history: Array.isArray(stat.history) ? stat.history : [],
+    })),
     titles: world.titles ?? [],
     codex: world.codex ?? [],
     codexSets: world.codexSets ?? [],
@@ -80,7 +87,11 @@ export function migrate(world: WorldState): WorldState {
     // Gate is never dead after an update.
     gatePool: world.gatePool && world.gatePool.length > 0 ? world.gatePool : STARTER_GATE_POOL,
     marketStock: world.marketStock ?? [],
-    plans: world.plans ?? {},
+    // The plans are read back as they were written, so a plan written before
+    // a field existed comes back without it. The repair fills in what a
+    // newer version added; a plan that cannot be repaired is dropped,
+    // because a day without a date cannot be opened.
+    plans: migratePlans(world.plans, world.days ?? {}),
     days: world.days ?? {},
     questRuntimes: world.questRuntimes ?? {},
     dungeonRuntimes: world.dungeonRuntimes ?? {},
@@ -101,7 +112,16 @@ export function migrate(world: WorldState): WorldState {
     pendingUnlock:
       world.pendingUnlock ??
       (legacy.pendingTitle ? { kind: 'title' as const, ...legacy.pendingTitle } : undefined),
+    // The last closed plan is a plan too. It is the raw material of the
+    // scaled-down fallback, and it is read the same way.
+    lastPlan: migratePlan(world.lastPlan, 'closed') ?? undefined,
   };
+  // The active day points at a plan in the book. If that plan could not be
+  // repaired it is not in the book any more, and the pointer would send the
+  // Space looking for a day that is not there.
+  if (merged.activePlanDate && !merged.plans[merged.activePlanDate]) {
+    merged.activePlanDate = undefined;
+  }
   return merged;
 }
 

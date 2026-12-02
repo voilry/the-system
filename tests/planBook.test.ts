@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { plansForWindow, stagePlans } from '../src/engine/planBook';
+import { migratePlan, migratePlans, plansForWindow, stagePlans } from '../src/engine/planBook';
 import { activatePlan, createWorld } from '../src/engine/world';
 import type { Plan } from '../src/engine/types';
 import { validPlan } from './fixtures';
@@ -75,5 +75,66 @@ describe('the window of a plan', () => {
     const written = validPlan({ date: '2026-01-01', focus: 'The model wrote this.' });
     const plans = plansForWindow([written], ['2026-01-01', '2026-01-02'], profile);
     expect(plans[0]?.focus).toBe('The model wrote this.');
+  });
+});
+
+describe('reading back a stored plan', () => {
+  it('fills in the fields a newer version added', () => {
+    // A plan written before the sealed events existed comes back without
+    // them, and the day that holds it reads `plan.sealed` on the first
+    // line. The repair fills in what is missing.
+    const stored = {
+      id: 'plan-1',
+      date: '2026-01-01',
+      dayType: 'normal',
+      focus: 'The day ahead.',
+      focusNeed: 'physiological',
+      dungeons: [],
+      quests: [],
+      replyLines: {},
+      gateTheme: 'Court relics',
+      predictions: { dayCompletion: 0.5 },
+    };
+    const plan = migratePlan(stored);
+    expect(plan).not.toBeNull();
+    expect(plan?.sealed).toEqual([]);
+    expect(plan?.contingencies).toEqual([]);
+    expect(plan?.questionCards).toEqual([]);
+    expect(plan?.marketStock).toEqual([]);
+    expect(plan?.wakeTriggers).toEqual([]);
+    expect(plan?.gatePool).toEqual([]);
+    expect(plan?.state).toBe('validated');
+  });
+
+  it('keeps a plan that was on the stage on the stage', () => {
+    // The day records say the day was open when the app was closed. The plan
+    // comes back without a state, and it must not be put back in the book as
+    // a day that is waiting: that would reopen the day and lose the work.
+    const stored = { id: 'plan-1', date: '2026-01-01' };
+    const plans = migratePlans(
+      { '2026-01-01': stored },
+      { '2026-01-01': { date: '2026-01-01', state: 'active' } },
+    );
+    expect(plans['2026-01-01']?.state).toBe('active');
+  });
+
+  it('drops a plan that cannot be repaired', () => {
+    // A day without a date cannot be opened, and a plan without an id
+    // cannot be tracked. Both are dropped rather than kept as a half-plan.
+    const plans = migratePlans({
+      good: validPlan({ date: '2026-01-01' }),
+      noDate: { id: 'plan-2' },
+      noId: { date: '2026-01-02' },
+      broken: 'not a plan',
+    });
+    expect(Object.keys(plans)).toEqual(['2026-01-01']);
+  });
+
+  it('keys the book by the date the plan belongs to', () => {
+    // Every lookup in the app asks for a date. A plan stored under the wrong
+    // key would never be found again.
+    const plans = migratePlans({ 'wrong-key': validPlan({ date: '2026-01-01' }) });
+    expect(plans['2026-01-01']).toBeDefined();
+    expect(plans['wrong-key']).toBeUndefined();
   });
 });

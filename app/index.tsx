@@ -6,7 +6,7 @@
  * the screen stays empty.
  */
 
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -38,6 +38,17 @@ import { colors, radii, spacing } from '../src/theme/tokens';
  */
 const REVEAL_WINDOW_MS = 10 * 60_000;
 
+/**
+ * How long the Space has to be in front of the user before the next
+ * question card is asked.
+ *
+ * The cards are a queue, not a form. Three sheets in a row is a form with a
+ * different name, and a card that waits forever is a card that is never
+ * asked. So the first card of the visit is asked at once, and the next ones
+ * arrive when the Space has been sitting in front of the user for a while.
+ */
+const CARD_DWELL_MS = 45_000;
+
 export default function SpaceScreen(): React.ReactElement {
   const { state, actions, ready, update } = useStore();
   const { width } = useWindowDimensions();
@@ -47,13 +58,9 @@ export default function SpaceScreen(): React.ReactElement {
   const attemptedRef = useRef<string | undefined>(undefined);
   // The question card that was already shown, so it is never shown twice.
   const presentedRef = useRef<string | undefined>(undefined);
-  // Whether a card has been asked on this screen.
-  //
-  // The cards are a queue, not a form. The day opened with three sheets in a
-  // row — one answered, the next on top of it, the next on top of that —
-  // before the user could do anything at all. One card is asked per visit to
-  // the Space; the rest wait for the next one.
-  const askedRef = useRef(false);
+  // Whether the Space is the screen in front of the user. A card is never
+  // pushed over another screen.
+  const focused = useIsFocused();
   // The timer that takes the long-press line away again.
   const contextTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -133,14 +140,23 @@ export default function SpaceScreen(): React.ReactElement {
   );
 
   useEffect(() => {
-    if (askedRef.current) return;
+    // The card is asked over the Space, so the Space has to be the screen in
+    // front of the user.
+    if (!focused) return;
     if (!queuedQuestion) return;
     if (questRunning) return;
     if (presentedRef.current === queuedQuestion) return;
-    askedRef.current = true;
-    presentedRef.current = queuedQuestion;
-    router.push({ pathname: '/question', params: { cardId: queuedQuestion } });
-  }, [queuedQuestion, questRunning]);
+    // The first card of the visit is asked at once. The next one waits for
+    // the Space to have been in front of the user for a while: the day must
+    // not open with three sheets in a row, and the cards that are left must
+    // still be asked.
+    const wait = presentedRef.current === undefined ? 0 : CARD_DWELL_MS;
+    const timer = setTimeout(() => {
+      presentedRef.current = queuedQuestion;
+      router.push({ pathname: '/question', params: { cardId: queuedQuestion } });
+    }, wait);
+    return () => clearTimeout(timer);
+  }, [focused, queuedQuestion, questRunning]);
 
   const coreSize = Math.round(width * 0.38);
 

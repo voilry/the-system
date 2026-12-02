@@ -115,6 +115,7 @@ ${outputShape}
 - Every quest needs a measurable target, a timer inside the bounds, a verification method, a cue, a two-minute version, an identity vote and a need tag.
 - Every quest needs a set of reply lines. A quest sealed behind an event needs them too.
 - A sealed event that carries a quest carries a whole quest: target, timer, reward, stakes, cue, two-minute version, identity vote, need tag and reply lines. Its id is its own.
+- A sealed event that carries a question carries a whole card: type, prompt, options, bounds, unit and the hidden reason. A choice or a ranking card needs at least two options, a slider needs a min below its max, and the card is shown on the same sheet as any other card.
 - An interrupt carries a system line: one or two short sentences with a fact in them ("You have been scrolling for 47 minutes."). No filler, no announcement that the System noticed something.
 - An interrupt that waits on the user's usage does not write the number itself. Code writes the real minutes into the line, so the line says what happened, not what you hoped would happen.
 - The day prediction must match the average of the quest predictions.
@@ -387,8 +388,8 @@ export function awakeningPrompt(options: {
   failures: string;
 }): string {
   return `The user has just awoken the System. Read what they gave and write
-their first profile, their first stats, their first needs map and their first
-plan.
+their first profile, their first stats and their first needs map. The first
+plan is written by the planner, on the profile you write here.
 
 Persona: ${options.persona}. Mode: ${options.mode}.
 
