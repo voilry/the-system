@@ -32,11 +32,11 @@ import {
   cancelAll,
   cancelUncompletedDayNotice,
   configureNotifications,
-  lastNotificationTarget,
   requestNotificationPermission,
   schedulePlanNotice,
   scheduleUncompletedDayNotice,
   subscribeToNotificationResponses,
+  takeLastNotificationTarget,
   type NotificationTarget,
 } from '../services/notifications';
 import { setAutoRun } from '../services/scheduler';
@@ -281,8 +281,9 @@ export function useAppLifecycle(): void {
     };
 
     // A notification tapped while the app was dead opens the app cold, and
-    // the listener never sees it.
-    void lastNotificationTarget().then((target) => {
+    // the listener never sees it. The stored response is taken once, so the
+    // app does not open on the same screen every time it is launched.
+    void takeLastNotificationTarget().then((target) => {
       if (cancelled || !target) return;
       handle(target);
     });

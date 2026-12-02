@@ -126,15 +126,34 @@ export const DEFAULT_PROVIDER: ProviderSettings = {
   temperature: 0.8,
 };
 
+/**
+ * The provider settings.
+ *
+ * The endpoint and the model live in the ordinary store; the key lives in
+ * the secure one. The two are read separately, because a device that cannot
+ * reach the secure store is a device that cannot hold the key — it is not a
+ * device that forgot the endpoint, and the settings it already has are worth
+ * keeping.
+ */
 export async function loadProviderSettings(): Promise<ProviderSettings> {
+  let stored: Partial<ProviderSettings> = {};
   try {
     const raw = await AsyncStorage.getItem(PROVIDER_KEY);
-    const stored = raw ? (JSON.parse(raw) as Partial<ProviderSettings>) : {};
-    const apiKey = await SecureStore.getItemAsync(API_KEY_NAME);
-    return { ...DEFAULT_PROVIDER, ...stored, apiKey: apiKey ?? stored.apiKey ?? '' };
+    stored = raw ? (JSON.parse(raw) as Partial<ProviderSettings>) : {};
   } catch {
-    return { ...DEFAULT_PROVIDER };
+    stored = {};
   }
+
+  let apiKey = '';
+  try {
+    apiKey = (await SecureStore.getItemAsync(API_KEY_NAME)) ?? '';
+  } catch {
+    // The key could not be read. The old copy is used if there is one, and
+    // the endpoint and the model are still returned.
+    apiKey = stored.apiKey ?? '';
+  }
+
+  return { ...DEFAULT_PROVIDER, ...stored, apiKey };
 }
 
 export async function saveProviderSettings(settings: ProviderSettings): Promise<void> {

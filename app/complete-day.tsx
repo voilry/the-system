@@ -164,13 +164,13 @@ export default function CompleteDayScreen(): React.ReactElement {
         {phase === 'closing' ? (
           <Animated.View entering={FadeIn.duration(400)} style={styles.closing}>
             <Core
-              state="planning"
+              state="closing"
               rank={state.economy.rank}
               size={Math.round(width * 0.38)}
-              accessibilityLabel="Day closed"
+              accessibilityLabel="The day is ending"
             />
             <Text variant="display-l" align="center">
-              Day closed.
+              Ending the day.
             </Text>
           </Animated.View>
         ) : null}

@@ -27,6 +27,7 @@ import {
 } from '../src/native';
 import { useSignalSync } from '../src/hooks/useSignalSync';
 import { leaveScreen } from '../src/services/navigation';
+import { isAutoRunRegistered, setAutoRun } from '../src/services/scheduler';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 
@@ -66,6 +67,10 @@ export default function SettingsScreen(): React.ReactElement {
   const [model, setModel] = useState(provider.model);
   const [overlayGranted, setOverlayGranted] = useState(false);
   const [batteryExempt, setBatteryExempt] = useState(false);
+  // Whether the background worker is really registered. The switch shows the
+  // setting; this is the truth. A device that refused the registration still
+  // says "auto-run is on", and the day never closes on its own.
+  const [autoRunLive, setAutoRunLive] = useState(false);
   // The provider settings live in the secure store and load with the app.
   // The fields start from the loaded values, not from the defaults: a Save
   // pressed before the load finished would write an empty key over a real
@@ -90,8 +95,13 @@ export default function SettingsScreen(): React.ReactElement {
     setBatteryExempt(await isBatteryOptimizationExempt());
   };
 
+  const refreshAutoRun = async () => {
+    setAutoRunLive(await isAutoRunRegistered());
+  };
+
   React.useEffect(() => {
     void refreshNative();
+    void refreshAutoRun();
   }, []);
 
   const enableUsage = async (next: boolean) => {
@@ -178,9 +188,21 @@ export default function SettingsScreen(): React.ReactElement {
           />
           <ToggleRow
             label="Auto-run"
-            detail="Close the day without opening the app."
+            detail={
+              state.settings.autoRun
+                ? autoRunLive
+                  ? 'The day closes without you.'
+                  : 'The worker could not start.'
+                : 'Close the day without opening the app.'
+            }
             value={state.settings.autoRun}
-            onChange={(next) => actions.updateSettings({ autoRun: next })}
+            onChange={(next) => {
+              actions.updateSettings({ autoRun: next });
+              // The worker is registered here, where the user asked for it,
+              // and the screen is told the answer. The lifecycle does the
+              // same thing on its own; both calls are harmless.
+              void setAutoRun(next).then(() => refreshAutoRun());
+            }}
           />
           <Row
             label="Auto-run time"

@@ -255,6 +255,14 @@ the history survives context loss.*
 | B-239 | app/index | A stale timer took the long-press line away | Fixed |
 | B-240 | state/store | The morning nudge could reject with no handler | Fixed |
 | B-241 | hooks/lifecycle | A tapped interrupt notice stopped working after ten minutes | Fixed |
+| B-242 | services/scheduler | A failed registration was never retried | Fixed |
+| B-243 | services/scheduler | Turning auto-run off and on again did nothing | Fixed |
+| B-244 | app/settings | The auto-run switch showed the setting, not the truth | Fixed |
+| B-245 | state/persistence | A secure-store failure wiped the endpoint and the model | Fixed |
+| B-246 | app/complete-day, app/return | The screens said the day was closed while it was open | Fixed |
+| B-247 | services/scheduler | The auto-run lost the whole day when the model call failed | Fixed |
+| B-248 | services/scheduler | The worker closed the day after auto-run was turned off | Fixed |
+| B-249 | services/notifications | The last notification was replayed on every cold start | Fixed |
 
 ---
 
@@ -5582,6 +5590,211 @@ enough for a day.
 still waiting for an answer? An interrupt that was answered or that expired
 with its day is not acted on, and a notice that is still live is followed
 however long ago it was posted.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-242 — A failed registration was never retried
+
+**File:** `src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** The auto-run worker was registered through a module flag. The
+flag was set to "done" before the platform was even asked, and the call that
+asked was wrapped in a `catch` that did nothing. A device that refused the
+registration — a busy foreground, an OEM that kills the task, a first run
+before the battery exemption was granted — kept the flag set, so every later
+attempt returned at once and the worker never ran. The day never closed on
+its own, and nothing said so.
+
+**Root cause.** The flag was a memory of the attempt rather than of the
+result.
+
+**Fix.** The flag is gone. The platform is asked whether the task is
+registered and the answer is the truth; a failure is reported as a failure
+and the next attempt tries again.
+
+**Verification.** `npx tsc --noEmit`; `tests/scheduler.test.ts` drives the
+worker.
+
+---
+
+## B-243 — Turning auto-run off and on again did nothing
+
+**File:** `src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** The user turned auto-run off in Settings and turned it back on.
+Nothing happened. The worker was never registered again, so the day never
+closed on its own and the switch said it was on.
+
+The cause was the same flag: unregistering the task never cleared it, so the
+second registration returned at once, believing the work was already done.
+
+**Root cause.** One flag stood for two different things — "this call has
+happened" and "the worker is registered" — and only the first one was true.
+
+**Fix.** The flag is gone. The worker is registered and unregistered through
+the platform every time, and the Settings screen asks the platform what is
+actually registered.
+
+**Verification.** `npx tsc --noEmit`; `tests/scheduler.test.ts` covers the
+worker; the Settings row now shows the truth.
+
+---
+
+## B-244 — The auto-run switch showed the setting, not the truth
+
+**File:** `app/settings.tsx`, `src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** The Settings screen showed the auto-run switch as on or off
+according to the setting. It never asked whether the worker was registered,
+so a device where the registration had failed showed "Auto-run: on" and the
+day never closed on its own. The service had a function that could answer
+the question — `isAutoRunRegistered` — and nothing called it.
+
+**Root cause.** The switch was bound to the setting and nothing else. The
+truth about a background worker lives on the device, and the screen never
+looked there.
+
+**Fix.** The Settings screen asks the platform whether the worker is
+registered and says so in the row under the switch: "The day closes without
+you" when it is, "The worker could not start" when it is not. The switch
+also registers the worker where the user asked for it, and reads the answer
+back.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-245 — A secure-store failure wiped the endpoint and the model
+
+**File:** `src/state/persistence.ts`
+**Status:** Fixed
+
+**Symptom.** The provider settings were read in one `try`. The endpoint and
+the model were read from the ordinary store and the key from the secure one,
+and a failure in either lost both: the app fell back to the defaults. A
+device whose keystore was locked, or unavailable after a screen-lock change,
+came back with an empty endpoint and the default model — the user's own
+model was gone, and the screen showed nothing that had happened.
+
+**Root cause.** Two stores, one `try`, and a catch that returned the
+defaults for both.
+
+**Fix.** The two are read separately. A key that cannot be read leaves the
+key empty and keeps the endpoint and the model; a store that cannot be read
+leaves the defaults for that store only.
+
+**Verification.** `npx tsc --noEmit`; `tests/persistence.test.ts` keeps the
+endpoint and the model when the secure store is unreachable.
+
+---
+
+## B-246 — The screens said the day was closed while it was open
+
+**File:** `app/complete-day.tsx`, `app/return.tsx`, `src/components/core/Core.tsx`
+**Status:** Fixed
+
+**Symptom.** The Complete Day ceremony opened with "Day closed." and the
+Core in the planning pulse, two and a half seconds before the user pressed
+the button that actually closed the day. The Return screen said "Day closed."
+on a day it had not closed. A user who left the ceremony at that point
+believed the day was sealed, left an open day behind, and was later told by
+the app that a day was still open.
+
+The Core made it worse: the first beat used the planning state, so the Core
+pulsed as if the next day were already being written, and then pulsed again
+when it really was.
+
+**Root cause.** The copy was written for the ceremony as the design draws
+it — the seal first, the tally, the rewards, the debrief — while the code
+seals the day at the end of it. The screen described a moment that had not
+happened yet.
+
+**Fix.** The first beat says what is true — "Ending the day." — and the
+button that seals it says so. The Core contracts and holds instead of
+pulsing, which is what design.md §15.5 asks for ("The Core contracts, the
+scene dims"), and the planning pulse is left to the planning beat. The
+Return screen says "The next day." when there is no miss to report.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-247 — The auto-run lost the whole day when the model call failed
+
+**File:** `src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** The worker closed the day, wrote the journal, and then asked
+the model for the next one. The call was not guarded. A provider that threw
+— a timeout, a bad answer, a memory file the map could not read — took the
+worker down before it wrote anything back. The closed day was not saved, the
+journal was not saved, and the missed days were not saved. The user came
+back to a day that had been lived and was still open.
+
+The worker's own comment promised the opposite: "The world never goes dark."
+
+**Root cause.** One `try` around the whole worker, and the save at the end
+of it. Everything that happened before the failure was lost with it.
+
+**Fix.** The planning call has its own `catch`: a failed call leaves the
+plans empty and the starter plan runs the next day. The world and the
+memory are also written down on the failure path, so a day that was closed
+is never closed twice.
+
+**Verification.** `npx tsc --noEmit`; `tests/scheduler.test.ts` closes the
+day and writes the next one with the model unreachable.
+
+---
+
+## B-248 — The worker closed the day after auto-run was turned off
+
+**File:** `src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** Turning auto-run off asks the platform to unregister the task.
+A device that refuses the unregistration keeps running it for a while, and
+the worker closed the day anyway. The user had said no, and the day closed
+at the auto-run time as if they had said yes.
+
+**Root cause.** The worker trusted the platform's registration state and
+never read the setting. The setting is the user's decision; the registration
+is the device's ability to carry it out.
+
+**Fix.** The worker reads the setting first and does nothing when auto-run
+is off. The setting is the truth, the registration is the attempt.
+
+**Verification.** `npx tsc --noEmit`; `tests/scheduler.test.ts` closes
+nothing when the setting is off.
+
+---
+
+## B-249 — The last notification was replayed on every cold start
+
+**File:** `src/services/notifications.ts`, `src/hooks/useAppLifecycle.ts`
+**Status:** Fixed
+
+**Symptom.** The platform keeps the last notification response until
+somebody clears it. The app read it on every launch and followed it, so
+every cold start opened the screen the last tapped notification pointed at
+— days later, and for a notice that had nothing to do with the day.
+
+The check that hid this — "was it posted in the last ten minutes?" — was
+removed in the previous pass, because the timestamp on a notice is the
+moment it was posted and not the moment it was tapped. Removing it exposed
+the replay.
+
+**Root cause.** The response was read and never consumed. A stored response
+that is read but not cleared is read again by the next launch.
+
+**Fix.** The response is taken: read, acted on, and cleared. The same
+happens when the tap arrives while the app is alive. Nothing is replayed,
+and no arbitrary window is needed — the interrupt that a notice points at
+still has to be waiting for an answer.
 
 **Verification.** `npx tsc --noEmit`.
 

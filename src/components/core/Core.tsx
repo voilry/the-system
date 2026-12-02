@@ -50,6 +50,7 @@ export type CoreState =
   | 'quest'
   | 'boss'
   | 'close'
+  | 'closing'
   | 'interrupt'
   | 'resting'
   | 'planning';
@@ -153,6 +154,13 @@ export function Core({
   useEffect(() => {
     if (reducedMotion || state === 'resting') {
       breathe.value = withTiming(1, { duration: 200 });
+      return undefined;
+    }
+    // design.md 15.5 — "The Core contracts, the scene dims." The day is
+    // ending: the Core draws in and holds. It does not breathe, because a
+    // breathing Core is a day that is still running.
+    if (state === 'closing') {
+      breathe.value = withSpring(0.9, spring('spatial-default'));
       return undefined;
     }
     const cycle = state === 'boss' ? 9000 : state === 'planning' ? 4200 : 7600;

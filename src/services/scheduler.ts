@@ -23,30 +23,44 @@ import { stagePlans } from '../engine/planBook';
 import { lastOpenDate } from '../domain/selectors';
 import { clockToMinutes, dateKey, dateWindow, nextDayKey } from '../engine/timers';
 import type { Plan } from '../engine/types';
-import { closeDay, markMissedDays } from '../engine/world';
+import { closeDay, markMissedDays, type WorldState } from '../engine/world';
 import { journalDay } from '../memory/journal';
+import type { MemoryFile } from '../memory/files';
 import { loadProviderSettings, loadWorld, saveWorld } from '../state/persistence';
 
 export const AUTO_RUN_TASK = 'the-system-auto-run';
-
-let registered = false;
 
 /**
  * The worker. It closes an open day once the auto-run time has passed, then
  * asks the planner for the next one. It never blocks on the network for long:
  * if the plan cannot be produced, the day still closes and the starter plan
  * runs the next one.
+ *
+ * Everything the worker closes is written down before it asks for anything.
+ * A day that was closed and not saved is a day that happens twice, so the
+ * close is never lost to a failure further down the line.
  */
 try {
   TaskManager.defineTask(AUTO_RUN_TASK, async () => {
+    // The world and the memory are held outside the try, so the failure
+    // path can still write down what was already settled.
+    let world: WorldState | undefined;
+    let memory: MemoryFile[] | undefined;
     try {
       const bundle = await loadWorld();
       if (!bundle) return BackgroundTask.BackgroundTaskResult.Success;
 
       const now = Date.now();
       const today = dateKey(new Date(now));
-      let world = bundle.world;
-      let memory = bundle.memory;
+      world = bundle.world;
+      memory = bundle.memory;
+
+      // The setting is the truth. A device that kept the worker registered
+      // after the user turned auto-run off still runs the task for a while,
+      // and the day is not closed against the user's wishes.
+      if (!world.settings.autoRun) {
+        return BackgroundTask.BackgroundTaskResult.Success;
+      }
 
       // The auto-run time is a wall clock time. The worker does not close the
       // day before it, or the day would end at whatever time the system
@@ -95,33 +109,43 @@ try {
         const dates = dateWindow(nextDate, world.settings.planLengthDays);
 
         if (providerReady(provider)) {
-          const planned = await planNextDay({
-            state: world,
-            settings: provider,
-            date: nextDate,
-            dates,
-            daysMissed: missed.missed.length,
-            digest: result.digest,
-            // The background plan reads the memory too. A plan written
-            // without the user's own words is a stranger's plan.
-            memory: { files: memory, notes: [] },
-            // The notes the validator raised on the last plan. The worker
-            // reads the world and nothing else, so the notes have to live in
-            // the world for the night plan to see them.
-            ...(world.planNotes && world.planNotes.length > 0 ? { notes: world.planNotes } : {}),
-          });
-          plans = planned.plans ?? (planned.plan ? [planned.plan] : []);
-          if (planned.notes) world = { ...world, planNotes: planned.notes };
+          try {
+            const planned = await planNextDay({
+              state: world,
+              settings: provider,
+              date: nextDate,
+              dates,
+              daysMissed: missed.missed.length,
+              digest: result.digest,
+              // The background plan reads the memory too. A plan written
+              // without the user's own words is a stranger's plan.
+              memory: { files: memory, notes: [] },
+              // The notes the validator raised on the last plan. The worker
+              // reads the world and nothing else, so the notes have to live in
+              // the world for the night plan to see them.
+              ...(world.planNotes && world.planNotes.length > 0 ? { notes: world.planNotes } : {}),
+            });
+            plans = planned.plans ?? (planned.plan ? [planned.plan] : []);
+            if (planned.notes) world = { ...world, planNotes: planned.notes };
+          } catch {
+            // The model call failed. The day that was closed stays closed:
+            // the starter plan runs the next one. A planning failure never
+            // costs the user a day.
+            plans = [];
+          }
         }
 
         // The world never goes dark. Without a plan, the starter plan runs.
         if (plans.length === 0) {
+          // The profile is read into a local, so the closure below does not
+          // depend on a variable the worker keeps reassigning.
+          const profile = world.profile;
           plans = dates.map((date) =>
             buildStarterPlan({
               date,
-              goals: world.profile.goals,
-              persona: world.profile.persona,
-              mode: world.profile.mode,
+              goals: profile.goals,
+              persona: profile.persona,
+              mode: profile.mode,
             }),
           );
         }
@@ -138,6 +162,10 @@ try {
       await saveWorld(world, memory);
       return BackgroundTask.BackgroundTaskResult.Success;
     } catch {
+      // Something went wrong after the world was loaded. Whatever was
+      // already settled is written down anyway: a closed day that was not
+      // saved is a day the user has to live twice.
+      if (world && memory) await saveWorld(world, memory);
       return BackgroundTask.BackgroundTaskResult.Failed;
     }
   });
@@ -145,39 +173,48 @@ try {
   // The task is already defined. Nothing to do.
 }
 
-export async function registerAutoRun(): Promise<void> {
-  if (registered) return;
-  registered = true;
+/**
+ * Register the background worker.
+ *
+ * There is no "already done" flag here on purpose. The platform is asked
+ * whether the task is registered, and the answer is the truth. A flag that
+ * remembered a failed registration would keep the worker from ever running,
+ * and a flag that was never cleared would stop it from running again after
+ * the user turned it off and on.
+ */
+export async function registerAutoRun(): Promise<boolean> {
   try {
     const already = await TaskManager.isTaskRegisteredAsync(AUTO_RUN_TASK);
-    if (!already) {
-      await BackgroundTask.registerTaskAsync(AUTO_RUN_TASK, { minimumInterval: 15 });
-    }
+    if (already) return true;
+    await BackgroundTask.registerTaskAsync(AUTO_RUN_TASK, { minimumInterval: 15 });
+    return true;
   } catch {
-    // Registration is best effort.
+    // Registration is best effort. The next attempt tries again.
+    return false;
   }
 }
 
-export async function unregisterAutoRun(): Promise<void> {
+export async function unregisterAutoRun(): Promise<boolean> {
   try {
     if (await TaskManager.isTaskRegisteredAsync(AUTO_RUN_TASK)) {
       await BackgroundTask.unregisterTaskAsync(AUTO_RUN_TASK);
     }
+    return true;
   } catch {
-    // Best effort.
+    // Best effort. The worker checks the setting before it closes anything.
+    return false;
   }
 }
 
 /**
  * Turn auto-run on or off. The battery optimisation exemption is requested
  * separately: the app never depends on it.
+ *
+ * The answer is the truth: the caller can tell the user whether the worker
+ * is actually going to run.
  */
-export async function setAutoRun(enabled: boolean): Promise<void> {
-  if (enabled) {
-    await registerAutoRun();
-  } else {
-    await unregisterAutoRun();
-  }
+export async function setAutoRun(enabled: boolean): Promise<boolean> {
+  return enabled ? registerAutoRun() : unregisterAutoRun();
 }
 
 export async function isAutoRunRegistered(): Promise<boolean> {

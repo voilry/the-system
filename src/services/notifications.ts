@@ -221,6 +221,11 @@ function targetOf(data: unknown): NotificationTarget | undefined {
 /**
  * A tapped notification takes the user back into the app at the right
  * place. The destination is set when the notification is scheduled.
+ *
+ * The response is taken once. The platform keeps the last response until
+ * somebody clears it, so a response that was already acted on would be
+ * replayed on the next cold start and the app would open on the wrong
+ * screen every time.
  */
 export function subscribeToNotificationResponses(
   onOpen: (target: NotificationTarget) => void,
@@ -229,6 +234,9 @@ export function subscribeToNotificationResponses(
     const target = targetOf(response.notification.request.content.data);
     if (!target) return;
     onOpen(target);
+    // The tap is handled. The stored copy goes with it, so it is not acted
+    // on a second time when the app is opened again.
+    void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
   });
   return () => subscription.remove();
 }
@@ -237,13 +245,19 @@ export function subscribeToNotificationResponses(
  * The tap that started the app.
  *
  * A notification tapped while the app was dead opens the app cold, and the
- * response listener never sees it. The last response is read instead.
+ * response listener never sees it. The last response is read instead — and
+ * cleared, because it is acted on once and only once.
  */
-export async function lastNotificationTarget(): Promise<NotificationTarget | undefined> {
+export async function takeLastNotificationTarget(): Promise<NotificationTarget | undefined> {
   try {
     const response = await Notifications.getLastNotificationResponseAsync();
     if (!response) return undefined;
-    return targetOf(response.notification.request.content.data);
+    const target = targetOf(response.notification.request.content.data);
+    // The response is cleared whether or not it pointed anywhere: a stored
+    // response that is never acted on would open the app on the wrong screen
+    // the next time.
+    await Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
+    return target;
   } catch {
     return undefined;
   }

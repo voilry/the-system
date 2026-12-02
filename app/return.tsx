@@ -74,7 +74,7 @@ export default function ReturnScreen(): React.ReactElement {
         {ready ? (
           <Animated.View entering={FadeIn.duration(260)} style={styles.headline}>
             <Text variant="display-l" align="center">
-              {planning ? 'Planning.' : hasMissed ? `${missedCount} days missed.` : 'Day closed.'}
+              {planning ? 'Planning.' : hasMissed ? `${missedCount} days missed.` : 'The next day.'}
             </Text>
           </Animated.View>
         ) : null}
