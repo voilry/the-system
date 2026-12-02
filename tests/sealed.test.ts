@@ -26,7 +26,10 @@ import {
   dayQuests,
   evaluateSealedEvents,
   findQuest,
+  noteUsage,
   startQuest,
+  usageFactsFor,
+  usageFactsFrom,
 } from '../src/engine/world';
 import type { Plan, Quest } from '../src/engine/types';
 import { validPlan } from './fixtures';
@@ -75,6 +78,7 @@ describe('a sealed quest', () => {
     state = evaluateSealedEvents(state, {
       now: AT(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -99,6 +103,7 @@ describe('a sealed quest', () => {
     state = evaluateSealedEvents(state, {
       now: AT(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -122,6 +127,7 @@ describe('a sealed quest', () => {
     state = evaluateSealedEvents(state, {
       now: AT(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -138,6 +144,7 @@ describe('a sealed quest', () => {
     state = evaluateSealedEvents(state, {
       now: AT(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -204,6 +211,145 @@ describe('the System line of an interrupt', () => {
     expect(line.length).toBeGreaterThan(0);
     expect(line).not.toBe('The System saw that.');
   });
+
+  it('says the real number when the phone knows it', () => {
+    // The plan wrote the threshold. The phone knows the truth.
+    const event = {
+      id: 'i1',
+      kind: 'interrupt' as const,
+      window: { start: '13:00', end: '14:00' },
+      condition: { type: 'scroll-minutes-after' as const, minutes: 30, after: '09:00' },
+      systemLine: 'You have been scrolling for 30 minutes.',
+    };
+    const facts = { scrollMinutes: 63, idleMinutes: 12, at: NOW, date: '2026-01-01' };
+    expect(systemLineFor(event, facts)).toBe('You have been scrolling for 63 minutes.');
+  });
+
+  it('says the real idle time', () => {
+    const event = {
+      id: 'i1',
+      kind: 'interrupt' as const,
+      window: { start: '13:00', end: '14:00' },
+      condition: { type: 'idle-minutes-after' as const, minutes: 45, after: '09:00' },
+    };
+    const facts = { scrollMinutes: 4, idleMinutes: 47, at: NOW, date: '2026-01-01' };
+    expect(deriveSystemLine(event, facts)).toBe('You have been idle for 47 minutes.');
+  });
+});
+
+describe('the usage facts', () => {
+  it('come out of the digest', () => {
+    const facts = usageFactsFrom(
+      {
+        granted: true,
+        windowStart: '2026-01-01T00:00:00.000Z',
+        windowEnd: '2026-01-01T23:00:00.000Z',
+        categories: { social: 62 },
+        socialMinutes: 62,
+        totalMinutes: 300,
+        longestIdleMinutes: 47,
+      },
+      NOW,
+    );
+    expect(facts?.scrollMinutes).toBe(62);
+    expect(facts?.idleMinutes).toBe(47);
+  });
+
+  it('are not read when the signal was not shared', () => {
+    expect(usageFactsFrom(undefined, NOW)).toBeUndefined();
+  });
+
+  it('write the signal once, when the line is crossed', () => {
+    let state = createWorld(NOW);
+    state = noteUsage(state, { scrollMinutes: 50, idleMinutes: 10, at: NOW, date: '2026-01-01' }, NOW);
+    const scrollSignals = state.signals.filter((signal) => signal.type === 'scroll_threshold_hit');
+    expect(scrollSignals).toHaveLength(1);
+    expect(scrollSignals[0]?.payload?.minutes).toBe(50);
+    // The idle line was not crossed.
+    expect(state.signals.filter((signal) => signal.type === 'idle_detected')).toHaveLength(0);
+
+    // The same reading again does not write it a second time.
+    state = noteUsage(state, { scrollMinutes: 55, idleMinutes: 10, at: NOW, date: '2026-01-01' }, NOW);
+    expect(state.signals.filter((signal) => signal.type === 'scroll_threshold_hit')).toHaveLength(1);
+  });
+
+  it('write the idle signal when the phone was left alone', () => {
+    let state = createWorld(NOW);
+    state = noteUsage(state, { scrollMinutes: 2, idleMinutes: 90, at: NOW, date: '2026-01-01' }, NOW);
+    const idle = state.signals.filter((signal) => signal.type === 'idle_detected');
+    expect(idle).toHaveLength(1);
+    expect(idle[0]?.payload?.minutes).toBe(90);
+  });
+
+  it('do not cross the line on a day that was not read', () => {
+    // Yesterday's reading is not today's history. A new day starts clean.
+    let state = createWorld(NOW);
+    state = noteUsage(state, { scrollMinutes: 50, idleMinutes: 90, at: NOW, date: '2026-01-01' }, NOW);
+    state = noteUsage(state, { scrollMinutes: 50, idleMinutes: 90, at: NOW, date: '2026-01-02' }, NOW);
+    // The scroll line was crossed on the first day and again on the second,
+    // because each day is its own history.
+    expect(state.signals.filter((signal) => signal.type === 'scroll_threshold_hit')).toHaveLength(2);
+  });
+
+  it('are not used for a day they do not belong to', () => {
+    let state = createWorld(NOW);
+    state = noteUsage(state, { scrollMinutes: 90, idleMinutes: 90, at: NOW, date: '2026-01-01' }, NOW);
+    // The facts belong to the first of January. The second has none.
+    expect(usageFactsFor(state, '2026-01-01')?.scrollMinutes).toBe(90);
+    expect(usageFactsFor(state, '2026-01-02')).toBeUndefined();
+  });
+});
+
+describe('an interrupt that waits on the usage', () => {
+  it('fires when the user has really been scrolling', () => {
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'i1',
+      kind: 'interrupt',
+      window: { start: '13:00', end: '14:00' },
+      condition: { type: 'scroll-minutes-after', minutes: 45, after: '09:00' },
+      quest: interruptQuest('iq1'),
+    });
+    let state = activatePlan(createWorld(NOW), plan, NOW);
+    state = evaluateSealedEvents(state, {
+      now: AT(13, 30),
+      scrollMinutes: 20,
+      idleMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    // Not yet.
+    expect(state.questRuntimes.iq1).toBeUndefined();
+
+    state = evaluateSealedEvents(state, {
+      now: AT(13, 31),
+      scrollMinutes: 52,
+      idleMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    expect(state.questRuntimes.iq1).toBeDefined();
+  });
+
+  it('fires when the user has left the phone alone', () => {
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'i1',
+      kind: 'interrupt',
+      window: { start: '13:00', end: '14:00' },
+      condition: { type: 'idle-minutes-after', minutes: 60, after: '09:00' },
+      quest: interruptQuest('iq1'),
+    });
+    let state = activatePlan(createWorld(NOW), plan, NOW);
+    state = evaluateSealedEvents(state, {
+      now: AT(13, 30),
+      scrollMinutes: 0,
+      idleMinutes: 75,
+      completions: 0,
+      streak: 0,
+    });
+    expect(state.questRuntimes.iq1).toBeDefined();
+  });
 });
 
 describe('the rewrite of a day', () => {
@@ -212,6 +358,7 @@ describe('the rewrite of a day', () => {
     state = evaluateSealedEvents(state, {
       now: AT(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -239,6 +386,7 @@ describe('the rewrite of a day', () => {
     state = evaluateSealedEvents(state, {
       now: AT(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -271,6 +419,7 @@ describe('the rewrite of a day', () => {
     state = evaluateSealedEvents(state, {
       now: AT(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });

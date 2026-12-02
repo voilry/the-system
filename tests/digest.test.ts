@@ -49,6 +49,7 @@ describe('the day digest', () => {
     state = evaluateSealedEvents(state, {
       now: AT(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });

@@ -82,6 +82,7 @@ export const ContingencyConditionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('all-quests-done-by'), time: z.string() }),
   z.object({ type: z.literal('quest-completed'), questId: z.string() }),
   z.object({ type: z.literal('scroll-minutes-after'), minutes: z.number(), after: z.string() }),
+  z.object({ type: z.literal('idle-minutes-after'), minutes: z.number(), after: z.string() }),
   z.object({ type: z.literal('completion-count'), count: z.number(), before: z.string() }),
   z.object({ type: z.literal('time-after'), time: z.string() }),
   z.object({ type: z.literal('time-before'), time: z.string() }),

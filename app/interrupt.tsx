@@ -7,7 +7,7 @@
  * styling, no flashing, no countdown shouting.
  */
 
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
@@ -24,7 +24,10 @@ import { CurrencyChip } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { planForSealedEvent } from '../src/domain/selectors';
 import { systemLineFor } from '../src/domain/lines';
+import { dateKey } from '../src/engine/timers';
+import { usageFactsFor } from '../src/engine/world';
 import { haptics } from '../src/services/haptics';
+import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, spacing } from '../src/theme/tokens';
 
@@ -47,18 +50,17 @@ export default function InterruptScreen(): React.ReactElement {
   const quest = event?.quest;
   // design.md 15.4 — the System line carries a fact. The plan writes it;
   // code derives it from the condition when the plan did not.
-  const systemLine = systemLineFor(event);
+  // The usage facts belong to one day, so a stale reading cannot put
+  // yesterday's minutes in today's line.
+  const facts = usageFactsFor(state, dateKey(new Date()));
+  const systemLine = systemLineFor(event, facts);
 
   const ripple = useSharedValue(0);
 
   // The interrupt can be opened from a notification when the app was dead,
   // so there may be nothing to go back to. The Space is the way home.
   const leave = useCallback(() => {
-    if (router.canGoBack()) {
-      router.back();
-      return;
-    }
-    router.replace('/');
+    leaveScreen('/');
   }, []);
 
   useEffect(() => {

@@ -78,6 +78,33 @@ export function jaccardSimilarity(a: string, b: string): number {
 
 const isValidClock = (value: string): boolean => /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 
+/**
+ * The clock inside a condition, if it has one.
+ *
+ * Code reads these clocks when the day runs. A condition with a broken
+ * clock never holds, and the event it belongs to never fires. The plan
+ * needs to be told.
+ */
+function conditionClockIssue(
+  condition: Plan['contingencies'][number]['condition'] | undefined,
+): string | undefined {
+  if (!condition) return undefined;
+  switch (condition.type) {
+    case 'time-after':
+    case 'time-before':
+      return isValidClock(condition.time) ? undefined : 'Condition times must be HH:mm';
+    case 'all-quests-done-by':
+      return isValidClock(condition.time) ? undefined : 'Condition times must be HH:mm';
+    case 'scroll-minutes-after':
+    case 'idle-minutes-after':
+      return isValidClock(condition.after) ? undefined : 'Condition times must be HH:mm';
+    case 'completion-count':
+      return isValidClock(condition.before) ? undefined : 'Condition times must be HH:mm';
+    default:
+      return undefined;
+  }
+}
+
 function sumRewards(rewards: QuestReward[]): QuestReward {
   return rewards.reduce(
     (acc, reward) => ({
@@ -213,6 +240,15 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
       issues.push({
         path: `wakeTriggers.${trigger.id}.condition`,
         message: 'A wake trigger cannot be always true. It would rewrite the day at once',
+        severity: 'error',
+      });
+    }
+    // The clock inside the condition is read when the day runs.
+    const clockIssue = conditionClockIssue(trigger.condition);
+    if (clockIssue) {
+      issues.push({
+        path: `wakeTriggers.${trigger.id}.condition`,
+        message: clockIssue,
         severity: 'error',
       });
     }
@@ -420,6 +456,16 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
         severity: 'error',
       });
     }
+    // The condition clocks are read by code when the day runs. A broken
+    // clock means the event never fires and nobody can say why.
+    const clockIssue = conditionClockIssue(interrupt.condition);
+    if (clockIssue) {
+      issues.push({
+        path: `sealed.${interrupt.id}.condition`,
+        message: clockIssue,
+        severity: 'error',
+      });
+    }
   }
 
   const totalQuestions = plan.questionCards.length + plan.sealed.filter((event) => event.kind === 'question').length;
@@ -464,6 +510,15 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
       issues.push({
         path: `contingencies.${rule.id}.effect.refId`,
         message: 'Contingency points at something that does not exist in this plan',
+        severity: 'error',
+      });
+    }
+    // The clock inside the condition is read when the day runs.
+    const clockIssue = conditionClockIssue(rule.condition);
+    if (clockIssue) {
+      issues.push({
+        path: `contingencies.${rule.id}.condition`,
+        message: clockIssue,
         severity: 'error',
       });
     }

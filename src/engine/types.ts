@@ -171,6 +171,7 @@ export type ContingencyCondition =
   | { type: 'all-quests-done-by'; time: string }
   | { type: 'quest-completed'; questId: string }
   | { type: 'scroll-minutes-after'; minutes: number; after: string }
+  | { type: 'idle-minutes-after'; minutes: number; after: string }
   | { type: 'completion-count'; count: number; before: string }
   | { type: 'time-after'; time: string }
   | { type: 'time-before'; time: string }

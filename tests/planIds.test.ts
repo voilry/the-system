@@ -184,6 +184,7 @@ describe('a day that is rewritten', () => {
     state = evaluateSealedEvents(state, {
       now: AT(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });

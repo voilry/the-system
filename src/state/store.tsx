@@ -48,6 +48,9 @@ import {
   declineQuest,
   expireQuests,
   markMissedDays,
+  modeChangeAllowed,
+  noteSignal,
+  noteUsage,
   partialQuest,
   pullGate,
   buyMarketItem,
@@ -61,7 +64,9 @@ import {
   setOverride,
   updateProfile,
   updateSettings,
+  usageFactsFrom,
   type MarketPurchaseResult,
+  type ModeChangeResult,
   type WorldState,
 } from '../engine/world';
 import { buildStarterPlan } from '../engine/starterPlan';
@@ -121,7 +126,14 @@ export interface StoreValue {
     closeDay: (date: string, debrief: DebriefInput | undefined) => Promise<void>;
     pullGate: (rng?: Rng) => boolean;
     buyMarketItem: (itemId: string) => MarketPurchaseResult;
-    setMode: (mode: WorldState['profile']['mode']) => void;
+    /**
+     * Change the mode.
+     *
+     * plan.md 8: a hard mode locks for seven days. The action says whether
+     * the change was taken, so the screen can tell the user instead of
+     * closing on a tap that did nothing.
+     */
+    setMode: (mode: WorldState['profile']['mode']) => ModeChangeResult;
     setPersona: (persona: WorldState['profile']['persona']) => void;
     /** plan.md 14.2 — the user overrides the rules of the day. */
     setOverride: (override: WorldState['settings']['override']) => void;
@@ -149,6 +161,15 @@ export interface StoreValue {
      * A signal the user turned off here stays off.
      */
     syncSignals: () => Promise<void>;
+    /**
+     * Read the shared usage digest.
+     *
+     * plan.md 7.3 and 14.1: the System catches the user scrolling, and code
+     * compresses the usage into a digest before anything else sees it. The
+     * read happens when the app comes back to the foreground, so nothing is
+     * collected in the background.
+     */
+    syncUsage: () => Promise<void>;
   };
 }
 
@@ -201,6 +222,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
   // The permission read runs once at a time. The Space and the Settings
   // screen both listen for the foreground, and they ask the same question.
   const syncRef = useRef<Promise<void> | null>(null);
+  // The usage read runs once at a time, for the same reason.
+  const usageRef = useRef<Promise<void> | null>(null);
 
   // The mirrors are advanced inside `update`, `setMemory` and `setProvider`
   // and during hydration, so no effect needs to copy the rendered values
@@ -368,6 +391,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
     reviewingRef.current = true;
     void (async () => {
       try {
+        // plan.md 14.1 — the review coming due is a signal, with a reason
+        // for the run.
+        update((previous) =>
+          noteSignal(previous, 'weekly_review_due', `${daysSinceReview} days since the last review`, Date.now()),
+        );
         const result = await runWeeklyReview({
           state: stateRef.current,
           settings: providerRef.current,
@@ -607,7 +635,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         const daysMissed = current.missedTally?.dates.length ?? 0;
         const usage = await collectUsageDigest(date, settings.sharedUsage);
         const health = await collectHealthDigest(settings.sharedHealth);
-        update((previous) => closeDay(previous, date, debrief, now(), { usage, health, daysMissed }).state);
+        update((previous) => {
+          let next = closeDay(previous, date, debrief, now(), { usage, health, daysMissed }).state;
+          // plan.md 14.1 — the shared signals are events with a reason for
+          // the run. The health digest was read; the day knows it.
+          if (health) {
+            next = noteSignal(next, 'health_data_synced', 'the health summary was read', now());
+          }
+          // The user's own words are a message to the System.
+          const note = debrief?.note?.trim();
+          if (note) {
+            next = noteSignal(next, 'user_message', 'the user wrote a note', now());
+          }
+          return next;
+        });
       },
       pullGate: (rng) => {
         // The result is computed from the live world, not from a setState
@@ -625,11 +666,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         if (result.state !== current) update(() => result.state);
         return result;
       },
-      setMode: (mode) =>
-        update((previous) => {
-          const key = dateKey(new Date(now()));
-          return setMode(previous, mode, key);
-        }),
+      setMode: (mode) => {
+        const current = stateRef.current;
+        const key = dateKey(new Date(now()));
+        const check = modeChangeAllowed(current, mode, key);
+        if (!check.allowed) {
+          return {
+            ok: false,
+            state: current,
+            until: check.until,
+            error: check.until
+              ? `The mode is locked until ${check.until}. Going up is always instant.`
+              : 'The mode is locked for seven days.',
+          };
+        }
+        const next = setMode(current, mode, key);
+        if (next !== current) update(() => next);
+        return { ok: true, state: next };
+      },
       setPersona: (persona) => update((previous) => setPersona(previous, persona)),
       setOverride: (override) => {
         update((previous) => setOverride(previous, override));
@@ -773,6 +827,36 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         syncRef.current = promise;
         void promise.finally(() => {
           if (syncRef.current === promise) syncRef.current = null;
+        });
+        return promise;
+      },
+      /**
+       * Read the shared usage digest.
+       *
+       * The digest is a summary: minutes in social apps and the longest
+       * stretch without use. The facts go into the world so the sealed
+       * conditions and the day's signals read the same numbers.
+       */
+      syncUsage: () => {
+        // One read at a time. The Space and the Settings screen both listen
+        // for the foreground, and they ask the same question.
+        if (usageRef.current) return usageRef.current;
+        const promise = (async () => {
+          const current = stateRef.current;
+          // A signal the user did not share is never read.
+          if (!current.settings.sharedUsage) return;
+          const today = dateKey(new Date(now()));
+          const usage = await collectUsageDigest(today, true);
+          if (!usage) return;
+          // The facts are stamped with the day they belong to, so a stale
+          // reading can never answer a condition about a later day.
+          const facts = usageFactsFrom(usage, now(), today);
+          if (!facts) return;
+          update((previous) => noteUsage(previous, facts, now()));
+        })();
+        usageRef.current = promise;
+        void promise.finally(() => {
+          if (usageRef.current === promise) usageRef.current = null;
         });
         return promise;
       },

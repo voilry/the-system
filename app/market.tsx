@@ -17,6 +17,7 @@ import { Sheet } from '../src/components/Forms';
 import { Text } from '../src/components/Text';
 import type { MarketStockItem } from '../src/engine/types';
 import { formatDayKey } from '../src/engine/timers';
+import { marketItemSupported } from '../src/engine/world';
 import { useStore } from '../src/state/store';
 import { colors, radii, sizes, spacing } from '../src/theme/tokens';
 
@@ -53,13 +54,45 @@ function currencyWord(currency: MarketStockItem['currency']): string {
   return 'shards';
 }
 
+/**
+ * What the user gets, in one line, after the purchase.
+ *
+ * A purchase that closes the sheet and changes nothing on screen reads as
+ * a broken button. The line says what the coin did.
+ */
+function boughtLine(item: MarketStockItem): string {
+  switch (item.type) {
+    case 'streak-shield':
+      return 'One shield. The next missed day is absorbed.';
+    case 'quest-reroll':
+      return 'The quest is the smaller one now.';
+    case 'rest-day-pass':
+      return 'The unfinished quests are withdrawn. No stakes.';
+    case 'xp-boost':
+      return 'The boost is running.';
+    case 'cooldown-lift':
+      return 'The cooldown is lifted.';
+    case 'shard-exchange':
+      return 'The Gate gave something up.';
+    case 'access-unlock':
+    default:
+      return 'Bought.';
+  }
+}
+
 export default function MarketScreen(): React.ReactElement {
   const { state, actions } = useStore();
   const [tab, setTab] = useState<'gates' | 'shop'>('shop');
   const [buying, setBuying] = useState<MarketStockItem | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
 
-  const stock = useMemo(() => state.marketStock, [state.marketStock]);
+  const stock = useMemo(
+    // The shelf only shows what the code can deliver. An item the code
+    // cannot hand over is not a product, and a product the user cannot buy
+    // is a lie.
+    () => state.marketStock.filter(marketItemSupported),
+    [state.marketStock],
+  );
 
   const canAfford = (item: MarketStockItem): boolean => {
     if (item.currency === 'gold') return state.economy.gold >= item.price;
@@ -70,12 +103,13 @@ export default function MarketScreen(): React.ReactElement {
   const buy = () => {
     if (!buying) return;
     const result = actions.buyMarketItem(buying.id);
+    const bought = buying;
     setBuying(undefined);
     if (!result.ok) {
       setNotice(result.error ?? 'The purchase did not go through.');
       return;
     }
-    setNotice(undefined);
+    setNotice(boughtLine(bought));
   };
 
   return (

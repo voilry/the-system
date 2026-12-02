@@ -12,13 +12,16 @@ import {
   answerQuestion,
   applyWeeklyReview,
   buyMarketItem,
+  clearPendingTitle,
   closeDay,
   completeQuest,
   declineInterrupt,
   declineQuest,
   evaluateSealedEvents,
   markMissedDays,
+  modeChangeAllowed,
   pullGate,
+  setMode,
   setOverride,
   skipQuestion,
   startQuest,
@@ -202,6 +205,7 @@ describe('sealed events', () => {
     state = evaluateSealedEvents(state, {
       now: new Date(2026, 0, 1, 13, 30).getTime(),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -227,6 +231,7 @@ describe('sealed events', () => {
     state = evaluateSealedEvents(state, {
       now: new Date(2026, 0, 1, 23, 45).getTime(),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -257,6 +262,7 @@ describe('sealed events', () => {
     state = evaluateSealedEvents(state, {
       now: new Date(2026, 0, 1, 10, 0).getTime(),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -289,6 +295,7 @@ describe('sealed events', () => {
     state = evaluateSealedEvents(state, {
       now: new Date(2026, 0, 1, 10, 0).getTime(),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -308,6 +315,7 @@ describe('sealed events', () => {
     state = evaluateSealedEvents(state, {
       now: new Date(2026, 0, 1, 10, 0).getTime(),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -369,6 +377,7 @@ describe('question cards', () => {
     state = evaluateSealedEvents(state, {
       now: new Date(2026, 0, 1, 10, 0).getTime(),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -476,6 +485,7 @@ describe('the user override', () => {
     state = evaluateSealedEvents(state, {
       now: at(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -504,6 +514,7 @@ describe('the user override', () => {
     state = evaluateSealedEvents(state, {
       now: at(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -512,6 +523,7 @@ describe('the user override', () => {
     state = evaluateSealedEvents(state, {
       now: at(18, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -524,6 +536,7 @@ describe('the user override', () => {
     state = evaluateSealedEvents(state, {
       now: at(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -533,6 +546,7 @@ describe('the user override', () => {
     state = evaluateSealedEvents(state, {
       now: at(13, 35),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -566,6 +580,7 @@ describe('the mid-day wake', () => {
     const trigger = wakeTriggerFiring(state, {
       now: at(12, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -577,6 +592,7 @@ describe('the mid-day wake', () => {
     const trigger = wakeTriggerFiring(state, {
       now: at(9, 0),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -589,6 +605,7 @@ describe('the mid-day wake', () => {
     const trigger = wakeTriggerFiring(state, {
       now: at(12, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -601,6 +618,7 @@ describe('the mid-day wake', () => {
     const trigger = wakeTriggerFiring(state, {
       now: at(12, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -771,6 +789,37 @@ describe('the market', () => {
   });
 });
 
+describe('the mode lock', () => {
+  it('locks a hard mode for seven days', () => {
+    // plan.md 8 — once the user picks Hard or No Mercy they cannot drop
+    // down for seven days.
+    let state = setMode(createWorld(NOW), 'hard', '2026-01-01');
+    expect(state.profile.mode).toBe('hard');
+    expect(state.profile.modeLockedUntil).toBe('2026-01-08');
+
+    // The refusal is visible, not silent.
+    const check = modeChangeAllowed(state, 'standard', '2026-01-03');
+    expect(check.allowed).toBe(false);
+    expect(check.until).toBe('2026-01-08');
+    expect(setMode(state, 'standard', '2026-01-03').profile.mode).toBe('hard');
+  });
+
+  it('lets the user go up at once', () => {
+    let state = setMode(createWorld(NOW), 'hard', '2026-01-01');
+    state = setMode(state, 'no-mercy', '2026-01-02');
+    expect(state.profile.mode).toBe('no-mercy');
+    expect(modeChangeAllowed(state, 'hard', '2026-01-02').allowed).toBe(false);
+  });
+
+  it('lets the user down once the lock is over', () => {
+    let state = setMode(createWorld(NOW), 'no-mercy', '2026-01-01');
+    state = setMode(state, 'standard', '2026-01-09');
+    expect(state.profile.mode).toBe('standard');
+    // The lock does not follow the user into a soft mode.
+    expect(state.profile.modeLockedUntil).toBeUndefined();
+  });
+});
+
 describe('the weekly review', () => {
   it('writes the needs map and the stats down', () => {
     const state = start();
@@ -787,5 +836,37 @@ describe('the weekly review', () => {
     expect(next.stats[0]?.value).toBe(4);
     expect(next.titles[0]?.name).toBe('Dawn Runner');
     expect(next.lastReviewAt).toBe('2026-01-08');
+  });
+
+  it('holds a new title until the user has seen it', () => {
+    // plan.md 20 — the title-unlock window is a screen of its own.
+    const state = start();
+    const next = applyWeeklyReview(
+      state,
+      { titles: [{ id: 't1', name: 'Dawn Runner', description: 'Ran before six.' }] },
+      '2026-01-08',
+    );
+    expect(next.pendingTitle?.name).toBe('Dawn Runner');
+
+    // The moment ends, the title goes into the list and stays there.
+    const shown = clearPendingTitle(next);
+    expect(shown.pendingTitle).toBeUndefined();
+    expect(shown.titles[0]?.name).toBe('Dawn Runner');
+  });
+
+  it('does not hold a title the user already has', () => {
+    const state = start();
+    const first = applyWeeklyReview(
+      state,
+      { titles: [{ id: 't1', name: 'Dawn Runner', description: 'Ran before six.' }] },
+      '2026-01-08',
+    );
+    const second = applyWeeklyReview(
+      clearPendingTitle(first),
+      { titles: [{ id: 't1', name: 'Dawn Runner', description: 'Ran before six.' }] },
+      '2026-01-15',
+    );
+    expect(second.pendingTitle).toBeUndefined();
+    expect(second.titles).toHaveLength(1);
   });
 });

@@ -172,6 +172,21 @@ the history survives context loss.*
 | B-156 | engine/timers | A day closed in the past planned for a day in the past | Fixed |
 | B-157 | services/notifications | The interrupt id went into the query unescaped | Fixed |
 | B-158 | app/interrupt | The interrupt screen could not be left after a cold start | Fixed |
+| B-159 | hooks/lifecycle | The scroll condition could never fire | Fixed |
+| B-160 | engine/types, engine/world | There was no way to write an idle interrupt | Fixed |
+| B-161 | domain/lines | The System line named the threshold, not the truth | Fixed |
+| B-162 | engine/world, state/store | Four of the fifteen signals were never emitted | Fixed |
+| B-163 | engine/validator | A broken clock inside a condition was never checked | Fixed |
+| B-164 | engine/world, hooks/lifecycle | Yesterday's minutes answered today's condition | Fixed |
+| B-165 | engine/economy | The weekly cap never reset | Fixed |
+| B-166 | engine/market | The market did not take the banked gold with the gold | Fixed |
+| B-167 | engine/economy | A penalty could take the gold below zero | Fixed |
+| B-168 | app/settings, state/store | A refused mode change was silent | Fixed |
+| B-169 | services/signals | The usage digest of a day closed late covered three days | Fixed |
+| B-170 | app/market | A purchase gave no confirmation | Fixed |
+| B-171 | app/market | The shelf showed items the code could not deliver | Fixed |
+| B-172 | app/gate, services/navigation | The Gate could strand the user, and ignored reduced motion | Fixed |
+| B-173 | engine/world, app/index | The title-unlock window was never built | Fixed |
 
 ---
 
@@ -3575,5 +3590,338 @@ which did nothing, and the user was stuck on the interrupt screen.
 cannot.
 
 **Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-159 — The scroll condition could never fire
+
+**File:** `src/hooks/useAppLifecycle.ts`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** A plan could seal an interrupt on "the user has been scrolling
+for 45 minutes". It never fired. The engine compared the real minutes
+against the threshold and the minutes were always zero, because the usage
+digest was only read when the day closed.
+
+**Root cause.** The engine had the condition and the context field for it,
+but nothing ever filled the field. The one line that the whole feature rests
+on was a hardcoded zero.
+
+**Fix.** The digest is read when the app comes back to the foreground — the
+moment the user was away is the moment the minutes exist. The facts go into
+the world (`WorldState.usage`) and the day loop and the sealed conditions
+read the same numbers.
+
+**Verification.** `npx tsc --noEmit`; a test fires the interrupt on the real
+minutes and shows that it stays quiet below the threshold.
+
+---
+
+## B-160 — There was no way to write an idle interrupt
+
+**File:** `src/engine/types.ts`, `src/engine/planSchema.ts`,
+`src/engine/world.ts`, `src/domain/lines.ts`, `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §7.3 names the line that makes the System eerie: "You
+have been idle for 47 minutes". The app could not say it. The condition
+types had no idle condition, so the plan had no way to ask for one, and the
+derived line had no way to produce it.
+
+**Root cause.** The condition set stopped at scrolling. The idle fact was in
+the digest the whole time — `longestIdleMinutes` — with nothing reading it.
+
+**Fix.** A new condition, `idle-minutes-after`, joins the set. Code
+evaluates it from the digest, and the prompt tells the planner it exists.
+The line it opens with is written from the real number.
+
+**Verification.** `npx tsc --noEmit`; a test fires the interrupt on the real
+idle minutes.
+
+---
+
+## B-161 — The System line named the threshold, not the truth
+
+**File:** `src/domain/lines.ts`, `src/services/interrupts.ts`
+**Status:** Fixed
+
+**Symptom.** An interrupt on "45 minutes of scrolling" opened with "You have
+been scrolling for 45 minutes" — even when the phone knew the user had been
+scrolling for 63. The line was a fact about the plan, not about the user.
+
+**Root cause.** The derived line read the threshold out of the condition,
+and the plan's own line was allowed to win over it.
+
+**Fix.** When the condition is about the user's usage, code owns the number.
+The line is written from the facts the phone has, and the plan's line cannot
+override it.
+
+**Verification.** `npx tsc --noEmit`; a test checks that the real number wins
+over the authored one.
+
+---
+
+## B-162 — Four of the fifteen signals were never emitted
+
+**File:** `src/engine/world.ts`, `src/hooks/useAppLifecycle.ts`,
+`src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** plan.md §14.1 lists fifteen signals. Eight of them were ever
+written. `app_opened`, `idle_detected`, `scroll_threshold_hit`,
+`health_data_synced`, `weekly_review_due` and `user_message` were types
+with no producer, so the planner never saw them and the day's event log was
+half empty.
+
+**Root cause.** The signal types were declared with the rest of the state,
+and the emitters were added one by one as the features that needed them
+landed. The ones without a feature kept their names.
+
+**Fix.** Every signal has a producer now. The app opening, the health
+summary being read, the review coming due and the user's own note are all
+recorded with a reason for the run, and the usage facts write the two
+computed ones when the line is crossed.
+
+**Verification.** `npx tsc --noEmit`; a test checks that the usage signals
+are written once, at the crossing.
+
+---
+
+## B-163 — A broken clock inside a condition was never checked
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The validator checked the clock of every window, every quest
+deadline and every interrupt, but not the clock inside a condition. A
+condition with `"after": "25:00"` never held, so the event it belonged to
+never fired, and nothing said why.
+
+**Root cause.** The condition was added to the schema after the clock checks
+were written, and the check was not repeated for it.
+
+**Fix.** One helper reads the clock out of a condition, and the validator
+uses it for sealed events, contingencies and wake triggers.
+
+**Verification.** `npx tsc --noEmit`; tests for a sealed event and a
+contingency with a broken clock.
+
+---
+
+## B-164 — Yesterday's minutes answered today's condition
+
+**File:** `src/engine/world.ts`, `src/hooks/useAppLifecycle.ts`,
+`app/interrupt.tsx`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The usage facts were one pair of numbers with no day attached.
+When the day turned over while the app was in the background, the first
+condition check of the new morning read yesterday's minutes: an interrupt
+on "45 minutes of scrolling" could fire at eight in the morning because the
+user had scrolled yesterday, and the System's line would name yesterday's
+number as if it were today's.
+
+**Root cause.** The digest is a per-day summary, but the facts that came out
+of it were stored as a bare reading. The day was read from the clock at the
+moment of the read and then thrown away.
+
+**Fix.** The facts carry the day they belong to. A condition only sees the
+facts of the day it is running in, the crossing test treats a new day as a
+fresh history, and the System's line only quotes today's minutes.
+
+**Verification.** `npx tsc --noEmit`; tests show that a reading from one day
+does not answer a condition for another, and that each day crosses the line
+on its own.
+
+---
+
+## B-165 — The weekly cap never reset
+
+**File:** `src/engine/economy.ts`
+**Status:** Fixed
+
+**Symptom.** The weekly loss cap is a fraction of what the user had banked
+at the start of the week. The counters were never cleared, so the losses of
+the first week of January were still counted in the first week of February.
+The new week's room was smaller than the rules said, and a user in a bad
+week found the System taking more than the cap allowed.
+
+**Root cause.** The reset compared the week key with itself. The line above
+had already copied the new week key into the state, so the comparison could
+never be true and the branch was dead code.
+
+**Fix.** The comparison is against the week the economy was actually in. A
+new week starts with a clean sheet.
+
+**Verification.** `npx tsc --noEmit`; a test misses a day in one week and
+again in the next, and the second week's loss is counted on its own.
+
+---
+
+## B-166 — The market did not take the banked gold with the gold
+
+**File:** `src/engine/market.ts`
+**Status:** Fixed
+
+**Symptom.** The gold spent in the market was still counted as banked. The
+user paid 900 coins for a streak shield and the System still believed they
+had 1000 coins in the bank, so the next missed day cut against money that
+was already gone.
+
+**Root cause.** The banked gold is a copy of the gold in hand, and every
+other place that changed the gold kept the copy in step. The market was the
+one place that moved the gold without moving the copy.
+
+**Fix.** A coin spent in the market leaves the bank with it.
+
+**Verification.** `npx tsc --noEmit`; a test buys something and checks the
+bank.
+
+---
+
+## B-167 — A penalty could take the gold below zero
+
+**File:** `src/engine/economy.ts`
+**Status:** Fixed
+
+**Symptom.** A missed day in Hard or No Mercy could leave the user with
+negative gold. The XP is clamped to the level floor so climbing out stays
+possible, but the gold had no clamp: the loss was bounded by the weekly
+cap, never by what the user actually had.
+
+**Root cause.** The clamp on the XP was written because the XP has a floor.
+The gold has no floor, and it was assumed the penalty would never be bigger
+than the gold — an assumption the stale bank broke.
+
+**Fix.** The loss takes what is there and stops. The gold never goes into
+debt.
+
+**Verification.** `npx tsc --noEmit`; a test cuts against a stale bank and
+checks the gold stays at zero or above.
+
+---
+
+## B-168 — A refused mode change was silent
+
+**File:** `app/settings.tsx`, `src/state/store.tsx`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** In Hard mode, tapping Standard in the settings did nothing.
+The sheet closed, the mode stayed Hard, and nothing said why. The lock-in
+is a rule, not a glitch, and the user has to be told it is a rule.
+
+**Root cause.** The engine refused the change by returning the state
+unchanged, and the action had no way to say so. The screen closed on the
+tap either way.
+
+**Fix.** The action reports the answer, and the sheet stays open with the
+reason and the day the lock runs out. The mode row itself says how long a
+hard mode holds.
+
+**Verification.** `npx tsc --noEmit`; tests for the lock, for going up at
+once and for the day the lock ends.
+
+---
+
+## B-169 — The usage digest of a day closed late covered three days
+
+**File:** `src/services/signals.ts`
+**Status:** Fixed
+
+**Symptom.** A day the user left open and came back to days later was
+settled with a usage digest that ran from the start of that day until now.
+The scroll minutes of the closed day were the minutes of every day in
+between, so the digest said the user scrolled for six hours on a day they
+never touched the phone.
+
+**Root cause.** The window had a start but no end: it ran to the current
+moment, whatever day that was.
+
+**Fix.** The window is the day itself. It starts at midnight and ends at
+the next midnight, and no later than now.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-170 — A purchase gave no confirmation
+
+**File:** `app/market.tsx`
+**Status:** Fixed
+
+**Symptom.** Buying something closed the sheet and changed nothing on
+screen. The coin was spent, the effect was applied, and the user had no way
+to know it worked.
+
+**Root cause.** The screen had a line for a failed purchase and none for a
+successful one.
+
+**Fix.** A successful purchase says what the coin did, in one line.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-171 — The shelf showed items the code could not deliver
+
+**File:** `app/market.tsx`
+**Status:** Fixed
+
+**Symptom.** A market item the code has no delivery for — an access unlock,
+before chains exist — was listed with a price like any other. The user
+could open it, press Buy and be told it could not be delivered. The
+validator rejects such an item in a new plan, but an old save or a
+hand-made one still held it.
+
+**Root cause.** The screen showed the shelf as it was stored instead of the
+shelf as it could be sold.
+
+**Fix.** The shelf only shows what the code can hand over.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-172 — The Gate could strand the user, and ignored reduced motion
+
+**File:** `app/gate.tsx`, `src/services/navigation.ts`
+**Status:** Fixed
+
+**Symptom.** The Gate left the screen with `router.back()`. With nothing
+behind it, the tap did nothing and the user stayed on a screen with no way
+out. Releasing the hold early also animated the pill back with a timing
+animation even when the system asked for reduced motion.
+
+**Root cause.** Each screen wrote its own way out, and only the interrupt
+screen knew that a screen can be opened with no history behind it.
+
+**Fix.** One helper leaves a screen: back when there is somewhere to go
+back to, the Space when there is not. The Gate uses it, and the release
+snaps the pill back when motion is reduced.
+
+**Verification.** `npx tsc --noEmit`.
+
+---
+
+## B-173 — The title-unlock window was never built
+
+**File:** `src/engine/world.ts`, `app/index.tsx`
+**Status:** Fixed
+
+**Symptom.** plan.md §20 lists the title-unlock window as a screen of its
+own. The weekly review could earn a title, the title appeared in a list on
+the profile screen, and nothing else happened. The user never found out
+that the System had named them.
+
+**Root cause.** The review wrote the title down and stopped there. The
+screen was never built.
+
+**Fix.** A new title waits in the world until the user has seen it. The
+Space opens the window — the title, what it means, and nothing else — and
+the title moves into the list when the window closes. The wait lives in the
+state, so the moment plays once and cannot be replayed by a restart.
+
+**Verification.** `npx tsc --noEmit`; tests for the wait, for the clear and
+for a title the user already has.
 
 

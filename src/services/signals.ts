@@ -17,6 +17,11 @@ import { readHealthSummary, readUsageDigest } from '../native';
  * The usage digest: six categories of minutes, never an app list. The
  * package names are folded into categories inside the native module and do
  * not cross the bridge.
+ *
+ * The window is the day itself. A day that is closed late — the user was
+ * away and the System settles the day they left open — must not read the
+ * usage of the days in between, or the day's scroll minutes would be the
+ * minutes of three days.
  */
 export async function collectUsageDigest(
   date: string,
@@ -25,7 +30,8 @@ export async function collectUsageDigest(
   if (!shared) return undefined;
 
   const start = new Date(`${date}T00:00:00`).getTime();
-  const end = Date.now();
+  // The day ends at the next midnight, and no later than now.
+  const end = Math.min(new Date(`${date}T23:59:59.999`).getTime(), Date.now());
   if (!Number.isFinite(start) || end <= start) return undefined;
 
   const raw = await readUsageDigest(start, end);

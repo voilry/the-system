@@ -52,6 +52,7 @@ export default function SettingsScreen(): React.ReactElement {
   const [letter, setLetter] = useState(state.profile.letter);
   const [goalsText, setGoalsText] = useState(state.profile.goals.join('\n'));
   const [modeOpen, setModeOpen] = useState(false);
+  const [modeNote, setModeNote] = useState<string | undefined>(undefined);
   const [personaOpen, setPersonaOpen] = useState(false);
   const [closeTimeOpen, setCloseTimeOpen] = useState(false);
   const [wakeTimeOpen, setWakeTimeOpen] = useState(false);
@@ -401,11 +402,23 @@ export default function SettingsScreen(): React.ReactElement {
             detail="Going up is instant. Hard modes lock for seven days."
             selected={state.profile.mode === option.id}
             onPress={() => {
-              actions.setMode(option.id);
-              setModeOpen(false);
+              const result = actions.setMode(option.id);
+              // A refused change stays open and says why. A tap that does
+              // nothing is worse than no tap at all.
+              if (result.ok) {
+                setModeOpen(false);
+                setModeNote(undefined);
+                return;
+              }
+              setModeNote(result.error);
             }}
           />
         ))}
+        {modeNote ? (
+          <Text variant="caption" color={colors['text-2']} style={styles.modeNote}>
+            {modeNote}
+          </Text>
+        ) : null}
         <View style={styles.sheetSpacer} />
       </Sheet>
 
@@ -562,5 +575,9 @@ const styles = StyleSheet.create({
   },
   sheetSpacer: {
     height: spacing.x4,
+  },
+  modeNote: {
+    paddingHorizontal: spacing.x4,
+    paddingTop: spacing.x2,
   },
 });

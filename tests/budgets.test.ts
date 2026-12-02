@@ -99,6 +99,7 @@ describe('the ledger of the live day', () => {
     state = evaluateSealedEvents(state, {
       now: AT(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -121,6 +122,7 @@ describe('the ledger of the live day', () => {
     state = evaluateSealedEvents(state, {
       now: AT(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -142,6 +144,7 @@ describe('the ledger of the live day', () => {
     state = evaluateSealedEvents(state, {
       now: AT(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -163,6 +166,7 @@ describe('the ledger of the live day', () => {
     state = evaluateSealedEvents(state, {
       now: AT(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -185,6 +189,7 @@ describe('the ledger of the live day', () => {
     state = evaluateSealedEvents(state, {
       now: AT(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -204,6 +209,7 @@ describe('the ledger of the live day', () => {
     state = evaluateSealedEvents(state, {
       now: AT(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -215,6 +221,7 @@ describe('the ledger of the live day', () => {
     state = evaluateSealedEvents(state, {
       now: AT(13, 40),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });
@@ -234,6 +241,7 @@ describe('the ledger of the live day', () => {
       state = evaluateSealedEvents(state, {
         now: AT(13, 30),
         scrollMinutes: 0,
+        idleMinutes: 0,
         completions: 0,
         streak: 0,
       });
@@ -271,6 +279,7 @@ describe('the rewrite of a day', () => {
     state = evaluateSealedEvents(state, {
       now: AT(13, 30),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });

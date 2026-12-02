@@ -187,8 +187,9 @@ Every file, with a one-line purpose.
 | `src/services/notifications.ts` | Channels, the morning notice, the open-day notice, the interrupt notice, tap handling. |
 | `src/services/haptics.ts` | The one place a haptic is fired. Owns the on/off preference so the Settings switch is honest. |
 | `src/services/scheduler.ts` | The background auto-run task that closes and plans the night. |
-| `src/services/signals.ts` | Reads the usage and health digests when the day closes. |
+| `src/services/signals.ts` | Reads the usage and health digests when the day closes. The usage window is the day itself. |
 | `src/services/interrupts.ts` | Delivers an interrupt: native overlay, then route, then notification. |
+| `src/services/navigation.ts` | The one way out of a screen: back when there is history, the Space when there is not. |
 
 ### `src/components/` — the design system
 
@@ -288,7 +289,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 6.5 Random-time behaviour | done | Sealed events carry a window; code rolls the exact moment inside it. |
 | 7.1 Quests | done | Full anatomy, eight states, two timer kinds, quiet-hour pausing, three verification methods. A finish-by quest shows its deadline, not its length, and the two-minute version has its own two-minute clock. |
 | 7.2 Dungeons | done | 2–5 floors, boss last, one active dungeon, collapse and reopen. The floor lock lives in the engine, so a locked floor cannot be accepted or started by any path. |
-| 7.3 Hidden, event and interrupt quests | done | Sealed events, contingencies, interrupt cap, decline cooldown, quiet hours, native overlay delivery. A sealed quest is a quest like any other once it is revealed: it can be accepted, run, completed and paid, and it counts in the day it belongs to. All three kinds of sealed event fire on their own schedule when they have no rule. |
+| 7.3 Hidden, event and interrupt quests | done | Sealed events, contingencies, interrupt cap, decline cooldown, quiet hours, native overlay delivery. A sealed quest is a quest like any other once it is revealed: it can be accepted, run, completed and paid, and it counts in the day it belongs to. All three kinds of sealed event fire on their own schedule when they have no rule. The usage conditions — scrolling and idling — are evaluated against the real minutes the phone read, and the System line names the real number. |
 | 7.4 Question cards | done | Five input types, hidden learning reason, daily cap, a real delivery path: the plan's cards are queued on activation, the Space shows them over the top, and a skipped card is never asked again. A card that was already waiting survives a rewrite. |
 | 7.5 Stats, ranks, classes and titles | done | Ranks from the code curve; stat evidence is declared; at most one stat per week is enforced by the cap. The first stats come from the awakening distillation, so they exist from day one. |
 | 7.6 Personas and voice | done | The System, Sarcastic and Cute; style guides in `core/personas/`. The pre-written reply lines (plan.md 6.1) are picked and shown when a quest ends: on time, late, partial, streak, personal best or dodged. |
@@ -309,7 +310,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 11. The self-improvement foundation | done | Goals plus feedback, self-monitoring, cues, two-minute versions, identity votes, calibrated difficulty. |
 | 12. The brain: memory and files | done | Folders, file budgets, MAP, section reads, patch writes, handoff notes, read-before-write, read-only `core/`. A patch replaces the whole section, so what is written can be read back, and the logs roll over instead of filling up and dropping a closed day. `src/memory/compact.ts` merges near-duplicate observations and trims the logs. |
 | 13. Frozen versus free | done | The frozen list is enforced in code: bounds, odds, states, budgets, safety floor, tool tiers. A mid-day rewrite cannot push the day over the interrupt or question budget. |
-| 14.1 Signals | done | Every signal type is emitted by the engine, and the day's signals are written into `ops/events.md` when the day closes. |
+| 14.1 Signals | done | Every signal type has a producer now, and the day's signals are written into `ops/events.md` when the day closes. The app opening, the health summary, the review coming due and the user's own note are recorded with a reason for the run; `idle_detected` and `scroll_threshold_hit` are computed by code from the usage, once, at the crossing. |
 | 14.2 States | done | All state enums match the document. The user overrides exist and the System respects them: the stakes are void, the interrupts and questions are held back, the notices stop and the planner writes a lighter day. |
 | 14.3 Budgets | done | Nudges, interrupts, questions, mid-day wakes, quiet hours, rest cadence. The day keeps a ledger of what it has spent (`WorldState.budget`), and the caps live in one place, `DAY_BUDGET_LIMITS`. A budget that is spent stays spent, whatever the plan asked for. |
 | 14.4 Tool permission tiers | done | Free, validated, gated and forbidden, enforced in `src/memory/tools.ts`. The gated tier spends the live day's ledger, so the tool layer and the stage cannot disagree about what the day has left. The free tier can search the memory by meaning and answers with snippets; a hit counts as a read. |
@@ -317,11 +318,11 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 16.1 Android only | done | Usage Access, overlay, exact alarms, Health Connect, battery exemption, offline-first. |
 | 16.2 The AI stack | done | OpenAI-compatible endpoint, JSON-schema mode, caching of the frozen prompt, one call per day. A model on the user's own machine needs no key, so "is there a model" and "is there an API key" are two questions. |
 | 16.3 Small on-device models as stagehands | deviated | The pre-digest uses a deterministic local hashing embedder, not a learned small model. It is offline and free, but it is not a MiniLM. Logged in section 5. |
-| 16.4 Privacy | done | Digests only, on-device usage summaries, explicit signal toggles. |
+| 16.4 Privacy | done | Digests only, on-device usage summaries, explicit signal toggles. The usage digest is read when the app comes back to the foreground and only when the user shared the signal; nothing is collected in the background, and no app list ever crosses the bridge. |
 | 17. Embeddings | deviated | The full embedding pipeline exists (index, cosine search, rebuildable sidecar) but ships a hashed bag-of-words model instead of a downloaded ONNX MiniLM. The search works off it: the index is per line, the fingerprint is a hash of the body, and a hit has to share a word with the question. Logged in section 5. |
 | 18. Failure handling | done | Retry, fallback, tool rejection, missed days, unreachable model, killed auto-run, map drift. |
 | 19. Risks | done | Addressed by the corresponding implementation. |
-| 20. Screens and UI grammar | done | Every listed window exists and renders from the fixed component set. |
+| 20. Screens and UI grammar | done | Every listed window exists and renders from the fixed component set. The title-unlock window opens on the Space when the weekly review earns a title, and the title waits in the state until the user has seen it. |
 | 21. Parked and out of scope | done | Nothing from the parked list was built. |
 | 22. Open decisions | done | Each lean is implemented and logged in section 5. |
 | 23. Validation and build order | in progress | The build order was followed. The hand-simulated chat prototype of step 0 was not run: it needs a human to judge plan quality. |
@@ -491,6 +492,19 @@ Choices the documents did not specify, or where a lean was needed.
 | 114 | The day waits for the wake time, whoever wrote the plan. | The morning setting holds the day until the user is there for it. The rule lives in one helper, so the model's plan, the starter plan and the plan written in the background all behave the same. |
 | 115 | A missed day does not come back. | The next day the user can live is today when the day that was closed is in the past. The arithmetic lives in one helper, so every path that writes the next plan agrees. |
 | 116 | The auto-run settles the day the user left open. | The background worker used to look for a day that was open today. It now closes the last day the user opened, the same one Complete Day would close. |
+| 117 | The phone reads the usage when the app comes back. | The minutes the user spent scrolling exist while the app was in the background. Reading them then is the only moment they mean anything, and it keeps the promise that nothing is collected in the background. |
+| 118 | Code owns the number in a usage line. | The plan wrote the threshold; the phone knows the truth. "You have been scrolling for 47 minutes" has to be 47, not the number the plan hoped for. |
+| 119 | There is a condition for being idle. | plan.md 7.3 names the line that makes the System eerie: "You have been idle for 47 minutes". The fact was in the digest the whole time with nothing reading it. |
+| 120 | Every signal has a producer. | plan.md 14.1 lists fifteen signals. The ones without a feature kept their names and never fired. Now the app opening, the health summary, the review coming due and the user's own note are all recorded with a reason for the run. |
+| 121 | A condition's clock is checked like every other clock. | Code reads these clocks when the day runs. A broken one means the event never fires and nobody can say why, so the validator says it instead. |
+| 122 | The usage facts carry the day they belong to. | The digest is a per-day summary. Yesterday's minutes must never answer today's condition, so the day is part of the facts and a new day starts with a clean history. |
+| 123 | A week starts with a clean sheet. | The weekly cap is a fraction of what the user had banked at the start of the week. Last week's losses do not follow the user into the new one. |
+| 124 | The banked gold follows the gold. | A coin spent in the market is not there to be cut by a missed day. Every place that moves the gold moves the bank with it. |
+| 125 | The gold never goes into debt. | The XP is clamped to the level floor so climbing out stays possible. The gold has no floor, so the loss takes what is there and stops. |
+| 126 | A refused mode change says so. | plan.md 8: a hard mode locks for seven days. The lock-in is a rule, not a glitch, and the sheet stays open with the reason and the day the lock runs out. |
+| 127 | The usage digest is the day's own window. | A day the user left open and came back to days later must not be settled with the minutes of every day in between. The window ends at the next midnight, and no later than now. |
+| 128 | Every screen has the same way out. | A screen can be opened from a notification when the app was dead, so it may have no history behind it. One helper leaves a screen: back when there is somewhere to go, the Space when there is not. |
+| 129 | A new title waits for its window. | plan.md 20 lists the title-unlock window as a screen of its own. The wait lives in the state, so the moment plays once and cannot be replayed by a restart. |
 
 ---
 
@@ -531,7 +545,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. Also clean with `--noUnusedLocals --noUnusedParameters`. |
-| Engine | `npm test` | 307 tests, 17 files, all passing. |
+| Engine | `npm test` | 328 tests, 17 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Re-run after the second audit pass: the export succeeded. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -549,7 +563,7 @@ Choices the documents did not specify, or where a lean was needed.
    the workflow; the log branch and the job summary are not.
 2. **The audit pass continues.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 158 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 173 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen. What is left is
    the on-device pass: the drag gestures, the morning flow, 130% font scale
    and reduced motion.
@@ -594,3 +608,10 @@ Choices the documents did not specify, or where a lean was needed.
     mark lives on the plan, and a day closed in the past plans for today.
     Play one day with the "at the close" setting and one with "in the
     morning", and check that the reveal plays once each time.
+14. The usage conditions are new. With Usage Access granted, scroll for a
+    while in one app, bring the app back to the foreground and check that
+    the day's minutes are read, that a scroll interrupt fires on the real
+    number, and that the line names the real number and not the threshold.
+15. The title-unlock window is new. Let the weekly review run (it needs a
+    provider and seven days of history) and check that the title appears
+    once, on the Space, and that it is in the list afterwards.

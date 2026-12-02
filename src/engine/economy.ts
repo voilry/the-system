@@ -226,7 +226,9 @@ export interface PenaltyInput {
 export function applyPenalty(economy: EconomyState, input: PenaltyInput): PenaltyResult {
   let next = { ...economy, weekKey: input.weekKey };
 
-  if (next.weekKey !== input.weekKey) {
+  // A new week starts with a clean sheet. The counters of the old week do
+  // not follow the user into the new one.
+  if (economy.weekKey !== input.weekKey) {
     next = { ...next, weekKey: input.weekKey, weekXpLost: 0, weekGoldLost: 0 };
   }
 
@@ -252,6 +254,9 @@ export function applyPenalty(economy: EconomyState, input: PenaltyInput): Penalt
   // Never cut below the level floor.
   const floor = xpFloorForLevel(next.level);
   xpLost = Math.min(xpLost, Math.max(0, next.xp - floor));
+  // Gold has no floor, but the user never goes into debt. A loss takes what
+  // is there and stops.
+  goldLost = Math.min(goldLost, Math.max(0, next.gold));
 
   const xp = next.xp - xpLost;
   const gold = next.gold - goldLost;

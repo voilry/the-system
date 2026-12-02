@@ -90,6 +90,7 @@ ${outputShape}
 - Every quest needs a measurable target, a timer inside the bounds, a verification method, a cue, a two-minute version, an identity vote and a need tag.
 - Every quest needs a set of reply lines.
 - An interrupt carries a system line: one or two short sentences with a fact in them ("You have been scrolling for 47 minutes."). No filler, no announcement that the System noticed something.
+- An interrupt that waits on the user's usage does not write the number itself. Code writes the real minutes into the line, so the line says what happened, not what you hoped would happen.
 - The day prediction must match the average of the quest predictions.
 - The Gate pool holds six to twelve collectibles in themed sets. The id prefix names the set. The rarity is one of common, rare, epic, legendary. Code owns the odds and the pity counter.
 - The decision line is one sentence on why this day is shaped this way. It goes into the decision log and the weekly review reads it.
@@ -101,7 +102,22 @@ Use the persona's voice for every string. Keep titles to four words or fewer.
 Do not reuse a recent quest. One dungeon carries the day. Make the boss floor
 the hardest and most meaningful thing on the list.
 ${options.rewrite ? rewriteRules() : ''}
-${options.override ? overrideContentRules(options.override) : ''}`;
+${options.override ? overrideContentRules(options.override) : ''}
+
+# Sealed conditions code can evaluate
+
+A sealed event may carry a condition. You write the condition; plain code
+decides whether it holds. These are the only ones:
+- { "type": "scroll-minutes-after", "minutes": 45, "after": "13:00" } — the user has spent that many minutes in social apps today.
+- { "type": "idle-minutes-after", "minutes": 60, "after": "13:00" } — the user has gone that long without touching the phone.
+- { "type": "time-after", "time": "18:00" } and { "type": "time-before", "time": "09:00" }
+- { "type": "completion-count", "count": 2, "before": "20:00" }
+- { "type": "all-quests-done-by", "time": "12:00" }
+- { "type": "quest-completed", "questId": "quest id" }
+- { "type": "streak-at-least", "days": 7 }
+- { "type": "always" }
+The times are local clock times, HH:mm. A condition with no time field fires
+as soon as its window opens.`;
 }
 
 /**
@@ -162,7 +178,7 @@ function planTemplate(date: string): string {
       "id": "string",
       "kind": "hidden-quest | interrupt | question",
       "window": { "start": "HH:mm", "end": "HH:mm" },
-      "condition": { "type": "always" },
+      "condition": { "type": "always | scroll-minutes-after | idle-minutes-after | time-after | time-before | completion-count | all-quests-done-by | quest-completed | streak-at-least" },
       "quest": {},
       "question": {},
       "cooldownMinutes": 240,
@@ -170,7 +186,7 @@ function planTemplate(date: string): string {
     }
   ],
   "contingencies": [
-    { "id": "string", "condition": { "type": "always" }, "effect": { "type": "reveal", "refId": "sealed id" } }
+    { "id": "string", "condition": { "type": "always | scroll-minutes-after | idle-minutes-after | time-after | time-before | completion-count | all-quests-done-by | quest-completed | streak-at-least" }, "effect": { "type": "reveal", "refId": "sealed id" } }
   ],
   "questionCards": [
     {

@@ -14,6 +14,7 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
 import { Button } from '../src/components/Button';
 import { Core, useReduceMotion } from '../src/components/core/Core';
+import { Moment } from '../src/components/Moment';
 import { Dock, Screen, routeFor } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
 import {
@@ -24,10 +25,10 @@ import {
   spaceView,
 } from '../src/domain/selectors';
 import { dateKey } from '../src/engine/timers';
-import { markPlanRevealShown } from '../src/engine/world';
+import { clearPendingTitle, markPlanRevealShown } from '../src/engine/world';
 import { useAppLifecycle } from '../src/hooks/useAppLifecycle';
 import { useStore } from '../src/state/store';
-import { colors, spacing } from '../src/theme/tokens';
+import { colors, radii, spacing } from '../src/theme/tokens';
 
 /**
  * How long after the day opens the Plan reveal still plays.
@@ -216,6 +217,30 @@ export default function SpaceScreen(): React.ReactElement {
       </View>
 
       <Dock active="space" onSelect={(destination) => router.push(routeFor(destination))} />
+
+      {/*
+        plan.md 20 — the title-unlock window. The weekly review can earn a
+        title, and the title waits in the world until the user has seen it.
+        The moment plays once: the mark is cleared when it ends.
+      */}
+      <Moment
+        visible={Boolean(state.pendingTitle)}
+        importance="medium"
+        haptic="success"
+        onDone={() => update((previous) => clearPendingTitle(previous))}
+      >
+        <View style={styles.titleCard}>
+          <Text variant="caption" color={colors['text-2']}>
+            Title earned
+          </Text>
+          <Text variant="title">{state.pendingTitle?.name}</Text>
+          {state.pendingTitle?.description ? (
+            <Text variant="body" color={colors['text-2']}>
+              {state.pendingTitle.description}
+            </Text>
+          ) : null}
+        </View>
+      </Moment>
     </Screen>
   );
 }
@@ -243,5 +268,13 @@ const styles = StyleSheet.create({
   },
   actionSlot: {
     paddingBottom: spacing.x2,
+  },
+  titleCard: {
+    backgroundColor: colors.bone,
+    borderRadius: radii['r-xl'],
+    padding: spacing.x8,
+    gap: spacing.x2,
+    alignItems: 'flex-start',
+    minWidth: 260,
   },
 });

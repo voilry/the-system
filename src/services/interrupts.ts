@@ -13,6 +13,7 @@ import { router } from 'expo-router';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 
 import type { InterruptRuntime, Plan, Quest } from '../engine/types';
+import type { UsageFacts } from '../engine/world';
 import { systemLineFor } from '../domain/lines';
 import { hideInterruptOverlay, isOverlayGranted, showInterruptOverlay } from '../native';
 import { notifyInterrupt } from './notifications';
@@ -34,7 +35,11 @@ interface NativeDecision {
 }
 
 /** Build the lines the takeover shows from the plan. */
-export function buildDelivery(runtime: InterruptRuntime, plan?: Plan): InterruptDelivery {
+export function buildDelivery(
+  runtime: InterruptRuntime,
+  plan?: Plan,
+  facts?: UsageFacts,
+): InterruptDelivery {
   const event = plan?.sealed.find((entry) => entry.id === runtime.id);
   const quest = event?.quest;
   const lines = quest ? plan?.replyLines[quest.id] : undefined;
@@ -45,8 +50,9 @@ export function buildDelivery(runtime: InterruptRuntime, plan?: Plan): Interrupt
     reward: quest ? `${quest.reward.xp} xp` : '',
     stakes: quest?.stakes ? `${quest.stakes.xp} xp` : '',
     // design.md 15.4 — the line carries a fact. The plan writes it; code
-    // derives it from the condition when the plan did not.
-    systemLine: systemLineFor(event),
+    // derives it from the condition when the plan did not, and code owns the
+    // number when the condition is about the user's usage.
+    systemLine: systemLineFor(event, facts),
     questLine: quest?.objective ?? lines?.onTime ?? 'A moment.',
   };
 }

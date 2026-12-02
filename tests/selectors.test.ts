@@ -227,6 +227,7 @@ describe('the space', () => {
     state = evaluateSealedEvents(state, {
       now: new Date(2026, 0, 1, 13, 30).getTime(),
       scrollMinutes: 0,
+      idleMinutes: 0,
       completions: 0,
       streak: 0,
     });

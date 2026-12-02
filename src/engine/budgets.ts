@@ -214,6 +214,23 @@ export const QUESTION_RULES = {
 } as const;
 
 /* ------------------------------------------------------------------ *
+ * Usage signals (plan.md 7.3, 14.1)
+ * ------------------------------------------------------------------ */
+
+/**
+ * When the day counts as idle, and when it counts as heavy scrolling.
+ *
+ * The numbers are tuning values. They decide when code writes the signal;
+ * the plan decides when an interrupt fires, with its own threshold.
+ */
+export const USAGE_SIGNAL_RULES = {
+  /** Minutes without touching the phone before the day counts as idle. */
+  idleMinutes: 60,
+  /** Minutes in social apps before the day counts as heavy scrolling. */
+  scrollMinutes: 45,
+} as const;
+
+/* ------------------------------------------------------------------ *
  * Safety floor (plan.md 8, 15) — non-negotiable, code-enforced.
  * ------------------------------------------------------------------ */
 

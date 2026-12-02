@@ -35,7 +35,12 @@ export function purchase(economy: EconomyState, item: MarketStockItem): Purchase
   switch (item.currency) {
     case 'gold': {
       if (economy.gold < item.price) return { ok: false, economy, error: 'Not enough gold' };
-      return { ok: true, economy: { ...economy, gold: economy.gold - item.price } };
+      // The banked gold follows the gold: a coin spent in the market is not
+      // there to be cut by a missed day.
+      return {
+        ok: true,
+        economy: { ...economy, gold: economy.gold - item.price, bankedGold: economy.gold - item.price },
+      };
     }
     case 'keys': {
       if (economy.keys < item.price) return { ok: false, economy, error: 'Not enough keys' };

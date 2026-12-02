@@ -12,7 +12,15 @@ import { AppState, type AppStateStatus } from 'react-native';
 
 import { planForSealedEvent } from '../domain/selectors';
 import { overrideRules } from '../engine/overrides';
-import { evaluateSealedEvents, markMissedDays, wakeTriggerFiring } from '../engine/world';
+import {
+  evaluateSealedEvents,
+  markMissedDays,
+  noteSignal,
+  usageFactsFor,
+  wakeTriggerFiring,
+  type EventContext,
+  type WorldState,
+} from '../engine/world';
 import { dateKey } from '../engine/timers';
 import {
   buildDelivery,
@@ -40,6 +48,26 @@ import { useStore } from '../state/store';
  * that yesterday's notification is not opened today.
  */
 const COLD_START_WINDOW_MS = 10 * 60_000;
+
+/**
+ * What the engine needs to know to evaluate a condition.
+ *
+ * The usage numbers come from the digest the phone read last. They are the
+ * real ones, not the thresholds the plan wrote. They belong to one day, so
+ * a reading from yesterday never answers a condition about today.
+ */
+function eventContext(state: WorldState, now: number): EventContext {
+  const facts = usageFactsFor(state, dateKey(new Date(now)));
+  return {
+    now,
+    scrollMinutes: facts?.scrollMinutes ?? 0,
+    idleMinutes: facts?.idleMinutes ?? 0,
+    completions: Object.values(state.questRuntimes).filter(
+      (runtime) => runtime.state === 'completed',
+    ).length,
+    streak: state.economy.streak,
+  };
+}
 
 export function useAppLifecycle(): void {
   const { state, actions, ready, update } = useStore();
@@ -96,20 +124,20 @@ export function useAppLifecycle(): void {
 
     const onChange = (status: AppStateStatus) => {
       if (status !== 'active') return;
+      // plan.md 14.1 — the app opening is a signal, with a reason for the
+      // run. It is recorded once per return, so the planner can tell a day
+      // the user kept open from a day they walked away from.
+      update((previous) => noteSignal(previous, 'app_opened', 'the app came back', Date.now()));
       // The permissions are granted outside the app. The app learns about
       // them when it comes back.
       void actions.syncSignals();
-      actions.expireOverdue();
-      update((previous) =>
-        evaluateSealedEvents(previous, {
-          now: Date.now(),
-          scrollMinutes: 0,
-          completions: Object.values(previous.questRuntimes).filter(
-            (runtime) => runtime.state === 'completed',
-          ).length,
-          streak: previous.economy.streak,
-        }),
-      );
+      // plan.md 7.3 — the System catches the user scrolling. The digest is
+      // read now, while the app was in the background, and the conditions
+      // are evaluated with the real numbers.
+      void actions.syncUsage().then(() => {
+        actions.expireOverdue();
+        update((previous) => evaluateSealedEvents(previous, eventContext(previous, Date.now())));
+      });
     };
 
     const subscription = AppState.addEventListener('change', onChange);
@@ -125,7 +153,10 @@ export function useAppLifecycle(): void {
     // again when it opens, and marking is idempotent.
     let missed: string[] = [];
     update((previous) => {
-      const result = markMissedDays(previous, today, Date.now());
+      // plan.md 14.1 — the app opening is a signal, with a reason for the
+      // run.
+      const opened = noteSignal(previous, 'app_opened', 'the app opened', Date.now());
+      const result = markMissedDays(opened, today, Date.now());
       missed = result.missed;
       return result.state;
     });
@@ -154,22 +185,8 @@ export function useAppLifecycle(): void {
       // it spent. The call to the model happens after, outside the updater.
       let fired: { date: string; reason: string } | undefined;
       update((previous) => {
-        const next = evaluateSealedEvents(previous, {
-          now: Date.now(),
-          scrollMinutes: 0,
-          completions: Object.values(previous.questRuntimes).filter(
-            (runtime) => runtime.state === 'completed',
-          ).length,
-          streak: previous.economy.streak,
-        });
-        const trigger = wakeTriggerFiring(next, {
-          now: Date.now(),
-          scrollMinutes: 0,
-          completions: Object.values(next.questRuntimes).filter(
-            (runtime) => runtime.state === 'completed',
-          ).length,
-          streak: next.economy.streak,
-        });
+        const next = evaluateSealedEvents(previous, eventContext(previous, Date.now()));
+        const trigger = wakeTriggerFiring(next, eventContext(next, Date.now()));
         if (!trigger || !next.activePlanDate) return next;
         fired = { date: next.activePlanDate, reason: trigger.reason };
         // The trigger is spent the moment it fires, so it fires once.
@@ -193,7 +210,10 @@ export function useAppLifecycle(): void {
     deliveredRef.current.add(pending.id);
     // The interrupt belongs to a day. The plan that holds it may not be
     // today's plan, so the event is looked for where it actually is.
-    const delivery = buildDelivery(pending, planForSealedEvent(state, pending.id));
+    // The usage facts belong to one day, so a stale reading cannot put
+    // yesterday's minutes in today's line.
+    const facts = usageFactsFor(state, dateKey(new Date()));
+    const delivery = buildDelivery(pending, planForSealedEvent(state, pending.id), facts);
     void deliverInterrupt(delivery);
   }, [ready, state.interrupts, state]);
 

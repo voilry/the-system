@@ -56,6 +56,34 @@ describe('validatePlan', () => {
     expect(result.issues.some((issue) => issue.path === 'wakeTriggers.w1.condition')).toBe(true);
   });
 
+  it('rejects a broken clock inside a condition', () => {
+    // The clock is read when the day runs. A broken one means the event
+    // never fires and nobody can say why.
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'i1',
+      kind: 'interrupt',
+      window: { start: '13:00', end: '14:00' },
+      condition: { type: 'scroll-minutes-after', minutes: 45, after: '25:00' },
+      quest: JSON.parse(JSON.stringify(plan.dungeons[0]!.floors[0])),
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'sealed.i1.condition')).toBe(true);
+  });
+
+  it('rejects a broken clock inside a contingency', () => {
+    const plan = validPlan();
+    plan.contingencies.push({
+      id: 'c1',
+      condition: { type: 'time-after', time: 'noon' },
+      effect: { type: 'reveal', refId: plan.sealed[0]?.id ?? '' },
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'contingencies.c1.condition')).toBe(true);
+  });
+
   it('rejects a wake trigger with no condition', () => {
     const plan = validPlan();
     plan.wakeTriggers.push({ id: 'w2', reason: 'plan-authored' });

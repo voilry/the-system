@@ -10,7 +10,6 @@
  * when the hold has run its full length, and releasing early cancels it.
  */
 
-import { router } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
@@ -26,6 +25,7 @@ import { Text } from '../src/components/Text';
 import { GATE_ODDS, PITY_THRESHOLD } from '../src/engine/budgets';
 import { pityProgress } from '../src/engine/gates';
 import { haptics } from '../src/services/haptics';
+import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, rarityColors, spacing } from '../src/theme/tokens';
 
@@ -88,8 +88,9 @@ export default function GateScreen(): React.ReactElement {
   const cancelHold = useCallback(() => {
     clearTimer();
     setHolding(false);
-    hold.value = withTiming(0, { duration: 160 });
-  }, [clearTimer, hold]);
+    // The reduced-motion setting is honoured: the pill snaps back.
+    hold.value = reducedMotion ? 0 : withTiming(0, { duration: 160 });
+  }, [clearTimer, hold, reducedMotion]);
 
   useEffect(() => clearTimer, [clearTimer]);
 
@@ -110,7 +111,7 @@ export default function GateScreen(): React.ReactElement {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Back"
-          onPress={() => router.back()}
+          onPress={() => leaveScreen()}
           hitSlop={12}
           style={styles.back}
         >
@@ -209,7 +210,7 @@ export default function GateScreen(): React.ReactElement {
         haptic={pull && pull.rarity !== 'common' ? 'success' : 'none'}
         onDone={() => {
           setRevealed(false);
-          router.back();
+          leaveScreen();
         }}
       >
         <View style={styles.revealCard}>

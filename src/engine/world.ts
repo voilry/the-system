@@ -12,11 +12,11 @@ import {
   DAY_BUDGET_LIMITS,
   DAY_RULES,
   INTERRUPT_RULES,
-  MODE_RULES,
   NO_BUDGET_USE,
   PLAN_LIMITS,
   TAPER,
   TWO_MINUTE_TARGET_MINUTES,
+  USAGE_SIGNAL_RULES,
   spendBudget,
   type BudgetKind,
   type BudgetUse,
@@ -74,6 +74,7 @@ import type {
   SignalType,
   StatEntry,
   TitleEntry,
+  UsageDigest,
   UserOverride,
   WeeklyReviewOutput,
   WorldPhase,
@@ -206,6 +207,45 @@ export interface WorldState {
   lastReviewAt?: string;
   /** What the live day has spent of its budgets. */
   budget?: DayBudget;
+  /**
+   * What the shared usage digest said, the last time it was read.
+   *
+   * plan.md 7.3 and 14.1: the System catches the user scrolling, and the
+   * code compresses the usage into a digest before anything else sees it.
+   * The facts live in the world so the day loop and the sealed conditions
+   * read the same numbers.
+   */
+  usage?: UsageFacts;
+  /**
+   * A title that was earned and has not been shown yet.
+   *
+   * plan.md 20 lists the title-unlock window as a screen of its own. The
+   * title waits here until the user has seen it, so the moment plays once
+   * and never twice.
+   */
+  pendingTitle?: TitleEntry;
+}
+
+/**
+ * The facts code takes from the usage digest.
+ *
+ * plan.md 16.4: summaries only, and only when the user shared the signal.
+ * No app list ever crosses into the app.
+ */
+export interface UsageFacts {
+  /** Minutes in social apps today. The proxy for scrolling. */
+  scrollMinutes: number;
+  /** The longest stretch today without touching the phone. */
+  idleMinutes: number;
+  /** When the digest was read. */
+  at: number;
+  /**
+   * The local calendar day the facts belong to.
+   *
+   * The minutes are "today's" minutes. Yesterday's number must never
+   * answer a condition about today, so the day is part of the facts.
+   */
+  date: string;
 }
 
 /** plan.md 5.5 — the facts of the gap, so the Return screen can state them. */
@@ -396,6 +436,101 @@ export function findDungeon(plan: Plan | undefined, dungeonId: string): Dungeon 
 function emit(state: WorldState, type: SignalType, reason: string, payload?: Record<string, unknown>): WorldState {
   const signal: Signal = { type, at: Date.now(), reason, ...(payload ? { payload } : {}) };
   return { ...state, signals: [...state.signals, signal] };
+}
+
+/**
+ * Record a signal that came from outside the quest loop.
+ *
+ * plan.md 14.1: every signal arrives as an event with a reason for the run.
+ * The app opening, a shared signal being read and the weekly review coming
+ * due are all signals, and they are recorded the same way the quest signals
+ * are.
+ */
+export function noteSignal(
+  state: WorldState,
+  type: SignalType,
+  reason: string,
+  now: number,
+  payload?: Record<string, unknown>,
+): WorldState {
+  const signal: Signal = { type, at: now, reason, ...(payload ? { payload } : {}) };
+  return { ...state, signals: [...state.signals, signal] };
+}
+
+/**
+ * Take the facts out of a usage digest.
+ *
+ * The digest is a summary: minutes in social apps and the longest stretch
+ * without use. Nothing else crosses the bridge.
+ *
+ * The facts belong to one calendar day. The day is part of them, so a
+ * stale read from yesterday can never answer a condition about today.
+ */
+export function usageFactsFrom(
+  usage: UsageDigest | undefined,
+  now: number,
+  date: string = dateKey(new Date(now)),
+): UsageFacts | undefined {
+  if (!usage || !usage.granted) return undefined;
+  return {
+    scrollMinutes: Math.max(0, Math.round(usage.socialMinutes)),
+    idleMinutes: Math.max(0, Math.round(usage.longestIdleMinutes)),
+    at: now,
+    date,
+  };
+}
+
+/**
+ * The facts, when they belong to the day being run.
+ *
+ * The conditions ask about today. Yesterday's minutes are not today's
+ * minutes, so a day that changed drops them.
+ */
+export function usageFactsFor(state: WorldState, date: string): UsageFacts | undefined {
+  const facts = state.usage;
+  if (!facts || facts.date !== date) return undefined;
+  return facts;
+}
+
+/**
+ * Record what the usage digest said.
+ *
+ * plan.md 14.1: `idle_detected` and `scroll_threshold_hit` are computed by
+ * code from the usage, never by the model. The thresholds are tuning
+ * numbers, and the signal is written once per crossing, not once per read:
+ * the user is not told every five minutes that they are still scrolling.
+ */
+export function noteUsage(state: WorldState, facts: UsageFacts, now: number): WorldState {
+  // The previous reading only counts when it is from the same day. A new
+  // day starts with no history, so the first reading of the day can cross
+  // the line on its own.
+  const previous = state.usage?.date === facts.date ? state.usage : undefined;
+  let next: WorldState = { ...state, usage: facts };
+
+  // A crossing, not a level. The first read of the day counts as a crossing
+  // when the number is already over the line: the day started that way.
+  const crossed = (limit: number, value: number, before: number | undefined): boolean =>
+    value >= limit && (before === undefined || before < limit);
+
+  if (crossed(USAGE_SIGNAL_RULES.scrollMinutes, facts.scrollMinutes, previous?.scrollMinutes)) {
+    next = noteSignal(
+      next,
+      'scroll_threshold_hit',
+      `${facts.scrollMinutes} minutes of scrolling today`,
+      now,
+      { minutes: facts.scrollMinutes },
+    );
+  }
+  if (crossed(USAGE_SIGNAL_RULES.idleMinutes, facts.idleMinutes, previous?.idleMinutes)) {
+    next = noteSignal(
+      next,
+      'idle_detected',
+      `${facts.idleMinutes} minutes without use`,
+      now,
+      { minutes: facts.idleMinutes },
+    );
+  }
+  return next;
 }
 
 /* ------------------------------------------------------------------ *
@@ -856,6 +991,8 @@ export interface EventContext {
   now: number;
   /** Minutes of scrolling detected today, by the usage digest. */
   scrollMinutes: number;
+  /** The longest stretch today without touching the phone. */
+  idleMinutes: number;
   /** Total quests completed today. */
   completions: number;
   /** The user's current streak. */
@@ -874,7 +1011,12 @@ export function conditionHolds(
   plan: Plan,
   questRuntimes: Record<string, QuestRuntime>,
   currentMinutes: number,
-  context: { scrollMinutes: number; completions: number; streak: number },
+  context: {
+    scrollMinutes: number;
+    idleMinutes: number;
+    completions: number;
+    streak: number;
+  },
 ): boolean {
   switch (condition.type) {
     case 'always':
@@ -896,7 +1038,17 @@ export function conditionHolds(
       return runtime?.state === 'completed';
     }
     case 'scroll-minutes-after':
-      return context.scrollMinutes >= condition.minutes && currentMinutes >= clockToMinutes(condition.after);
+      // The number is the real one from the usage digest, not the
+      // threshold the plan asked for.
+      return (
+        context.scrollMinutes >= condition.minutes &&
+        currentMinutes >= clockToMinutes(condition.after)
+      );
+    case 'idle-minutes-after':
+      return (
+        context.idleMinutes >= condition.minutes &&
+        currentMinutes >= clockToMinutes(condition.after)
+      );
     case 'completion-count':
       return context.completions >= condition.count && currentMinutes <= clockToMinutes(condition.before);
     case 'streak-at-least':
@@ -1871,11 +2023,16 @@ export function applyWeeklyReview(
 
   if (output.titles && output.titles.length > 0) {
     const titles = [...next.titles];
+    let unlocked: TitleEntry | undefined;
     for (const title of output.titles) {
       if (titles.some((existing) => existing.id === title.id)) continue;
-      titles.push({ ...title, earnedAt: today });
+      const entry: TitleEntry = { ...title, earnedAt: today };
+      titles.push(entry);
+      // The first new title waits for its window. plan.md 20: the title
+      // unlock is a screen of its own.
+      if (!unlocked) unlocked = entry;
     }
-    next = { ...next, titles };
+    next = { ...next, titles, ...(unlocked ? { pendingTitle: unlocked } : {}) };
   }
 
   if (output.sets && output.sets.length > 0) {
@@ -1889,6 +2046,16 @@ export function applyWeeklyReview(
   }
 
   return { ...next, lastReviewAt: today };
+}
+
+/**
+ * The title has been shown. The window closes and the title waits in the
+ * list, where it belongs.
+ */
+export function clearPendingTitle(state: WorldState): WorldState {
+  if (!state.pendingTitle) return state;
+  const { pendingTitle: _pendingTitle, ...rest } = state;
+  return rest as WorldState;
 }
 
 /** Keep a number inside its range. The model does not get to leave it. */
@@ -1905,6 +2072,21 @@ export interface MarketPurchaseResult {
   ok: boolean;
   state: WorldState;
   error?: string;
+}
+
+/**
+ * The answer to a mode change.
+ *
+ * plan.md 8: a hard mode locks for seven days. The user has to be told
+ * when a change was refused, so the screen can say it instead of closing
+ * on a tap that did nothing.
+ */
+export interface ModeChangeResult {
+  ok: boolean;
+  state: WorldState;
+  error?: string;
+  /** The day the lock runs out, when the change was refused. */
+  until?: string;
 }
 
 /**
@@ -2115,21 +2297,40 @@ function grantGateItem(state: WorldState, result: GatePullResult): WorldState {
  * Profile, settings and mode
  * ------------------------------------------------------------------ */
 
+/**
+ * plan.md 8 — the lock-in.
+ *
+ * Once the user picks Hard or No Mercy they cannot drop down for seven
+ * days. Going up is always instant.
+ */
+export function modeChangeAllowed(
+  state: WorldState,
+  mode: IntensityMode,
+  today: string,
+): { allowed: boolean; until?: string } {
+  const current = state.profile.mode;
+  if (current === mode) return { allowed: true };
+  const lowering =
+    (current === 'no-mercy' && mode !== 'no-mercy') ||
+    (current === 'hard' && mode === 'standard');
+  if (!lowering) return { allowed: true };
+  const until = state.profile.modeLockedUntil;
+  if (!until || today >= until) return { allowed: true };
+  return { allowed: false, until };
+}
+
 export function setMode(state: WorldState, mode: IntensityMode, today: string): WorldState {
-  const rules = MODE_RULES[state.profile.mode];
-  const isLowering =
-    state.profile.mode === 'no-mercy' && mode !== 'no-mercy' ||
-    state.profile.mode === 'hard' && mode === 'standard';
-  if (isLowering && state.profile.modeLockedUntil && today < state.profile.modeLockedUntil) {
-    return state;
-  }
-  void rules;
   // Going up is always instant. Locking in applies when a hard mode is picked.
-  const lockedUntil =
-    mode === 'standard' ? undefined : addDays(today, 7);
+  const lockedUntil = mode === 'standard' ? undefined : addDays(today, 7);
+  if (!modeChangeAllowed(state, mode, today).allowed) return state;
   return {
     ...state,
-    profile: { ...state.profile, mode, ...(lockedUntil ? { modeLockedUntil: lockedUntil } : {}) },
+    profile: {
+      ...state.profile,
+      mode,
+      // The lock follows the mode. A switch back to Standard clears it.
+      modeLockedUntil: lockedUntil,
+    },
   };
 }
 

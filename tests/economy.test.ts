@@ -13,6 +13,7 @@ import {
   rankForLevel,
   rollTier,
 } from '../src/engine/economy';
+import { purchase } from '../src/engine/market';
 
 describe('level and rank', () => {
   it('starts at level one, rank E', () => {
@@ -126,6 +127,61 @@ describe('penalties', () => {
     const hard = questStakesPenalty(economy, stakes, 'hard', '2026-W01');
     expect(hard.xpLost).toBeGreaterThan(standard.xpLost);
     expect(hard.goldLost).toBeGreaterThan(standard.goldLost);
+  });
+
+  it('starts the week with a clean sheet', () => {
+    // Last week's losses do not follow the user into the new week.
+    const economy = { ...createEconomy(), xp: 1000, gold: 500, bankedXp: 880, bankedGold: 500 };
+    const first = missedDayPenalty(economy, 'no-mercy', '2026-W01');
+    expect(first.economy.weekXpLost).toBeGreaterThan(0);
+    expect(first.economy.weekKey).toBe('2026-W01');
+
+    const second = missedDayPenalty(first.economy, 'no-mercy', '2026-W02');
+    expect(second.economy.weekXpLost).toBe(second.xpLost);
+    expect(second.economy.weekGoldLost).toBe(second.goldLost);
+    // The new week's room is the whole cap again.
+    expect(second.xpLost).toBeLessThanOrEqual(Math.floor(880 * 0.4));
+  });
+
+  it('never lets a penalty take the gold below zero', () => {
+    // The banked gold is higher than the gold in hand — the coin was spent
+    // in the market. The loss takes what is there and stops.
+    const economy = { ...createEconomy(), xp: 1000, gold: 100, bankedXp: 880, bankedGold: 1000 };
+    const result = missedDayPenalty(economy, 'no-mercy', '2026-W01');
+    expect(result.economy.gold).toBeGreaterThanOrEqual(0);
+    expect(result.goldLost).toBeLessThanOrEqual(100);
+  });
+});
+
+describe('the market', () => {
+  it('takes the banked gold with the gold', () => {
+    const economy = { ...createEconomy(), gold: 500, bankedGold: 500 };
+    const result = purchase(economy, {
+      id: 'm1',
+      name: 'A quiet evening',
+      description: 'Nothing happens, on purpose.',
+      type: 'streak-shield',
+      currency: 'gold',
+      price: 200,
+    });
+    expect(result.ok).toBe(true);
+    expect(result.economy.gold).toBe(300);
+    // A coin spent in the market is not there to be cut by a missed day.
+    expect(result.economy.bankedGold).toBe(300);
+  });
+
+  it('refuses a purchase the user cannot afford', () => {
+    const economy = { ...createEconomy(), gold: 100, bankedGold: 100 };
+    const result = purchase(economy, {
+      id: 'm1',
+      name: 'A quiet evening',
+      description: 'Nothing happens, on purpose.',
+      type: 'streak-shield',
+      currency: 'gold',
+      price: 200,
+    });
+    expect(result.ok).toBe(false);
+    expect(result.economy.gold).toBe(100);
   });
 });
 
