@@ -429,6 +429,20 @@ export interface TitleEntry {
   description: string;
 }
 
+/**
+ * A class.
+ *
+ * plan.md 7.5: "Classes are earned through behavior patterns, not given."
+ * The weekly review may award one; code keeps the last one and writes it
+ * down.
+ */
+export interface ClassEntry {
+  id: string;
+  name: string;
+  description: string;
+  earnedAt: string;
+}
+
 export interface CodexEntry {
   id: string;
   setId: string;

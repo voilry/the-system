@@ -46,6 +46,11 @@ export default function YouScreen(): React.ReactElement {
               {state.economy.rank}
             </Text>
             <Text variant="title">Level {state.economy.level}</Text>
+            {state.profile.class ? (
+              <Text variant="caption" color={colors['text-2']}>
+                {state.profile.class.name}
+              </Text>
+            ) : null}
             <Text variant="caption" color={colors['text-2']}>
               {progress.into} of {progress.needed} xp
             </Text>

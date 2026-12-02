@@ -150,6 +150,7 @@ Every file, with a one-line purpose.
 | `src/engine/digest.ts` | The day digest compiled for the planner. |
 | `src/engine/calibration.ts` | Scores the closed days against the mode's target and writes the verdict the planner reads. |
 | `src/engine/taper.ts` | The world phases and the fading of the game layer (plan.md 9.6, 10.7). |
+| `src/engine/reviewSchema.ts` | The shapes the weekly review and the Awakening hand back, with the bounds code owns (plan.md 10.1, 10.6, 13, 17). |
 | `src/engine/starterPlan.ts` | The locally authored plan used when no model is reachable. |
 | `src/engine/world.ts` | The world state and the day loop: plan lifecycle, quests, dungeons, interrupts, close, return, the mid-day rewrite, economy actions. |
 
@@ -293,13 +294,13 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 7.2 Dungeons | done | 2–5 floors, boss last, one active dungeon, collapse and reopen. The floor lock lives in the engine, so a locked floor cannot be accepted or started by any path. |
 | 7.3 Hidden, event and interrupt quests | done | Sealed events, contingencies, interrupt cap, decline cooldown, quiet hours, native overlay delivery. A sealed quest is a quest like any other once it is revealed: it can be accepted, run, completed and paid, and it counts in the day it belongs to. All three kinds of sealed event fire on their own schedule when they have no rule. The usage conditions — scrolling and idling — are evaluated against the real minutes the phone read, and the System line names the real number. |
 | 7.4 Question cards | done | Five input types, hidden learning reason, daily cap, a real delivery path: the plan's cards are queued on activation, the Space shows them over the top, and a skipped card is never asked again. A card that was already waiting survives a rewrite. |
-| 7.5 Stats, ranks, classes and titles | done | Ranks from the code curve; stat evidence is declared; at most one stat per week is enforced by the cap. The first stats come from the awakening distillation, so they exist from day one. |
+| 7.5 Stats, ranks, classes and titles | done | Ranks from the code curve; stat evidence is declared; at most one stat per week is enforced by the cap. The first stats come from the awakening distillation, so they exist from day one. Classes are earned through behavior: the weekly review may award one, the unlock window opens once, and the world bible keeps the list. |
 | 7.6 Personas and voice | done | The System, Sarcastic and Cute; style guides in `core/personas/`. The pre-written reply lines (plan.md 6.1) are picked and shown when a quest ends: on time, late, partial, streak, personal best or dodged. |
 | 8. Intensity modes | done | Three modes, seven-day lock-in when lowering, percentage losses with weekly caps, streak shields. |
 | 9.1 The five reward layers | done | Instant roll, visible stats, Gate loot, access unlocks, insight line on close. |
 | 9.2 Gacha aimed at effort | done | Keys only from completed quests; the roll lands after the work. |
 | 9.3 Gates | done | Code-owned odds, visible pity, duplicates to shards, no real money. A pull falls back *down* the rarity ladder, never above the drawn rarity. |
-| 9.4 Collectibles and the codex | done | Sets, locked silhouettes, hints, rarity tiers. A code-owned starter pool is the floor so the Gate is never dead; the AI's pool is merged over it. **Deviation** — logged in section 5. |
+| 9.4 Collectibles and the codex | done | Sets, locked silhouettes, hints, rarity tiers. A code-owned starter pool is the floor so the Gate is never dead; the AI's pool is merged over it. A set the weekly review awarded survives the nightly plan. **Deviation** — logged in section 5. |
 | 9.5 The market | done | Stock, price bounds, shard sink, light utilities only. Every sold item is actually delivered by code: streak shield, quest reroll, rest-day pass, xp boost, cooldown lift and the shard exchange. `access-unlock` is rejected because nothing can deliver it. |
 | 9.6 The taper | done | The world phases and the game-layer frequency multiplier live in `budgets.ts` and `taper.ts`. The phase moves when a day closes and when a day is missed, and it scales the odds of the bonus and the critical roll, so the game layer fades as the habit solidifies. The planner is told the phase. |
 | 10.1 Onboarding: the Awakening | done | Seven scenes, the letter, mode, persona, permission unlocks, and the daily rhythm: the Complete Day time, the plan length and auto-run. The letter is distilled into the profile by one model call (`src/ai/awakening.ts`), run as soon as a provider is configured. |
@@ -313,7 +314,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 12. The brain: memory and files | done | Folders, file budgets, MAP, section reads, patch writes, handoff notes, read-before-write, read-only `core/`. A patch replaces the whole section, so what is written can be read back, and the logs roll over instead of filling up and dropping a closed day. `src/memory/compact.ts` merges near-duplicate observations and trims the logs. |
 | 13. Frozen versus free | done | The frozen list is enforced in code: bounds, odds, states, budgets, safety floor, tool tiers. A mid-day rewrite cannot push the day over the interrupt or question budget. |
 | 14.1 Signals | done | Every signal type has a producer now, and the day's signals are written into `ops/events.md` when the day closes. The app opening, the health summary, the review coming due and the user's own note are recorded with a reason for the run; `idle_detected` and `scroll_threshold_hit` are computed by code from the usage, once, at the crossing. |
-| 14.2 States | done | All state enums match the document. The user overrides exist and the System respects them: the stakes are void, the interrupts and questions are held back, the notices stop and the planner writes a lighter day. |
+| 14.2 States | done | All state enums match the document. The user overrides exist and the System respects them: the stakes are void, the interrupts and questions are held back, the notices stop and the planner writes a lighter day. The review and the Awakening have schemas, so an answer that breaks the bounds is a failed call rather than a broken world. |
 | 14.3 Budgets | done | Nudges, interrupts, questions, mid-day wakes, quiet hours, rest cadence. The day keeps a ledger of what it has spent (`WorldState.budget`), and the caps live in one place, `DAY_BUDGET_LIMITS`. A budget that is spent stays spent, whatever the plan asked for. |
 | 14.4 Tool permission tiers | done | Free, validated, gated and forbidden, enforced in `src/memory/tools.ts`. The gated tier spends the live day's ledger, so the tool layer and the stage cannot disagree about what the day has left. The free tier can search the memory by meaning and answers with snippets; a hit counts as a read. |
 | 15. The prompts | done | Frozen prompt plus the three task prompts. |
@@ -509,6 +510,12 @@ Choices the documents did not specify, or where a lean was needed.
 | 129 | A new title waits for its window. | plan.md 20 lists the title-unlock window as a screen of its own. The wait lives in the state, so the moment plays once and cannot be replayed by a restart. |
 | 130 | The model is told how wrong it was. | plan.md 10.5: the AI scores itself after every close. The digest carried the numbers and nothing read them. Now one pure module turns the closed days into a verdict, and the nightly plan and the weekly review both get it. |
 | 131 | The taper is real. | plan.md 9.6: the gamey layers fade as the habit solidifies. The phase moves when a day closes and when a day is missed, and it scales the odds of the bonus and the critical roll. The phase function and the taper numbers existed for a long time with nothing calling them. |
+| 132 | The world bible is cumulative. | plan.md 12.2: a title earned in March is still true in December. The journal writes the world's own list, never the latest review's proposal, so the second review cannot erase the first. |
+| 133 | An unlock plays once. | A class is earned the way a title is earned. The window opens only when the class the user holds actually changes. |
+| 134 | The way out is one helper. | design.md 21: no dead ends. Every screen that leaves uses `leaveScreen`, with the fallback that belongs to it. No screen calls `router.back()` on its own. |
+| 135 | The world keeps a window, not the archive. | plan.md 12.2 and 16.1: the digests and the plans are written down to the memory files at every close. The world keeps the last ninety digests and the last twenty-one closed plans, so a year of use does not turn the saved state into a megabyte. |
+| 136 | A signal belongs to a day. | plan.md 14.1: the signals are written down when the day closes. The world's own copy is capped, and a signal from a day that is still open is never dropped. |
+| 137 | The review is checked like the plan. | plan.md 13 and 17: code owns the limits. The review and the Awakening have schemas now; an answer that does not fit is a failed call, not a broken world. |
 
 ---
 
@@ -549,7 +556,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. Also clean with `--noUnusedLocals --noUnusedParameters`. |
-| Engine | `npm test` | 345 tests, 19 files, all passing. |
+| Engine | `npm test` | 367 tests, 20 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Re-run after the second audit pass: the export succeeded. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -567,7 +574,7 @@ Choices the documents did not specify, or where a lean was needed.
    the workflow; the log branch and the job summary are not.
 2. **The audit pass continues.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 175 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 184 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen. What is left is
    the on-device pass: the drag gestures, the morning flow, 130% font scale
    and reduced motion.

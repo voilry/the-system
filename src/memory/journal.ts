@@ -270,6 +270,16 @@ export function journalReview(
     patterns?: string[];
     handoff?: string;
     summary?: string;
+    titles?: Array<{ id: string; name: string; description: string }>;
+    class?: { id: string; name: string; description: string };
+  },
+  // The earned classes and titles are cumulative: a title earned in March is
+  // still true in December. The section is therefore rewritten with the whole
+  // list the world holds, never with the review's own handful, or the second
+  // review would erase the first.
+  earned?: {
+    titles?: Array<{ name: string; description: string }>;
+    class?: { name: string; description: string };
   },
 ): MemoryFile[] {
   const tools = new MemoryTools({
@@ -289,6 +299,35 @@ export function journalReview(
   }
   if (review.summary) tools.writeNote('ops/decisions-log.md', `- review: ${review.summary}`);
   if (review.handoff) tools.writeNote('scratch/notes-to-self.md', `- review: ${review.handoff}`);
+
+  // plan.md 12.2 — the classes and titles the user has earned belong in the
+  // world bible. The file was seeded and never written, so the planner read
+  // an empty page every night.
+  //
+  // The world's own list is the truth. The review only proposes, and the
+  // list it proposes is already merged into the world by the time the
+  // journal runs, so the two can never disagree.
+  const titles: Array<{ name: string; description: string }> = earned?.titles ?? review.titles ?? [];
+  const classEntry: { name: string; description: string } | undefined =
+    earned?.class ?? review.class;
+  if (classEntry) {
+    tools.patchMemory(
+      'world/classes-titles.md',
+      'classes',
+      ['## classes', '', `- ${classEntry.name}: ${classEntry.description}`].join('\n'),
+    );
+  }
+  if (titles.length > 0) {
+    tools.patchMemory(
+      'world/classes-titles.md',
+      'titles',
+      [
+        '## titles',
+        '',
+        ...titles.map((title) => `- ${title.name}: ${title.description}`),
+      ].join('\n'),
+    );
+  }
 
   return tools.state.files;
 }

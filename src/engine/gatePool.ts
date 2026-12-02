@@ -160,3 +160,23 @@ export function setsFromPool(pool: GatePoolItem[]): CodexSet[] {
     completionReward: 'A title.',
   }));
 }
+
+/**
+ * Merge the sets the pool implies into the sets the world already knows.
+ *
+ * The weekly review may award a set with a name and a theme of its own
+ * (plan.md 9.4). The pool changes every night, and a set that the review
+ * awarded must survive that change — so the pool only ever adds and resizes,
+ * and an authored name is never overwritten.
+ */
+export function mergeCodexSets(existing: CodexSet[], pool: GatePoolItem[]): CodexSet[] {
+  const derived = setsFromPool(pool);
+  const merged = new Map<string, CodexSet>();
+  for (const set of existing) merged.set(set.id, set);
+  for (const set of derived) {
+    const known = merged.get(set.id);
+    // The name and the theme belong to the world; the size follows the pool.
+    merged.set(set.id, known ? { ...known, size: set.size } : set);
+  }
+  return [...merged.values()];
+}

@@ -6,7 +6,7 @@
  * are one chip each, and the two-minute version is always available.
  */
 
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -22,6 +22,7 @@ import { replyLine, replyMomentFor } from '../src/domain/replies';
 import { formatClock, questProgress, questTimerLabel, remainingMinutes } from '../src/engine/timers';
 import { findQuest, isFloorLocked } from '../src/engine/world';
 import { haptics } from '../src/services/haptics';
+import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 
@@ -77,7 +78,7 @@ export default function QuestScreen(): React.ReactElement {
         <Text variant="display-l" align="center">
           This quest is gone.
         </Text>
-        <Button label="Back" onPress={() => router.back()} variant="secondary" />
+        <Button label="Back" onPress={() => leaveScreen('/today')} variant="secondary" />
       </View>
     );
   }
@@ -109,7 +110,7 @@ export default function QuestScreen(): React.ReactElement {
 
   const handlePrimary = () => {
     if (done || closed) {
-      router.back();
+      leaveScreen('/today');
       return;
     }
     if (running) {
@@ -143,7 +144,7 @@ export default function QuestScreen(): React.ReactElement {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Back"
-          onPress={() => router.back()}
+          onPress={() => leaveScreen('/today')}
           hitSlop={12}
           style={styles.back}
         >
@@ -230,7 +231,7 @@ export default function QuestScreen(): React.ReactElement {
         haptic="success"
         onDone={() => {
           setCelebrate(false);
-          router.back();
+          leaveScreen('/today');
         }}
       >
         <View style={styles.celebration}>

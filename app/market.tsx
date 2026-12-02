@@ -18,6 +18,7 @@ import { Text } from '../src/components/Text';
 import type { MarketStockItem } from '../src/engine/types';
 import { formatDayKey } from '../src/engine/timers';
 import { marketItemSupported } from '../src/engine/world';
+import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, sizes, spacing } from '../src/theme/tokens';
 
@@ -118,7 +119,7 @@ export default function MarketScreen(): React.ReactElement {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Back"
-          onPress={() => router.back()}
+          onPress={() => leaveScreen('/vault')}
           hitSlop={12}
           style={styles.back}
         >

@@ -14,6 +14,7 @@
 import type { DayDigest, Plan } from '../engine/types';
 import { overrideRules } from '../engine/overrides';
 import { calibrate } from '../engine/calibration';
+import { WeeklyReviewSchema } from '../engine/reviewSchema';
 import { scaleDownPlan, validatePlan, type ValidationContext } from '../engine/validator';
 import { consecutiveNonRestDays, type WorldState } from '../engine/world';
 import { HashedEmbeddingModel, EmbeddingIndex } from '../memory/embeddings';
@@ -392,7 +393,19 @@ export async function runWeeklyReview(input: {
       input.signal,
     );
     const parsed = extractJson(completion.text);
-    return { ok: true, output: parsed as Record<string, unknown> };
+    // plan.md 13 and 17 — code owns the limits. An answer that breaks them
+    // is a failed review, not a broken world.
+    const checked = WeeklyReviewSchema.safeParse(parsed);
+    if (!checked.success) {
+      return {
+        ok: false,
+        error: `The review did not fit its shape: ${checked.error.issues
+          .slice(0, 3)
+          .map((issue) => `${issue.path.join('.') || 'output'}: ${issue.message}`)
+          .join('; ')}`,
+      };
+    }
+    return { ok: true, output: checked.data as unknown as Record<string, unknown> };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }

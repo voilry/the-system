@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { PLAN_LIMITS } from '../src/engine/budgets';
+import { CLOSED_PLAN_LIMIT, PLAN_LIMITS, WORLD_HISTORY_LIMIT } from '../src/engine/budgets';
 import { mulberry32 } from '../src/engine/economy';
 import { canTransitionQuest } from '../src/engine/stateMachines';
+import { addDaysKey } from '../src/engine/timers';
 import { createWorld } from '../src/engine/world';
 import type { Plan } from '../src/engine/types';
 import {
@@ -12,7 +13,7 @@ import {
   answerQuestion,
   applyWeeklyReview,
   buyMarketItem,
-  clearPendingTitle,
+  clearPendingUnlock,
   closeDay,
   completeQuest,
   declineInterrupt,
@@ -20,7 +21,9 @@ import {
   evaluateSealedEvents,
   markMissedDays,
   modeChangeAllowed,
+  noteSignal,
   pullGate,
+  SIGNAL_LOG_LIMIT,
   setMode,
   setOverride,
   skipQuestion,
@@ -846,11 +849,12 @@ describe('the weekly review', () => {
       { titles: [{ id: 't1', name: 'Dawn Runner', description: 'Ran before six.' }] },
       '2026-01-08',
     );
-    expect(next.pendingTitle?.name).toBe('Dawn Runner');
+    expect(next.pendingUnlock?.name).toBe('Dawn Runner');
+    expect(next.pendingUnlock?.kind).toBe('title');
 
     // The moment ends, the title goes into the list and stays there.
-    const shown = clearPendingTitle(next);
-    expect(shown.pendingTitle).toBeUndefined();
+    const shown = clearPendingUnlock(next);
+    expect(shown.pendingUnlock).toBeUndefined();
     expect(shown.titles[0]?.name).toBe('Dawn Runner');
   });
 
@@ -862,11 +866,122 @@ describe('the weekly review', () => {
       '2026-01-08',
     );
     const second = applyWeeklyReview(
-      clearPendingTitle(first),
+      clearPendingUnlock(first),
       { titles: [{ id: 't1', name: 'Dawn Runner', description: 'Ran before six.' }] },
       '2026-01-15',
     );
-    expect(second.pendingTitle).toBeUndefined();
+    expect(second.pendingUnlock).toBeUndefined();
     expect(second.titles).toHaveLength(1);
+  });
+
+  it('holds a class the same way it holds a title', () => {
+    // plan.md 7.5 — classes are earned through behavior patterns, not given.
+    const state = start();
+    const next = applyWeeklyReview(
+      state,
+      { class: { id: 'c1', name: 'Builder', description: 'Ships every week.' } },
+      '2026-01-08',
+    );
+    expect(next.pendingUnlock?.kind).toBe('class');
+    expect(next.pendingUnlock?.name).toBe('Builder');
+    expect(next.profile.class?.name).toBe('Builder');
+    expect(next.profile.class?.earnedAt).toBe('2026-01-08');
+
+    // The window closes and the class stays in the profile.
+    const shown = clearPendingUnlock(next);
+    expect(shown.pendingUnlock).toBeUndefined();
+    expect(shown.profile.class?.name).toBe('Builder');
+  });
+
+  it('does not open the class window for the class the user already holds', () => {
+    const state = start();
+    const first = applyWeeklyReview(
+      state,
+      { class: { id: 'c1', name: 'Builder', description: 'Ships every week.' } },
+      '2026-01-08',
+    );
+    const second = applyWeeklyReview(
+      clearPendingUnlock(first),
+      { class: { id: 'c1', name: 'Builder', description: 'Ships every week.' } },
+      '2026-01-15',
+    );
+    expect(second.pendingUnlock).toBeUndefined();
+    expect(second.profile.class?.name).toBe('Builder');
+  });
+});
+
+describe('the world keeps a window of its own history', () => {
+  it('caps the signal log and keeps the open day whole', () => {
+    // The signals are written down when the day closes. The world's own copy
+    // is a working set and must not grow for a year.
+    let state = createWorld(NOW);
+    for (let index = 0; index < SIGNAL_LOG_LIMIT + 50; index += 1) {
+      state = noteSignal(state, 'app_opened', `open ${index}`, NOW + index);
+    }
+    expect(state.signals.length).toBeLessThanOrEqual(SIGNAL_LOG_LIMIT);
+    // The newest signal is the one that matters.
+    expect(state.signals[state.signals.length - 1]?.reason).toBe(
+      `open ${SIGNAL_LOG_LIMIT + 49}`,
+    );
+  });
+
+  it('expires the interrupts of the day that closed', () => {
+    // An interrupt that never fired belongs to the day it was written for.
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'i1',
+      kind: 'interrupt',
+      window: { start: '13:00', end: '14:00' },
+      quest: {
+        ...plan.dungeons[0]!.floors[0]!,
+        id: 'iq1',
+        title: 'Stand up',
+        target: { value: 20, unit: 'squats' },
+        timer: { kind: 'start-within', minutes: 3 },
+        reward: { xp: 10, gold: 5, keys: 0 },
+        stakes: { xp: 5, gold: 0, keys: 0 },
+      },
+    });
+
+    let state = start(plan);
+    state = evaluateSealedEvents(state, {
+      now: new Date(2026, 0, 1, 13, 30).getTime(),
+      scrollMinutes: 0,
+      idleMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    expect(state.interrupts.find((entry) => entry.id === 'i1')?.state).toBe('shown');
+
+    const closed = closeDay(state, '2026-01-01', undefined, NOW + 60_000).state;
+    expect(closed.interrupts.find((entry) => entry.id === 'i1')?.state).toBe('expired');
+  });
+
+  it('caps the digests it keeps', () => {
+    let state = createWorld(NOW);
+    for (let day = 0; day < WORLD_HISTORY_LIMIT + 5; day += 1) {
+      const date = addDaysKey('2026-01-01', day);
+      const plan = { ...validPlan(), date };
+      const at = new Date(`${date}T07:00:00`).getTime();
+      state = activatePlan(state, plan, at);
+      state = closeDay(state, date, undefined, at + 1000).state;
+    }
+    expect(state.history.length).toBeLessThanOrEqual(WORLD_HISTORY_LIMIT);
+  });
+
+  it('keeps the plan book small', () => {
+    let state = createWorld(NOW);
+    for (let day = 0; day < CLOSED_PLAN_LIMIT + 5; day += 1) {
+      const date = addDaysKey('2026-01-01', day);
+      const plan = { ...validPlan(), date };
+      const at = new Date(`${date}T07:00:00`).getTime();
+      state = activatePlan(state, plan, at);
+      state = closeDay(state, date, undefined, at + 1000).state;
+    }
+    const closed = Object.values(state.plans).filter((plan) => plan.state === 'closed');
+    expect(closed.length).toBeLessThanOrEqual(CLOSED_PLAN_LIMIT);
+    // The last plan is still there: the world needs to know what it lived.
+    const latest = Object.keys(state.plans).sort().slice(-1)[0];
+    expect(latest && state.plans[latest]).toBeDefined();
   });
 });

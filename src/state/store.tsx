@@ -406,7 +406,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         if (result.ok && result.output) {
           const output = result.output as unknown as WeeklyReviewOutput;
           update((previous) => applyWeeklyReview(previous, output, today));
-          setMemory((files) => journalReview(files, output));
+          // The journal writes what the world now holds, not what the
+          // review proposed. A title earned months ago is still true.
+          const after = stateRef.current;
+          setMemory((files) =>
+            journalReview(files, output, {
+              titles: after.titles.map((title) => ({
+                name: title.name,
+                description: title.description,
+              })),
+              ...(after.profile.class
+                ? {
+                    class: {
+                      name: after.profile.class.name,
+                      description: after.profile.class.description,
+                    },
+                  }
+                : {}),
+            }),
+          );
           return;
         }
         update((previous) => ({ ...previous, lastReviewAt: today }));
@@ -730,9 +748,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           const output = result.output;
           update((previous) => applyAwakening(previous, output, now()));
           // The handoff note goes into notes to self, so the next run starts
-          // with context.
+          // with context, and the titles the awakening earned are written
+          // into the world bible.
+          const after = stateRef.current;
           setMemory((files) => {
-            if (!output.handoff) return files;
             const tools = new MemoryTools({
               files,
               budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
@@ -741,7 +760,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
               interruptCooldowns: {},
               live: liveBudget(),
             });
-            tools.writeNote('scratch/notes-to-self.md', `- awakening: ${output.handoff}`);
+            if (output.handoff) {
+              tools.writeNote('scratch/notes-to-self.md', `- awakening: ${output.handoff}`);
+            }
+            // The world's own list: a title earned in the Awakening is still
+            // true after the next review.
+            if (after.titles.length > 0) {
+              tools.patchMemory(
+                'world/classes-titles.md',
+                'titles',
+                [
+                  '## titles',
+                  '',
+                  ...after.titles.map((title) => `- ${title.name}: ${title.description}`),
+                ].join('\n'),
+              );
+            }
             return tools.state.files;
           });
         } catch {

@@ -9,6 +9,7 @@
 
 import {
   budgetLeft,
+  CLOSED_PLAN_LIMIT,
   DAY_BUDGET_LIMITS,
   DAY_RULES,
   INTERRUPT_RULES,
@@ -16,6 +17,7 @@ import {
   PLAN_LIMITS,
   TWO_MINUTE_TARGET_MINUTES,
   USAGE_SIGNAL_RULES,
+  WORLD_HISTORY_LIMIT,
   spendBudget,
   type BudgetKind,
   type BudgetUse,
@@ -34,7 +36,7 @@ import {
   type Rng,
 } from './economy';
 import { performPull, toCodexEntry, duplicateToShards, guaranteedPull, type GatePoolItem, type GatePullResult } from './gates';
-import { mergeGatePool, setsFromPool, STARTER_GATE_POOL } from './gatePool';
+import { mergeCodexSets, mergeGatePool, setsFromPool, STARTER_GATE_POOL } from './gatePool';
 import { overrideRules } from './overrides';
 import { bookIds, uniquePlanIds } from './planIds';
 import { purchase } from './market';
@@ -52,6 +54,7 @@ import {
 } from './timers';
 import type {
   AwakeningOutput,
+  ClassEntry,
   CodexEntry,
   CodexSet,
   DayDigest,
@@ -112,6 +115,13 @@ export interface Profile {
   observations: string[];
   persona: PersonaId;
   mode: IntensityMode;
+  /**
+   * The class the user holds.
+   *
+   * plan.md 7.5: a class is earned through behavior patterns, not given.
+   * The weekly review may award one.
+   */
+  class?: ClassEntry;
   /** Date key until which the mode cannot be lowered. */
   modeLockedUntil?: string;
   worldPhase: WorldPhase;
@@ -217,13 +227,26 @@ export interface WorldState {
    */
   usage?: UsageFacts;
   /**
-   * A title that was earned and has not been shown yet.
+   * An unlock that was earned and has not been shown yet.
    *
-   * plan.md 20 lists the title-unlock window as a screen of its own. The
-   * title waits here until the user has seen it, so the moment plays once
+   * plan.md 20 lists the title-unlock window as a screen of its own. A class
+   * is earned the same way a title is, and it opens the same window. The
+   * unlock waits here until the user has seen it, so the moment plays once
    * and never twice.
    */
-  pendingTitle?: TitleEntry;
+  pendingUnlock?: UnlockEntry;
+}
+
+/**
+ * A title or a class waiting for its window.
+ *
+ * The window shows the name and what it means. Nothing else.
+ */
+export interface UnlockEntry {
+  kind: 'title' | 'class';
+  id: string;
+  name: string;
+  description: string;
 }
 
 /**
@@ -433,9 +456,43 @@ export function findDungeon(plan: Plan | undefined, dungeonId: string): Dungeon 
   return plan?.dungeons.find((dungeon) => dungeon.id === dungeonId);
 }
 
+/**
+ * The signal log is a log, not an archive.
+ *
+ * plan.md 14.1: the signals are the reason a run happened. They are written
+ * down to the event log when the day closes, and the event log keeps the
+ * last two hundred lines. The world's own copy grew for every quest, every
+ * app open and every shared signal, forever, and it was persisted with the
+ * world on every change.
+ *
+ * The cap keeps the recent signals and never drops a signal from a day that
+ * is still open: that day has not been written down yet.
+ */
+export const SIGNAL_LOG_LIMIT = 400;
+
+/** The dates of the days that have not closed yet. */
+function openDayKeys(state: WorldState): Set<string> {
+  const open = new Set<string>();
+  for (const day of Object.values(state.days)) {
+    if (day.state === 'planned' || day.state === 'active') open.add(day.date);
+  }
+  return open;
+}
+
+/** Trim the signal log to its limit, keeping the open days whole. */
+export function trimSignals(state: WorldState, signals: Signal[]): Signal[] {
+  if (signals.length <= SIGNAL_LOG_LIMIT) return signals;
+  const open = openDayKeys(state);
+  const kept = signals.filter((signal) => open.has(dateKey(new Date(signal.at))));
+  const closed = signals.filter((signal) => !open.has(dateKey(new Date(signal.at))));
+  const room = Math.max(0, SIGNAL_LOG_LIMIT - kept.length);
+  return [...kept, ...closed.slice(-room)].sort((a, b) => a.at - b.at);
+}
+
 function emit(state: WorldState, type: SignalType, reason: string, payload?: Record<string, unknown>): WorldState {
   const signal: Signal = { type, at: Date.now(), reason, ...(payload ? { payload } : {}) };
-  return { ...state, signals: [...state.signals, signal] };
+  const signals = trimSignals(state, [...state.signals, signal]);
+  return { ...state, signals };
 }
 
 /**
@@ -454,7 +511,8 @@ export function noteSignal(
   payload?: Record<string, unknown>,
 ): WorldState {
   const signal: Signal = { type, at: now, reason, ...(payload ? { payload } : {}) };
-  return { ...state, signals: [...state.signals, signal] };
+  const signals = trimSignals(state, [...state.signals, signal]);
+  return { ...state, signals };
 }
 
 /**
@@ -618,7 +676,7 @@ export function activatePlan(state: WorldState, rawPlan: Plan, now: number): Wor
     dungeonRuntimes,
     interrupts,
     gatePool,
-    codexSets: setsFromPool(gatePool),
+    codexSets: mergeCodexSets(state.codexSets, gatePool),
     marketStock: plan.marketStock.length > 0 ? plan.marketStock : state.marketStock,
     questionQueue: plan.questionCards.map((card) => card.id),
     questionSkips: [],
@@ -1502,7 +1560,7 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
     // A card that was already waiting stays waiting.
     questionQueue: [...keptQueue, ...cards.map((card) => card.id)],
     gatePool,
-    codexSets: setsFromPool(gatePool),
+    codexSets: mergeCodexSets(state.codexSets, gatePool),
     marketStock: next.marketStock.length > 0 ? next.marketStock : state.marketStock,
     midDayWakes: state.midDayWakes + 1,
     // The rewrite itself is a spend: the day asked the model to speak again.
@@ -1611,6 +1669,27 @@ export function skipQuestion(state: WorldState, cardId: string): WorldState {
  * Complete Day and the return flow
  * ------------------------------------------------------------------ */
 
+/**
+ * Keep the plan book small.
+ *
+ * A plan is a big object and the world is saved on every change. The plans
+ * that are still alive stay — the book, the day that is open, the plan being
+ * revealed — and the old closed ones go: they are history, and the history
+ * lives in the memory files.
+ */
+export function trimClosedPlans(plans: Record<string, Plan>): Record<string, Plan> {
+  const closed = Object.keys(plans)
+    .filter((date) => plans[date]?.state === 'closed')
+    .sort();
+  if (closed.length <= CLOSED_PLAN_LIMIT) return plans;
+  const drop = new Set(closed.slice(0, closed.length - CLOSED_PLAN_LIMIT));
+  const kept: Record<string, Plan> = {};
+  for (const [date, plan] of Object.entries(plans)) {
+    if (!drop.has(date)) kept[date] = plan;
+  }
+  return kept;
+}
+
 export interface CloseDayResult {
   state: WorldState;
   digest: DayDigest;
@@ -1717,8 +1796,16 @@ export function closeDay(
     economy,
     days,
     questRuntimes,
-    plans: { ...state.plans, [date]: { ...plan, state: 'closed' } },
-    history: [...state.history, digest],
+    plans: trimClosedPlans({ ...state.plans, [date]: { ...plan, state: 'closed' } }),
+    history: [...state.history, digest].slice(-WORLD_HISTORY_LIMIT),
+    // The day is sealed. An interrupt that never fired belongs to the day it
+    // was written for, and a day that never fires it is a day it does not
+    // belong to any more: the sealed event expires with the day.
+    interrupts: state.interrupts.map((interrupt) =>
+      interrupt.state === 'armed' || interrupt.state === 'shown'
+        ? { ...interrupt, state: 'expired' }
+        : interrupt,
+    ),
     lastPlan: plan,
     activePlanDate: undefined,
     // plan.md 10.7 — the world phase moves with the habit, and the habit
@@ -1970,17 +2057,25 @@ export function applyAwakening(
 
   if (output.titles && output.titles.length > 0) {
     const titles = [...next.titles];
+    let unlocked: UnlockEntry | undefined;
     for (const title of output.titles) {
       if (title.name.trim().length === 0) continue;
       if (titles.some((existing) => existing.id === title.id)) continue;
-      titles.push({
+      const entry: TitleEntry = {
         id: title.id.trim() || title.name.trim().toLowerCase().replace(/\s+/g, '-'),
         name: title.name.trim(),
         description: title.description.trim(),
         earnedAt: dateKey(new Date(now)),
-      });
+      };
+      titles.push(entry);
+      // The first new title waits for its window, like every other unlock.
+      if (!unlocked) unlocked = { kind: 'title', ...entry };
     }
-    next = { ...next, titles };
+    next = {
+      ...next,
+      titles,
+      ...(unlocked && !next.pendingUnlock ? { pendingUnlock: unlocked } : {}),
+    };
   }
 
   if (output.sets && output.sets.length > 0) {
@@ -2039,16 +2134,46 @@ export function applyWeeklyReview(
 
   if (output.titles && output.titles.length > 0) {
     const titles = [...next.titles];
-    let unlocked: TitleEntry | undefined;
+    let unlocked: UnlockEntry | undefined;
     for (const title of output.titles) {
-      if (titles.some((existing) => existing.id === title.id)) continue;
-      const entry: TitleEntry = { ...title, earnedAt: today };
+      if (title.name.trim().length === 0) continue;
+      const id = title.id.trim() || title.name.trim().toLowerCase().replace(/\s+/g, '-');
+      if (titles.some((existing) => existing.id === id)) continue;
+      const entry: TitleEntry = {
+        id,
+        name: title.name.trim(),
+        description: title.description.trim(),
+        earnedAt: today,
+      };
       titles.push(entry);
       // The first new title waits for its window. plan.md 20: the title
       // unlock is a screen of its own.
-      if (!unlocked) unlocked = entry;
+      if (!unlocked) unlocked = { kind: 'title', ...entry };
     }
-    next = { ...next, titles, ...(unlocked ? { pendingTitle: unlocked } : {}) };
+    next = {
+      ...next,
+      titles,
+      ...(unlocked && !next.pendingUnlock ? { pendingUnlock: unlocked } : {}),
+    };
+  }
+
+  // plan.md 7.5 — a class is earned through behavior patterns, not given.
+  // The review is the one thing that may award one.
+  if (output.class && output.class.name.trim().length > 0) {
+    const entry: ClassEntry = {
+      id: output.class.id.trim() || output.class.name.trim().toLowerCase().replace(/\s+/g, '-'),
+      name: output.class.name.trim(),
+      description: output.class.description.trim(),
+      earnedAt: today,
+    };
+    // The same class again is not a new class. The window opens only when
+    // the class the user holds actually changes.
+    const changed = next.profile.class?.id !== entry.id;
+    next = {
+      ...next,
+      profile: { ...next.profile, class: entry },
+      ...(changed ? { pendingUnlock: { kind: 'class', ...entry } } : {}),
+    };
   }
 
   if (output.sets && output.sets.length > 0) {
@@ -2065,12 +2190,12 @@ export function applyWeeklyReview(
 }
 
 /**
- * The title has been shown. The window closes and the title waits in the
+ * The unlock has been shown. The window closes and the title waits in the
  * list, where it belongs.
  */
-export function clearPendingTitle(state: WorldState): WorldState {
-  if (!state.pendingTitle) return state;
-  const { pendingTitle: _pendingTitle, ...rest } = state;
+export function clearPendingUnlock(state: WorldState): WorldState {
+  if (!state.pendingUnlock) return state;
+  const { pendingUnlock: _pendingUnlock, ...rest } = state;
   return rest as WorldState;
 }
 

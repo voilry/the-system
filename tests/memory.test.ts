@@ -379,6 +379,45 @@ describe('the journal', () => {
     expect(decisions?.body).toContain('a quiet week');
   });
 
+  it('keeps the titles the user already earned', () => {
+    // The title list is cumulative: a title earned in March is still true in
+    // December, so the second review must not erase the first.
+    const files = journalReview(
+      createMemoryFiles(Date.now()),
+      { titles: [{ id: 't2', name: 'Early Bird', description: 'Up before six.' }] },
+      {
+        titles: [
+          { name: 'Dawn Runner', description: 'Ran before six.' },
+          { name: 'Early Bird', description: 'Up before six.' },
+        ],
+      },
+    );
+    const bible = files.find((file) => file.path === 'world/classes-titles.md');
+    expect(bible?.body).toContain('Dawn Runner');
+    expect(bible?.body).toContain('Early Bird');
+  });
+
+  it('writes the class the user holds', () => {
+    const files = journalReview(
+      createMemoryFiles(Date.now()),
+      {},
+      { class: { name: 'Builder', description: 'Ships every week.' } },
+    );
+    const bible = files.find((file) => file.path === 'world/classes-titles.md');
+    expect(bible?.body).toContain('Builder');
+  });
+
+  it('leaves the classes section alone when only a title was earned', () => {
+    const files = journalReview(
+      createMemoryFiles(Date.now()),
+      {},
+      { titles: [{ name: 'Dawn Runner', description: 'Ran before six.' }] },
+    );
+    const bible = files.find((file) => file.path === 'world/classes-titles.md');
+    expect(bible?.body).toContain('## classes');
+    expect(bible?.body).toContain('## titles');
+  });
+
   it('writes the plan\'s own reason into the decision log', () => {
     const files = journalDay(createMemoryFiles(Date.now()), digest, {
       decision: 'The morning run carries the day.',

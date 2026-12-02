@@ -25,7 +25,7 @@ import {
   spaceView,
 } from '../src/domain/selectors';
 import { dateKey } from '../src/engine/timers';
-import { clearPendingTitle, markPlanRevealShown } from '../src/engine/world';
+import { clearPendingUnlock, markPlanRevealShown } from '../src/engine/world';
 import { useAppLifecycle } from '../src/hooks/useAppLifecycle';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
@@ -220,23 +220,23 @@ export default function SpaceScreen(): React.ReactElement {
 
       {/*
         plan.md 20 — the title-unlock window. The weekly review can earn a
-        title, and the title waits in the world until the user has seen it.
-        The moment plays once: the mark is cleared when it ends.
+        title or a class, and the unlock waits in the world until the user
+        has seen it. The moment plays once: the mark is cleared when it ends.
       */}
       <Moment
-        visible={Boolean(state.pendingTitle)}
+        visible={Boolean(state.pendingUnlock)}
         importance="medium"
         haptic="success"
-        onDone={() => update((previous) => clearPendingTitle(previous))}
+        onDone={() => update((previous) => clearPendingUnlock(previous))}
       >
         <View style={styles.titleCard}>
           <Text variant="caption" color={colors['text-2']}>
-            Title earned
+            {state.pendingUnlock?.kind === 'class' ? 'Class earned' : 'Title earned'}
           </Text>
-          <Text variant="title">{state.pendingTitle?.name}</Text>
-          {state.pendingTitle?.description ? (
+          <Text variant="title">{state.pendingUnlock?.name}</Text>
+          {state.pendingUnlock?.description ? (
             <Text variant="body" color={colors['text-2']}>
-              {state.pendingTitle.description}
+              {state.pendingUnlock.description}
             </Text>
           ) : null}
         </View>

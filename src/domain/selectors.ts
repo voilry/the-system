@@ -70,14 +70,23 @@ export function isLivePlan(plan: Plan): boolean {
 /**
  * The plan the user is about to live: tomorrow's, when it is written. The
  * plan reveal shows this one.
+ *
+ * A closed plan is history, not the next thing to live, so it is never
+ * returned. The reveal falls back to this when it is opened without a date,
+ * and a plan from last week is not what the user is about to live.
  */
 export function nextPlan(state: WorldState, now: number): Plan | undefined {
   const tomorrow = addDaysKey(dateKey(new Date(now)), 1);
   const written = state.plans[tomorrow];
   if (written) return written;
   const dates = Object.keys(state.plans).sort();
-  const latest = dates[dates.length - 1];
-  return latest ? state.plans[latest] : undefined;
+  for (let index = dates.length - 1; index >= 0; index -= 1) {
+    const key = dates[index];
+    if (!key) continue;
+    const plan = state.plans[key];
+    if (plan && plan.state !== 'closed') return plan;
+  }
+  return undefined;
 }
 
 /**

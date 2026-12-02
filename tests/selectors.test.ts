@@ -63,6 +63,21 @@ describe('the next plan', () => {
     const withTomorrow = { ...state, plans: { ...state.plans, '2026-01-02': tomorrow } };
     expect(nextPlan(withTomorrow, NOW)?.date).toBe('2026-01-02');
   });
+
+  it('is never a plan that has already been lived', () => {
+    // The reveal falls back to this when it is opened without a date. A plan
+    // from last week is history, not the next thing to live.
+    const state = active();
+    const closed = {
+      ...state,
+      activePlanDate: undefined,
+      plans: {
+        '2026-01-01': { ...state.plans['2026-01-01']!, state: 'closed' as const },
+      },
+    };
+    expect(nextPlan(closed, NOW)).toBeUndefined();
+    expect(revealPlan(closed, NOW)).toBeUndefined();
+  });
 });
 
 describe('the plan on show', () => {

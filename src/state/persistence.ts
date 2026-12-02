@@ -61,6 +61,11 @@ export async function clearWorld(): Promise<void> {
 /** Forward compatibility: fill in anything a newer version added. */
 export function migrate(world: WorldState): WorldState {
   const base = createWorld();
+  // A world saved before the unlock window carried a title would lose the
+  // title it was about to show. The old field is read once and renamed.
+  const legacy = world as WorldState & {
+    pendingTitle?: { id: string; name: string; description: string; earnedAt: string };
+  };
   const merged: WorldState = {
     ...base,
     ...world,
@@ -92,6 +97,10 @@ export function migrate(world: WorldState): WorldState {
     // A world saved before the mid-day wake budget existed gets the budget.
     midDayWakes: world.midDayWakes ?? 0,
     wakeTriggersFired: world.wakeTriggersFired ?? [],
+    // The unlock window, under its current name.
+    pendingUnlock:
+      world.pendingUnlock ??
+      (legacy.pendingTitle ? { kind: 'title' as const, ...legacy.pendingTitle } : undefined),
   };
   return merged;
 }

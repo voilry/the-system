@@ -10,7 +10,6 @@
  * a small sheet, so the gaps are visible and worth playing towards.
  */
 
-import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -18,6 +17,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { Glyph, type GlyphName } from '../src/components/Glyph';
 import { Sheet } from '../src/components/Forms';
 import { Text } from '../src/components/Text';
+import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 import type { GatePoolItem } from '../src/engine/types';
@@ -51,7 +51,7 @@ export default function CodexScreen(): React.ReactElement {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Back"
-          onPress={() => router.back()}
+          onPress={() => leaveScreen('/vault')}
           hitSlop={12}
           style={styles.back}
         >

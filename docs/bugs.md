@@ -189,6 +189,15 @@ the history survives context loss.*
 | B-173 | engine/world, app/index | The title-unlock window was never built | Fixed |
 | B-174 | engine/calibration, ai/planner | The System never saw how wrong it was | Fixed |
 | B-175 | engine/taper, engine/world, engine/economy | The taper never happened | Fixed |
+| B-176 | memory/journal, state/store | The weekly review erased the titles the user had earned | Fixed |
+| B-177 | engine/world | The class window opened every week, for a class the user already held | Fixed |
+| B-178 | engine/gatePool, engine/world | The nightly plan threw away the codex sets the review awarded | Fixed |
+| B-179 | engine/reviewSchema, ai/planner, ai/awakening | The review and the awakening were never checked | Fixed |
+| B-180 | app/codex, app/market, app/quest, app/question, app/settings, app/stat | A screen could be a dead end | Fixed |
+| B-181 | engine/world | The signal log grew forever | Fixed |
+| B-182 | domain/selectors | The reveal could show a plan from last week | Fixed |
+| B-183 | engine/world | An interrupt could fire after the day it belonged to had closed | Fixed |
+| B-184 | engine/world, engine/budgets | The world kept every digest and every closed plan forever | Fixed |
 
 ---
 
@@ -3978,5 +3987,222 @@ day changes with it.
 
 **Verification.** `npx tsc --noEmit`; tests for the phases, for the fading
 odds, for the phase moving when a day closes and for a roll in maintenance.
+
+---
+
+## B-176 — The weekly review erased the titles the user had earned
+
+**File:** `src/memory/journal.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** plan.md §12.2 puts the classes and titles in the world bible,
+and the world bible is what the planner reads every night. The journal wrote
+the section with the handful of titles the latest review had proposed, so
+the second review erased the first: a user who earned "Dawn Runner" in
+March read an empty page every night from April onwards. The same happened
+to the titles the Awakening had earned.
+
+**Root cause.** `patchMemory` replaces a whole section. The journal handed it
+the review's proposal — a delta — where it needed the world's own list.
+
+**Fix.** The journal now takes the world's earned titles and class and writes
+the whole list. The review proposes; the world decides; the journal records
+what the world holds. A class that is not new no longer touches the classes
+section at all, so the two sections cannot wipe each other.
+
+**Verification.** `npx tsc --noEmit`; tests for the cumulative title list, for
+the class section and for a review that only earned a title.
+
+---
+
+## B-177 — The class window opened every week, for a class the user already held
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The weekly review awards a class the same way every week if the
+model keeps proposing it — the model has no memory of the last award beyond
+the world bible, and the world bible was being erased. Every review therefore
+opened the unlock window again, interrupting a settled day with the same
+class the user had been holding for months.
+
+**Root cause.** The class was written unconditionally and the window was
+opened unconditionally. Nothing compared the award with the class the user
+already held.
+
+**Fix.** The class id is normalized (a missing id falls back to the name),
+and the window opens only when the class the user holds actually changes. The
+same one-shot rule the titles already had now applies to classes too.
+
+**Verification.** `npx tsc --noEmit`; a test for the class window, for the
+class staying in the profile and for a title the user already has.
+
+---
+
+## B-178 — The nightly plan threw away the codex sets the review awarded
+
+**File:** `src/engine/gatePool.ts`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §9.4: the weekly review may award a set. The sets the
+review awarded went into `state.codexSets`, and the next day's plan
+replaced the whole list with the sets derived from the Gate pool. A set
+earned by the review survived until the next plan went live — a few hours —
+and was then gone.
+
+**Root cause.** `activatePlan` and `amendPlan` both wrote
+`codexSets: setsFromPool(gatePool)`. The pool is code-owned and changes
+every night; the review's sets are the world's own and did not.
+
+**Fix.** The pool now merges into the sets the world already knows: it adds
+the sets it implies, resizes the ones it can fill and never overwrites a
+name or a theme the world holds.
+
+**Verification.** `npx tsc --noEmit`; a test for a set that survives the next
+plan and for a set that grows with the pool.
+
+---
+
+## B-179 — The review and the awakening were never checked
+
+**File:** `src/engine/reviewSchema.ts`, `src/ai/planner.ts`,
+`src/ai/awakening.ts`
+**Status:** Fixed
+
+**Symptom.** The nightly plan is validated before it reaches the engine. The
+weekly review and the Awakening were not: the model's answer was extracted
+as JSON and cast to a type. A stat whose value was the string "three", a
+title with no name, a set of forty entries — all of it went straight into
+the world and into the screens that read it. plan.md §13 and §17: code owns
+the limits, the model owns the wording.
+
+**Root cause.** The schemas were written for the plan and never for the two
+other calls. The cast silenced the type checker instead of checking the
+answer.
+
+**Fix.** One schema module holds the shapes of the review and the
+Awakening, with the bounds the engine already enforces. A call that does not
+fit is a failed call: nothing is written down and the day is left as it was.
+
+**Verification.** `npx tsc --noEmit`; tests for a well formed answer, for a
+stat that is not a number, for a title with no name, for a stat with no
+evidence, for a set outside six to twelve and for more stats than the world
+holds.
+
+---
+
+## B-180 — A screen could be a dead end
+
+**File:** `app/codex.tsx`, `app/market.tsx`, `app/quest.tsx`,
+`app/question.tsx`, `app/settings.tsx`, `app/stat.tsx`,
+`src/services/navigation.ts`
+**Status:** Fixed
+
+**Symptom.** design.md §21: no dead ends. Six screens left through
+`router.back()`. A screen opened from a notification when the app was dead
+has no history, and `router.back()` on an empty stack does nothing: the
+user was stranded on the screen they came to read, with a back arrow that
+did nothing when tapped.
+
+**Root cause.** The way out was written per screen instead of once. The Gate
+and the Interrupt had already been given the shared helper; the rest had
+not.
+
+**Fix.** Every screen that leaves uses `leaveScreen`, with the fallback that
+belongs to it: the Vault for the Codex and the Market, Today for a quest,
+You for the Settings and for a stat, the Space for a question. There is no
+`router.back()` left in the app.
+
+**Verification.** `npx tsc --noEmit`; a search of the app folder shows no
+direct `router.back()` call.
+
+---
+
+## B-181 — The signal log grew forever
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** Every quest accepted, completed, declined and expired, every
+app open, every shared signal read and every review due was appended to
+`state.signals` — and the world is saved to AsyncStorage on every change.
+A year of use meant a world of tens of thousands of signals, parsed and
+written on every tap.
+
+**Root cause.** The signal log had no limit. The event log in the memory
+files had one; the world's own copy did not.
+
+**Fix.** The world's copy is capped at four hundred signals. The signals of
+a day that is still open are never dropped, because that day has not been
+written down yet, and the newest signal is always kept.
+
+**Verification.** `npx tsc --noEmit`; a test for the cap and for the newest
+signal.
+
+---
+
+## B-182 — The reveal could show a plan from last week
+
+**File:** `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** The Plan reveal falls back to `nextPlan` when it is opened
+without a date. `nextPlan` returned the newest plan in the book, whatever
+its state — so a user whose last plan had closed opened the reveal and was
+shown a day that was already lived.
+
+**Root cause.** The fallback did not ask whether the plan was still ahead.
+
+**Fix.** A closed plan is history, not the next thing to live, and is never
+returned. The fallback walks back to the newest plan that has not closed.
+
+**Verification.** `npx tsc --noEmit`; a test for the closed plan and for the
+reveal that falls back to it.
+
+---
+
+## B-183 — An interrupt could fire after the day it belonged to had closed
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** An interrupt that fired as the day closed — or one that was
+still armed when the day was sealed by the background worker — stayed in
+`state.interrupts` as `shown`. The delivery effect looks for any interrupt
+in that state, so the next time the app opened, an interrupt from a closed
+day was delivered: the native overlay, the notification, the route. The
+System spoke about a day that was over.
+
+**Root cause.** `closeDay` sealed the quests but left the interrupts alone.
+
+**Fix.** The day takes its interrupts with it: an interrupt that is armed or
+shown expires when the day closes. The sealed event belongs to the day it
+was written for.
+
+**Verification.** `npx tsc --noEmit`; a test for an interrupt that expires
+at the close.
+
+---
+
+## B-184 — The world kept every digest and every closed plan forever
+
+**File:** `src/engine/world.ts`, `src/engine/budgets.ts`
+**Status:** Fixed
+
+**Symptom.** Every closed day added a digest to `state.history` and a plan
+to `state.plans`, and nothing ever removed them. A plan is a big object:
+quests, contingencies, sealed events, cards. A year of use meant a world of
+hundreds of plans, saved and parsed on every change, while the planner read
+only the last seven digests and the last thirty quest titles.
+
+**Root cause.** The world was treated as the archive. It is not: the archive
+is the memory files, which are written at every close and are trimmed.
+
+**Fix.** The world keeps a window: the last ninety digests and the last
+twenty-one closed plans. The plans that are still alive — the book, the open
+day, the plan being revealed — are never touched.
+
+**Verification.** `npx tsc --noEmit`; tests for the digest cap and for the
+plan book.
 
 

@@ -38,6 +38,30 @@ export const PLAN_LIMITS = {
 } as const;
 
 /* ------------------------------------------------------------------ *
+ * The world's own window (plan.md 12.2, 16.1)
+ * ------------------------------------------------------------------ */
+
+/**
+ * How much history the world keeps in itself.
+ *
+ * The digests and the closed plans are written down to the memory files when
+ * the day closes, and the files are what the planner reads. The world's copy
+ * is a working set: the calibration, the last seven days for the review, the
+ * recent quest titles. It does not have to be the whole archive, and a world
+ * that grew for a year would be saved and parsed on every change.
+ */
+export const WORLD_HISTORY_LIMIT = 90;
+
+/**
+ * How many closed plans the world keeps.
+ *
+ * A plan is a big object: quests, contingencies, sealed events, cards. The
+ * recent ones are still needed for the reveal and for the sealed events of an
+ * open day; the old ones are history and live in the archive.
+ */
+export const CLOSED_PLAN_LIMIT = 21;
+
+/* ------------------------------------------------------------------ *
  * Timers (plan.md 7.1) — the AI cannot issue something absurd.
  * ------------------------------------------------------------------ */
 

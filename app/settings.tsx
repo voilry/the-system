@@ -6,7 +6,6 @@
  * settings that exist and matter.
  */
 
-import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -27,6 +26,7 @@ import {
   requestHealthPermissions,
 } from '../src/native';
 import { useSignalSync } from '../src/hooks/useSignalSync';
+import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 
@@ -111,7 +111,7 @@ export default function SettingsScreen(): React.ReactElement {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Back"
-          onPress={() => router.back()}
+          onPress={() => leaveScreen('/you')}
           hitSlop={12}
           style={styles.back}
         >

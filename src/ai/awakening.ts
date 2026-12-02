@@ -15,6 +15,7 @@
  */
 
 import type { AwakeningOutput } from '../engine/types';
+import { AwakeningSchema } from '../engine/reviewSchema';
 import type { WorldState } from '../engine/world';
 import { completePlan, extractJson, type CompletionResult, type ProviderSettings } from './client';
 import { personaGuide } from './personas';
@@ -68,9 +69,21 @@ export async function runAwakening(input: {
       input.signal,
     );
     const parsed = extractJson(completion.text);
+    // plan.md 13 and 17 — code owns the limits. An answer that breaks them
+    // is a failed call, not a broken profile.
+    const checked = AwakeningSchema.safeParse(parsed);
+    if (!checked.success) {
+      return {
+        ok: false,
+        error: `The distillation did not fit the profile shape: ${checked.error.issues
+          .slice(0, 3)
+          .map((issue) => `${issue.path.join('.') || 'output'}: ${issue.message}`)
+          .join('; ')}`,
+      };
+    }
     return {
       ok: true,
-      output: parsed as AwakeningOutput,
+      output: checked.data as AwakeningOutput,
       usage: completion.usage,
     };
   } catch (error) {

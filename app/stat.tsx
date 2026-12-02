@@ -5,7 +5,7 @@
  * with the evidence line and a simple soft trend line.
  */
 
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
@@ -13,6 +13,7 @@ import Svg, { Path } from 'react-native-svg';
 import { Sheet } from '../src/components/Forms';
 import { Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
+import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, spacing } from '../src/theme/tokens';
 
@@ -37,7 +38,7 @@ export default function StatScreen(): React.ReactElement {
 
   return (
     <View style={styles.screen}>
-      <Sheet visible onClose={() => router.back()} title={stat?.name ?? 'Stat'}>
+      <Sheet visible onClose={() => leaveScreen('/you')} title={stat?.name ?? 'Stat'}>
         {stat ? (
           <View style={styles.body}>
             <Numeral

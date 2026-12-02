@@ -9,7 +9,7 @@
  * not what the user is shown.
  */
 
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -20,6 +20,7 @@ import { Ranking } from '../src/components/Ranking';
 import { SliderAnswer } from '../src/components/SliderAnswer';
 import { Text } from '../src/components/Text';
 import { QUESTION_RULES } from '../src/engine/budgets';
+import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 
@@ -61,19 +62,19 @@ export default function QuestionScreen(): React.ReactElement {
         <Text variant="display-l" align="center">
           Nothing to ask.
         </Text>
-        <Button label="Close" onPress={() => router.back()} variant="secondary" />
+        <Button label="Close" onPress={() => leaveScreen('/')} variant="secondary" />
       </View>
     );
   }
 
   const answer = (value: string | string[] | number | Record<string, number>) => {
     actions.answerQuestion(card.id, value);
-    router.back();
+    leaveScreen('/');
   };
 
   const skip = () => {
     actions.skipQuestion(card.id);
-    router.back();
+    leaveScreen('/');
   };
 
   const orderedOptions = card.options?.map((option) => option.id) ?? [];
