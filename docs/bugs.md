@@ -330,6 +330,12 @@ the history survives context loss.*
 | B-314 | app/today, app/quest, domain/selectors, engine/world | The boss floor was decided in two places | Fixed |
 | B-315 | ai/planner, app/complete-day | The mood the user tapped never reached the planner's tags | Fixed |
 | B-316 | app/market | The reroll did not say which quest it would swap | Fixed |
+| B-317 | ci/workflow | CI ran a weaker type check than the project's own standard | Fixed |
+| B-318 | ci/workflow | The workflow ran on Node 20, which Expo SDK 58 does not support | Fixed |
+| B-319 | ci/workflow | Every push built both APKs whether anyone wanted one or not | Fixed |
+| B-320 | ci/workflow | A failed Kotlin compile left no readable reason outside a sign-in | Fixed |
+| B-321 | ci/workflow | Publishing the log to a branch would have given the build write access to the repository | Fixed |
+| B-322 | docs/build-status | The build record described a machine that no longer exists | Fixed |
 
 ---
 
@@ -7873,3 +7879,159 @@ is on the stage. When it is not — the item is stale and the purchase will
 be refused — the line stays general, because there is nothing to name.
 
 
+
+---
+
+## B-317 — CI ran a weaker type check than the project's own standard
+
+**File:** `package.json`, `.github/workflows/android-apk.yml`
+**Status:** Fixed
+
+**Symptom.** The workflow's `checks` job ran `npm run typecheck`, and that
+script was `tsc --noEmit`. Every verification run during the audit used the
+stricter `tsc --noEmit --noUnusedLocals --noUnusedParameters`. A change
+with an unused local or an unused parameter passed CI and only failed on
+the machine that made it.
+
+**Root cause.** The script was written before the audit raised the bar, and
+the workflow calls the script rather than the compiler, so the two places
+drifted apart without either noticing.
+
+**Fix.** The script carries the strict flags now. `npm run typecheck` and
+the CI job are the same command, and the local and the remote answer to
+the same question.
+
+**Verification.** `npm run typecheck` is clean; the workflow's type-check
+step calls that script and nothing else.
+
+---
+
+## B-318 — The workflow ran on Node 20, which Expo SDK 58 does not support
+
+**File:** `.github/workflows/android-apk.yml`
+**Status:** Fixed
+
+**Symptom.** Both jobs pinned `node-version: 20`. The SDK this app is
+built on declares `engines: { node: "^22.13.0 || ^24.3.0 || ^26.0.0 || >=27.0.0" }`,
+so Node 20 was outside the supported range on every run: `npm ci` warned
+about an unsupported engine, and `expo prebuild` was running on a runtime
+the SDK does not claim to support.
+
+**Root cause.** The workflow pinned Node 20 when the project was first
+scaffolded and was never re-read against the SDK's own `engines` field
+after the SDK moved.
+
+**Fix.** Node 22 — the lowest supported line, and the one that keeps the
+lockfile and the tooling on a supported runtime. The reason is recorded in
+a comment above the step so the next reader does not "fix" it back to 20.
+The change was made in the user's commit `c087e4b`; this pass verified it
+against the installed package and kept it.
+
+**Verification.** Read from `node_modules/expo/package.json`; `npm ci
+--dry-run` reports the lock is consistent and installs nothing.
+
+---
+
+## B-319 — Every push built both APKs whether anyone wanted one or not
+
+**File:** `.github/workflows/android-apk.yml`
+**Status:** Fixed
+
+**Symptom.** A push to `main` and every pull request ran the whole
+pipeline: the checks, then `assembleDebug`, then `assembleRelease`. A
+runner was spent per push, and both APKs were built even when the only
+thing wanted was one of them.
+
+**Root cause.** The trigger was written for a pipeline that was always
+green. The project has since moved to "build when I ask", and the trigger
+was never changed to match.
+
+**Fix.** The trigger is `workflow_dispatch` only. It takes a `target`
+input — `debug`, `release` or `both`, `debug` by default — and the build
+and upload steps are gated on it, so fixing the Kotlin costs one debug
+build instead of a debug and a release build. The `checks` job still runs
+on every dispatch, so nothing reaches Gradle with a type error or a
+failing engine test.
+
+**Verification.** The workflow parses; the trigger is `workflow_dispatch`
+with the input, and the four build/upload steps carry the matching
+conditions.
+
+---
+
+## B-320 — A failed Kotlin compile left no readable reason outside a sign-in
+
+**File:** `.github/workflows/android-apk.yml`, `.github/scripts/report-gradle-errors.sh`
+**Status:** Fixed
+
+**Symptom.** The Gradle output was written to `build-debug.log` and
+uploaded as the `build-logs` artifact. GitHub hides both the raw job log
+and the artifact download behind a signed-in account, so from outside the
+account a failed build said only `Process completed with exit code 1`.
+The Kotlin has never compiled, and the first compiler is CI.
+
+**Root cause.** The workflow put the errors into the job log, which is the
+one channel GitHub does not publish. It never used the two channels it
+does publish: the job annotations and the job summary.
+
+**Fix.** `.github/scripts/report-gradle-errors.sh` pulls the Kotlin and
+Gradle errors out of the log, and the build step copies them into `::error::`
+annotations and into `$GITHUB_STEP_SUMMARY`. Both are visible on a public
+repository without an account. The script is shared by the debug and the
+release build so the two cannot drift.
+
+**Verification.** The script was run against a realistic Gradle log and
+printed exactly the compiler lines — the `e:` lines, `FAILURE:` and
+`What went wrong` — and nothing else.
+
+---
+
+## B-321 — Publishing the log to a branch would have given the build write access to the repository
+
+**File:** `.github/workflows/android-apk.yml`
+**Status:** Fixed
+
+**Symptom.** The planned third channel was a `ci-logs` branch: the build
+would push `build-debug.log` there with `GITHUB_TOKEN`, so the log could
+be read from `raw.githubusercontent.com` with no API quota and no login.
+That needs `permissions: contents: write` — a token that can also push
+commits to `main`.
+
+**Root cause.** The log was the goal and the token scope was not part of
+the trade. The job runs `npm ci` and Gradle, so it executes third-party
+code; a token that can write to the repository is a much larger prize than
+one log file.
+
+**Fix.** The branch was not added. The annotations and the job summary
+carry the errors and need no privilege, so the workflow keeps
+`permissions: contents: read`. The decision and its reasoning are in
+`docs/build-status.md` §4, so it is not re-litigated later.
+
+**Verification.** The workflow's permissions are unchanged at
+`contents: read`, and no step pushes to the repository.
+
+---
+
+## B-322 — The build record described a machine that no longer exists
+
+**File:** `docs/build-status.md`, `agent.md`
+**Status:** Fixed
+
+**Symptom.** The build record said "There is no JDK on this machine.
+`ANDROID_SDK_ROOT` points at `C:\src\Android\sdk`", and the audit ledger
+spoke of the same Windows box. The project now runs on Arch Linux ARM64
+under proot: root already, no systemd, four gigabytes of RAM, and still
+no JDK and no Android SDK.
+
+**Root cause.** The documents were written for the machine they were
+written on and were never re-checked when the machine changed underneath
+them.
+
+**Fix.** Both documents now describe the current machine and state the
+consequence plainly: there is no JDK and no SDK here, a local APK build
+is not possible, and GitHub Actions remains the only compiler of the
+Kotlin. Nothing heavy is installed to change that — a JDK and the Android
+SDK would not make an ARM proot box a sensible Android build host anyway.
+
+**Verification.** `command -v java` finds nothing, no SDK directory
+exists, and `ANDROID_HOME` is unset.

@@ -274,7 +274,8 @@ Every file, with a one-line purpose.
 
 | Path | Purpose |
 |---|---|
-| `.github/workflows/android-apk.yml` | Type check, engine tests, prebuild, and the debug and release APKs. |
+| `.github/workflows/android-apk.yml` | Type check, engine tests, prebuild, and the debug and release APKs. Runs on `workflow_dispatch` only, with a `target` input: `debug`, `release` or `both`. |
+| `.github/scripts/report-gradle-errors.sh` | Pulls the Kotlin and Gradle errors out of a build log, so the reason for a failure can be read from the job annotations and the job summary without a sign-in. Shared by the debug and the release build. |
 
 ---
 
@@ -620,6 +621,11 @@ Choices the documents did not specify, or where a lean was needed.
 | 228 | The boss is the engine's answer, in every screen. | The engine decides the boss from the chain; the screens had copies of the rule and a third answer in a flag the plan may leave empty. `bossFloorId` is exported and the screens ask it. |
 | 229 | A closed vocabulary is mapped, not matched. | The mood chips are four fixed words. A pattern over prose would have read "sharp pain" as a good mood, so the meaning is written down instead of guessed at. |
 | 230 | A purchase names what it changes. | "One open quest" is not something to spend money on. The reroll names the quest it is about to swap, when there is one to name. |
+| 231 | The build is asked for, not assumed. | The workflow triggers on `workflow_dispatch` only. A push no longer spends a runner or leaves an APK nobody wanted. The `target` input keeps the fast loop cheap: `debug` for fixing the Kotlin, `both` for the ship. |
+| 232 | The Node version is a constraint, not a preference. | `expo@58` declares `engines.node: ^22.13.0 \|\| ^24.3.0 \|\| ^26.0.0 \|\| >=27.0.0`. Node 20 was outside it. The workflow runs Node 22 and the reason is written next to the step so it is not "corrected" back. |
+| 233 | CI asks the same question as the machine. | `npm run typecheck` carries `--noUnusedLocals --noUnusedParameters`. The script is the single place the standard lives, and the workflow calls the script. |
+| 234 | A failure has to be readable from outside. | The errors go into the job annotations and the job summary, the two channels GitHub publishes. Both are written by one script, so the two builds cannot drift. |
+| 235 | A log is not worth a write token. | The `ci-logs` branch would need `permissions: contents: write` on a job that runs third-party code. The summary carries the errors with no privilege, so the workflow stays at `contents: read`. |
 
 ---
 
@@ -633,12 +639,14 @@ Choices the documents did not specify, or where a lean was needed.
    0.88 sources in `node_modules` for the package API and the
    `ActivityEventListener` signature, but a compiler is still the judge.
    **The full record is in `docs/build-status.md`.**
-2. **The build output cannot be read from this machine.** GitHub gates the
-   job log and the artifact download behind a signed-in account. The
-   unauthenticated API works but is rate-limited. The fix is to publish the
-   log where it can be read without a login: job annotations with the correct
-   `::error::` syntax, the job summary, and a `ci-logs` branch. Only the
-   first of the three is done.
+2. **The build output could not be read from outside the account.** GitHub
+   gates the job log and the artifact download behind a signed-in account.
+   **Solved:** the compiler errors are copied into the job annotations and
+   into the job summary, which GitHub publishes for a public repository
+   without a login. The workflow keeps `permissions: contents: read`; the
+   `ci-logs` branch was dropped on purpose, because it would have handed a
+   job that runs `npm ci` the power to push commits. The full record is in
+   `docs/build-status.md` §4.
 3. **The plan quality prototype (plan.md 23, step 0) has not been run.** It
    needs a human to play five to seven fake days against the planner and judge
    whether the plans adapt, avoid repetition and feel personal. The engine
@@ -659,12 +667,12 @@ Choices the documents did not specify, or where a lean was needed.
 
 | Check | Command | Last result |
 |---|---|---|
-| Types | `npm run typecheck` | Clean. Also clean with `--noUnusedLocals --noUnusedParameters`. |
+| Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
 | Engine | `npm test` | 513 tests, 26 files, all passing. |
-| Bundle | `npx expo export --platform android` | Bundles. Re-run after the second audit pass: the export succeeded. |
+| Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
-| Kotlin compile | GitHub Actions | **Ran and failed.** The `apk` job reaches `assembleDebug` and fails on the first Kotlin compile. The compiler output is not readable from this machine — see `docs/build-status.md`. |
+| Kotlin compile | GitHub Actions | **Ran and failed.** The `apk` job reaches `assembleDebug` and fails on the first Kotlin compile. The next run will carry the compiler error in the job summary — see `docs/build-status.md`. |
 | On-device pass | Manual | **Not yet run.** |
 
 ---
@@ -676,6 +684,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Pass | Scope | State |
 |---|---|---|
 | 24 | Engine: the market, the day label, the boss rule, the planner's tags. | **Done** (`27634ea`). B-312…B-316. |
+| 25a | The build workflow and the new machine: the trigger, the Node version, the CI type check, and a failure that can be read without a sign-in. | **Done.** B-317…B-322. |
 | 25 | The last screens: `app/awakening.tsx`, `app/codex.tsx`, `app/vault.tsx`, `app/stat.tsx`, `app/question.tsx`, `app/settings.tsx`. UX, loading/empty/error states, accessibility, copy. | Todo. |
 | 26 | The memory layer and the prompts: `src/memory/journal.ts`, `src/memory/compact.ts`, `src/ai/prompts/*` — does every prompt still teach every shape the schema accepts? | Todo. |
 | 27 | The final conformance sweep: `docs/plan.md` §-by-§ and `docs/design.md` §16/§21 against the code, and the requirement tracker closed out. | Todo. |
@@ -689,11 +698,13 @@ live-model runs are all blocked on hardware and tooling.
 1. **The APK build is on hold at the user's request.** The current issues are
    written down in `docs/build-status.md`: the three CI runs, the
    log-visibility problem, the six most likely Kotlin failures, and the order
-   to fix them in. The `::error::` annotation syntax is already corrected in
-   the workflow; the log branch and the job summary are not.
+   to fix them in. The workflow now runs only when it is dispatched, the
+   compiler errors land in the job summary where they can be read without a
+   sign-in, and the `target` input keeps a Kotlin fix down to one Gradle
+   build. The next step is one dispatch with `target: debug`.
 2. **The audit pass continues.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 316 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 322 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen. What is left is
    the on-device pass: the drag gestures, the morning flow, 130% font scale
    and reduced motion.

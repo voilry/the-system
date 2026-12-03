@@ -3,9 +3,23 @@ name: Android APK
 # THE SYSTEM builds its own APK. No Expo EAS, no cloud build, no account.
 # The native project is generated from app.json by the config plugin and then
 # compiled by Gradle on the runner.
+#
+# The build is manual on purpose: it runs only when it is dispatched from the
+# Actions page, so a push never spends a runner and never leaves a stale APK
+# in the way. The `target` input says which APK to make — `debug` alone is
+# the fast loop for fixing the Kotlin, `both` is the ship.
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Which APK to build
+        type: choice
+        options:
+          - debug
+          - release
+          - both
+        default: debug
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -22,6 +36,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # Expo SDK 58 requires Node 22.13 or newer — Node 20 is not supported
+      # by the SDK this app is built on.
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -82,35 +98,64 @@ jobs:
             echo "THE_SYSTEM_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
           } >> android/gradle.properties
 
-      # The compiler errors are copied into the job annotations, so the
-      # reason for a failure is visible without opening the log.
+      # The compiler errors are copied into the job annotations and into the
+      # job summary. GitHub hides the raw log and the artifacts behind a
+      # sign-in; the annotations and the summary are public, so the reason
+      # for a failure is readable without an account.
       - name: Build the debug APK
+        if: ${{ inputs.target == 'debug' || inputs.target == 'both' }}
         shell: bash
         run: |
           set -o pipefail
-          cd android
-          if ! ./gradlew assembleDebug --no-daemon --stacktrace > ../build-debug.log 2>&1; then
+          log="$GITHUB_WORKSPACE/build-debug.log"
+          cd "$GITHUB_WORKSPACE/android"
+          if ! ./gradlew assembleDebug --no-daemon --stacktrace > "$log" 2>&1; then
+            bash "$GITHUB_WORKSPACE/.github/scripts/report-gradle-errors.sh" "$log" 80 > "$GITHUB_WORKSPACE/gradle-errors.txt" || true
             echo "::group::The build failed"
-            grep -E "^e: |error:|FAILURE:|What went wrong|^Caused by:|\* What went wrong" ../build-debug.log | head -n 60 || true
+            cat "$GITHUB_WORKSPACE/gradle-errors.txt" || true
             echo "::endgroup::"
-            grep -E "^e: |error:" ../build-debug.log | head -n 30 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/^/::error::/' || true
+            grep -E "^e: |error:" "$GITHUB_WORKSPACE/gradle-errors.txt" \
+              | head -n 30 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/^/::error::/' || true
+            {
+              echo "## The debug build failed"
+              echo ""
+              echo '```'
+              cat "$GITHUB_WORKSPACE/gradle-errors.txt" || true
+              echo '```'
+              echo ""
+              echo "The full log is the \`build-logs\` artifact of this run."
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
 
       - name: Build the release APK
+        if: ${{ inputs.target == 'release' || inputs.target == 'both' }}
         shell: bash
         run: |
           set -o pipefail
-          cd android
-          if ! ./gradlew assembleRelease --no-daemon --stacktrace > ../build-release.log 2>&1; then
+          log="$GITHUB_WORKSPACE/build-release.log"
+          cd "$GITHUB_WORKSPACE/android"
+          if ! ./gradlew assembleRelease --no-daemon --stacktrace > "$log" 2>&1; then
+            bash "$GITHUB_WORKSPACE/.github/scripts/report-gradle-errors.sh" "$log" 80 > "$GITHUB_WORKSPACE/gradle-errors.txt" || true
             echo "::group::The release build failed"
-            grep -E "^e: |error:|FAILURE:|What went wrong|^Caused by:" ../build-release.log | head -n 60 || true
+            cat "$GITHUB_WORKSPACE/gradle-errors.txt" || true
             echo "::endgroup::"
-            grep -E "^e: |error:" ../build-release.log | head -n 30 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/^/::error::/' || true
+            grep -E "^e: |error:" "$GITHUB_WORKSPACE/gradle-errors.txt" \
+              | head -n 30 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/^/::error::/' || true
+            {
+              echo "## The release build failed"
+              echo ""
+              echo '```'
+              cat "$GITHUB_WORKSPACE/gradle-errors.txt" || true
+              echo '```'
+              echo ""
+              echo "The full log is the \`build-logs\` artifact of this run."
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
 
       - name: Upload the debug APK
+        if: ${{ inputs.target == 'debug' || inputs.target == 'both' }}
         uses: actions/upload-artifact@v4
         with:
           name: the-system-debug
@@ -118,6 +163,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload the release APK
+        if: ${{ inputs.target == 'release' || inputs.target == 'both' }}
         uses: actions/upload-artifact@v4
         with:
           name: the-system-release

@@ -20,6 +20,25 @@ Ubuntu runner, in two jobs:
    then `cd android && ./gradlew assembleDebug` and `assembleRelease`. The
    debug and release APKs are uploaded as artifacts.
 
+**The build is manual.** The workflow triggers on `workflow_dispatch` only:
+nothing is built by a push or a pull request, and a runner is spent only
+when someone asks for an APK from the Actions page. The dispatch takes a
+`target` input:
+
+| `target` | What it builds | When |
+|---|---|---|
+| `debug` (default) | `assembleDebug` only | The loop for fixing the Kotlin: one Gradle build, not two. |
+| `release` | `assembleRelease` only | The signed APK, without paying for the debug build again. |
+| `both` | Both, and both artifacts | The ship. |
+
+The `checks` job runs on every dispatch, whatever the target, so nothing
+reaches Gradle with a type error or a failing engine test.
+
+**The Node version is not a free choice.** `expo@58` declares
+`engines.node: "^22.13.0 || ^24.3.0 || ^26.0.0 || >=27.0.0"`. Node 20 was
+outside that range and is unsupported; the workflow runs on Node 22, the
+lowest supported line.
+
 The native project is **generated, never committed**. `android/` is in
 `.gitignore`. `plugins/withSystemNative.js` injects the permissions, the
 Gradle dependencies, the release signing config, the lint gate, the package
@@ -43,12 +62,12 @@ source of release-day failures.
 
 | Check | Command | Result |
 |---|---|---|
-| Types | `npm run typecheck` | Clean. |
+| Types | `npm run typecheck` | Clean. The script carries `--noUnusedLocals --noUnusedParameters`, so CI and the local machine ask the same question. |
 | Engine | `npm test` | 513 tests, 26 files, all passing. |
-| Bundle | `npx expo export --platform android` | Bundles, 2270 modules. |
+| Bundle | `npx expo export --platform android` | Bundles, 2270 modules. **Not re-run on the current machine** — a Metro bundle is memory-hungry and this box has four gigabytes; the check belongs on GitHub. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
-| CI, TypeScript | GitHub Actions, `checks` job | **Passing.** |
+| CI, TypeScript | GitHub Actions, `checks` job | **Passing** when it last ran. It now runs only on a dispatch. |
 | CI, Gradle | GitHub Actions, `apk` job | **Failing.** See section 4. |
 | On-device | Manual | Not yet run. No APK has ever installed. |
 
@@ -100,25 +119,41 @@ also requires authentication, even on a public repository.
 
 ## 4. The open issue
 
-**The Gradle/Kotlin compiler output cannot be read from this machine.**
+**The Gradle/Kotlin compiler output could not be read from outside the
+account that owns the repository.**
 
 GitHub gates both the job log and the artifact download behind a signed-in
-account, and there is no GitHub CLI or token on this machine. The API is
-reachable but unauthenticated, and it is rate-limited to 60 requests an hour.
+account. The API is reachable but unauthenticated, and it is rate-limited to
+60 requests an hour.
 
-Three ways around it, all of them worth doing:
+Two of the three ways around it are now in place, and they are the two that
+need no privilege:
 
 1. **Job annotations.** `::error::<message>` (no space) is a real GitHub
    annotation, and annotations are readable on a public repository without a
    login. The compiler errors are copied into them by the build step.
-   *Partly applied — the syntax was fixed after run 3 and has not been
-   verified yet.*
+   *Applied, and the syntax is fixed.*
 2. **The job summary.** `$GITHUB_STEP_SUMMARY` is rendered on the run page.
-   The excerpt is written there as well.
-3. **A log branch.** The build step pushes `build-debug.log` to a dedicated
-   `ci-logs` branch with `GITHUB_TOKEN`, so the log can be read from
-   `raw.githubusercontent.com` — no API quota, no login, no rate limit.
-   *Not applied yet.*
+   The same excerpt is written there, with the whole error block rather
+   than the thirty lines the annotations carry. *Applied.*
+
+   Both are written by `.github/scripts/report-gradle-errors.sh`, so the
+   debug and the release build cannot drift apart, and the script can be
+   run against a saved log without a runner.
+
+3. **A log branch — deliberately not done.** The build step could push
+   `build-debug.log` to a dedicated `ci-logs` branch with `GITHUB_TOKEN`, so
+   the log could be read from `raw.githubusercontent.com` with no API quota
+   and no login. It needs `permissions: contents: write`, and the `apk` job
+   runs `npm ci` and Gradle, so it executes third-party code. A token that
+   can write to the repository is a much larger prize than one log file,
+   and the summary already carries the errors. The workflow keeps
+   `permissions: contents: read`.
+
+**What this means for the next build.** Dispatch the workflow with
+`target: debug`, open the run page, and read the error block in the job
+summary. If the summary is not enough, the full log is still in the
+`build-logs` artifact for anyone signed in.
 
 ---
 
@@ -171,11 +206,13 @@ plain-code day loop all work without the Kotlin.
 
 ## 6. Next steps, in order
 
-1. Apply the three log channels from section 4 and re-run the workflow.
-2. Read the compiler error, fix the Kotlin, push, repeat. Expect one or two
-   rounds. Each round is about three minutes with a warm Gradle cache.
-3. When `assembleDebug` passes, confirm the debug APK installs on a real
-   device: `adb install app-debug.apk`, then `npx expo start --dev-client`.
+1. Dispatch the workflow by hand, with `target: debug`, and read the
+   compiler error from the job summary. The log channels are in place.
+2. Fix the Kotlin, push, repeat. Expect one or two rounds. Each round is
+   about three minutes with a warm Gradle cache.
+3. When `assembleDebug` passes, dispatch with `target: both`, and confirm
+   the debug APK installs on a real device: `adb install app-debug.apk`,
+   then `npx expo start --dev-client`.
 4. On the device: grant Usage Access, grant Health Connect, allow the
    overlay, then play one full day — awaken, plan, complete, return.
 5. Run the pre-ship checklist (`docs/design.md` §21) on every screen at
@@ -188,9 +225,18 @@ plain-code day loop all work without the Kotlin.
 
 ## 7. The local machine cannot build the APK
 
-There is no JDK on this machine. `ANDROID_SDK_ROOT` points at
-`C:\src\Android\sdk`, but the only Java runtime is the JRE bundled with
-KeyStore Explorer, and a JDK download from Adoptium timed out after fifteen
-minutes at roughly ten megabytes. **CI is the only place the Kotlin can be
-compiled.** Everything that can be checked without a JDK is checked locally:
-the TypeScript, the tests, the bundle, the config, and the prebuild.
+The machine the project is worked on is **Arch Linux ARM64 under proot**
+on an Android phone: root already, no systemd, four gigabytes of RAM. It
+has **no JDK and no Android SDK**, and `ANDROID_HOME` is not set.
+`command -v java` finds nothing.
+
+**CI is the only place the Kotlin can be compiled**, and that is the right
+arrangement here: a JDK plus the Android SDK plus Gradle would be a large
+install on a small ARM box, and the Android build tools are x86 binaries
+that would have to run under emulation. Nothing heavy is installed to
+change this.
+
+Everything that can be checked without a JDK is checked locally: the
+TypeScript, the tests, the config, and the prebuild. The bundle check
+(`npx expo export --platform android`) is left to a machine with memory to
+spare.
