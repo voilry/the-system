@@ -197,6 +197,13 @@ function buildValidationContext(
     .flatMap((entry) => entry.quests.map((quest) => quest.title))
     .slice(-30);
 
+  // plan.md 17 — the dungeon is checked against the recent ones too.
+  const recentDungeons = state.history
+    .flatMap((entry) =>
+      entry.dungeons.map((dungeon) => ({ name: dungeon.name, theme: dungeon.theme ?? '' })),
+    )
+    .slice(-14);
+
   const recentReplyTexts = Object.values(state.lastPlan?.replyLines ?? {})
     .flatMap((set) => Object.values(set))
     .slice(-30);
@@ -208,6 +215,7 @@ function buildValidationContext(
   return {
     mode: state.profile.mode,
     recentQuestTexts,
+    recentDungeons,
     recentReplyTexts,
     injuryReported,
     consecutiveNonRestDays: consecutiveNonRestDays(state),
@@ -260,8 +268,25 @@ export interface PlanningPromptParts {
   digest?: DayDigest;
   pre: { tags: string[]; notes: Array<{ path: string; text: string }> };
   profile: unknown;
+  /**
+   * plan.md 6.3 step 5 and 7.5 — the stats the System invented for this user.
+   *
+   * The stats are the visible record of the user's progress, and the plan is
+   * written from what the System knows about the user. A day written without
+   * them is a day written without the progress that came before it.
+   */
+  stats: Array<{ name: string; value: number; evidence: string; delta: number }>;
   answers: Array<{ date: string; prompt: string; answer: string; reason: string }>;
   codex: Array<{ setId: string; name: string; rarity: string; description: string }>;
+  /**
+   * plan.md 12.3 — the world bible.
+   *
+   * "The stats, sets and rules the AI invented, and why. This prevents
+   * renaming, forgetting and contradiction." A set the System named is a set
+   * the next night has to know: its name, its theme, how many entries it
+   * holds and what it pays when it is finished.
+   */
+  sets: Array<{ id: string; name: string; theme: string; size: number; completionReward: string }>;
   /** What the last plan was warned about. */
   notes?: string[];
   task: string;
@@ -284,6 +309,18 @@ export function buildPlanningUserPrompt(parts: PlanningPromptParts): string {
     '',
     '# Profile',
     JSON.stringify(parts.profile, null, 2),
+    // plan.md 7.5 — the stats are the progress the user can see, and each one
+    // declares the evidence that moves it. The plan is written from them.
+    ...(parts.stats.length > 0
+      ? [
+          '',
+          '# Stats',
+          ...parts.stats.map(
+            (stat) =>
+              `- ${stat.name}: ${stat.value}${stat.delta ? ` (${stat.delta > 0 ? '+' : ''}${stat.delta})` : ''} — ${stat.evidence}`,
+          ),
+        ]
+      : []),
     // plan.md 7.4 — the answer the user gave is stored, and it feeds the
     // plan. These are the lines the question cards produced.
     ...(parts.answers.length > 0
@@ -304,6 +341,18 @@ export function buildPlanningUserPrompt(parts: PlanningPromptParts): string {
           ...parts.codex
             .slice(-CODEX_PROMPT_ENTRIES)
             .map((entry) => `- ${entry.setId} · ${entry.name} · ${entry.rarity} — ${entry.description}`),
+        ]
+      : []),
+    // plan.md 12.3 — the sets the System invented are in the world bible, so
+    // a later night cannot rename one or contradict its own rules.
+    ...(parts.sets.length > 0
+      ? [
+          '',
+          '# The sets',
+          ...parts.sets.map(
+            (set) =>
+              `- ${set.name} (${set.id}) · ${set.size} entries · ${set.theme} · finishes with: ${set.completionReward}`,
+          ),
         ]
       : []),
     // The warnings the validator raised on the last plan. They did not stop
@@ -360,6 +409,9 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
 
   const pre = preDigest(input.pastNotes ?? notesFromFiles(input.memory?.files ?? []), input.digest);
   const recentTitles = state.history.flatMap((entry) => entry.quests.map((quest) => quest.title));
+  // The dungeons that ran recently. The anti-repetition rejects a repeat,
+  // so the model is told which ones those are.
+  const recentDungeonNames = state.history.flatMap((entry) => entry.dungeons.map((dungeon) => dungeon.name));
   // plan.md 7.4 — the answers the user gave to the question cards.
   const answers = recentAnswers(state);
 
@@ -377,6 +429,7 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
       : {}),
     daysMissed,
     recentQuestTitles: recentTitles,
+    ...(recentDungeonNames.length > 0 ? { recentDungeonNames } : {}),
     // An override makes the day lighter: the ceiling moves with it. The
     // number is the engine's own, so the prompt and the validator cannot
     // disagree about what a day is allowed to ask for.
@@ -406,8 +459,21 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     ...(input.digest ? { digest: input.digest } : {}),
     pre,
     profile: state.profile,
+    stats: state.stats.map((stat) => ({
+      name: stat.name,
+      value: stat.value,
+      evidence: stat.evidence,
+      delta: stat.delta,
+    })),
     answers,
     codex: state.codex,
+    sets: state.codexSets.map((set) => ({
+      id: set.id,
+      name: set.name,
+      theme: set.theme,
+      size: set.size,
+      completionReward: set.completionReward,
+    })),
     ...(input.notes && input.notes.length > 0 ? { notes: input.notes } : {}),
     task,
   });
@@ -476,6 +542,10 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     const candidates = planCandidates(parsed);
     const validated: Plan[] = [];
     let failed = false;
+    // The dungeons the days of this call already carry. The second day of a
+    // two-day plan is written against the first one, so the anti-repetition
+    // sees them too.
+    const writtenDungeons: Array<{ name: string; theme?: string }> = [];
 
     for (const expectedDate of dates) {
       // The plan for the day that was asked for. A candidate for another day
@@ -490,7 +560,16 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
         note(`date: there is no plan for ${expectedDate}`);
         continue;
       }
-      const result = validatePlan(candidate, context);
+      // The day the candidate claims is read before the candidate is judged.
+      // A plan written for another day is told so first: that is the root of
+      // the problem, and the rules of this day would only bury it.
+      const claimed = candidateDate(candidate);
+      if (claimed && claimed !== expectedDate) {
+        failed = true;
+        note(`date: the plan is for ${claimed}, not ${expectedDate}`);
+        continue;
+      }
+      const result = validatePlan(candidate, { ...context, writtenDungeons });
       if (!result.ok || !result.plan) {
         failed = true;
         for (const issue of result.issues) {
@@ -511,6 +590,9 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
           .map((issue) => `${issue.path}: ${issue.message}`),
       );
       validated.push(result.plan);
+      for (const dungeon of result.plan.dungeons) {
+        writtenDungeons.push({ name: dungeon.name, theme: dungeon.theme });
+      }
     }
 
     // The errors of this attempt are what the next answer has to fix.
@@ -536,7 +618,22 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
   // simply stays as it is.
   if (state.lastPlan && !input.rewrite) {
     const fallback = scaleDownPlan(state.lastPlan, state.profile.mode, override);
-    const validated = validatePlan(fallback, context);
+    /**
+     * The fallback is yesterday's day, made lighter.
+     *
+     * The anti-repetition is about the model's new content: the same dungeon
+     * twice in a row is the failure the plan is written against. The
+     * fallback repeats yesterday's day on purpose — it exists so the world
+     * does not go dark — so it is checked against the rules that are about
+     * the day's shape and not against the ones that are about novelty.
+     */
+    const validated = validatePlan(fallback, {
+      ...context,
+      recentQuestTexts: [],
+      recentDungeons: [],
+      writtenDungeons: [],
+      recentReplyTexts: [],
+    });
     if (validated.ok && validated.plan) {
       // The fallback covers the first day only. The second day is planned by
       // the next call, or by the starter plan.

@@ -38,7 +38,7 @@ import {
   rollTier,
   type Rng,
 } from './economy';
-import { performPull, toCodexEntry, duplicateToShards, guaranteedPull, poolHasRareOrBetter, type GatePoolItem, type GatePullResult } from './gates';
+import { performPull, toCodexEntry, duplicateToShards, guaranteedPull, poolHasRareOrBetter, activeSetPool, type GatePoolItem, type GatePullResult } from './gates';
 import { mergeCodexSets, mergeGatePool, setsFromPool, STARTER_GATE_POOL } from './gatePool';
 import { overrideRules } from './overrides';
 import { bookIds, uniquePlanIds } from './planIds';
@@ -1396,8 +1396,18 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
   // plan.md 14.2: the System respects the user's override.
   const override = overrideRules(state.settings.override);
 
-  /** An interrupt may fire only if the override allows it. */
+  /**
+   * An interrupt may fire only if the night allows it and the override does
+   * not forbid it.
+   *
+   * plan.md 7.3: code enforces the quiet hours, and it enforces them on every
+   * path. A sealed event that fires on its own schedule checked them; a
+   * contingency rule that fires the same interrupt did not, so a rule like
+   * "if everything is done, speak" could cut into the night. The check lives
+   * here, where both paths read it.
+   */
   const interruptsAllowed = (): boolean => {
+    if (quiet) return false;
     if (override.suppressInterrupts) return false;
     if (override.interruptNotBefore !== undefined && currentMinutes < override.interruptNotBefore) {
       return false;
@@ -2211,6 +2221,7 @@ function emptyDigest(date: string): DayDigest {
     date,
     dayType: 'normal',
     focus: '',
+    focusNeed: 'unstated',
     daysMissed: 0,
     quests: [],
     dungeons: [],
@@ -2677,8 +2688,9 @@ export function marketPurchaseReady(
     case 'shard-exchange':
       // The exchange promises a rare-or-better collectible. A pool with
       // nothing rare in it cannot keep that promise, so the shards stay in
-      // the purse.
-      if (!poolHasRareOrBetter(state.gatePool)) {
+      // the purse. The promise is about the set the user is working on, so
+      // that is the pool that is checked.
+      if (!poolHasRareOrBetter(activeSetPool(state.gatePool, state.codex, state.codexSets))) {
         return { ok: false, error: 'The Gate has nothing rare to give yet.' };
       }
       return { ok: true };
@@ -2807,7 +2819,7 @@ function applyMarketPurchase(state: WorldState, item: MarketStockItem, now: numb
     }
 
     case 'shard-exchange': {
-      const pull = guaranteedPull(next.gatePool);
+      const pull = guaranteedPull(activeSetPool(next.gatePool, next.codex, next.codexSets));
       if (pull) next = grantGateItem(next, pull, now);
       break;
     }
@@ -2869,7 +2881,10 @@ function makeRestDay(state: WorldState, date: string): WorldState {
  */
 export function pullGate(state: WorldState, now: number, rng: Rng = Math.random): WorldState {
   if (state.economy.keys < 1) return state;
-  const result = performPull(state.gatePool, state.economy.pityCount, rng);
+  // plan.md 9.4 — the Gate shows one set at a time. A new set opens when the
+  // last one is finished.
+  const pool = activeSetPool(state.gatePool, state.codex, state.codexSets);
+  const result = performPull(pool, state.economy.pityCount, rng);
   if (!result) return state;
 
   const economy: EconomyState = {

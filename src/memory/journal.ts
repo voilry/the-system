@@ -355,6 +355,154 @@ function stamp(files: MemoryFile[], at: number): MemoryFile[] {
 }
 
 /**
+ * Write one section, and make room if the file is full.
+ *
+ * The section is replaced whole: what is written can be read back, and the
+ * file never grows a second copy of the same list. When the file is at its
+ * budget the list is cut down instead of being refused, because a profile
+ * that is written down badly is still better than a profile that is not
+ * written down at all.
+ */
+function writeSection(
+  tools: MemoryTools,
+  path: string,
+  section: string,
+  lines: string[],
+): boolean {
+  const body = (items: string[]) =>
+    [`## ${section}`, '', ...items.map((line) => `- ${line}`)].join('\n');
+  if (tools.patchMemory(path, section, body(lines)).ok) return true;
+  if (tools.patchMemory(path, section, body(lines.slice(0, 20))).ok) return true;
+  return tools.patchMemory(path, section, body(lines.slice(0, 5))).ok;
+}
+
+/**
+ * plan.md 6.3 step 5 and 12.3 — the profile, the stats and the needs map are
+ * written down.
+ *
+ * The world owns the truth about the user: the goals, what works, what
+ * fails, what to avoid, the stats it invented and the needs map it learned.
+ * The files are where that truth lives between the runs, and the map
+ * advertises them to the planner every night.
+ *
+ * Before this, the three files were seeded and never written. The map said
+ * "who the user is" and the page was empty, so a plan written against the
+ * brain was written against a blank sheet.
+ */
+export function journalProfile(
+  files: MemoryFile[],
+  profile: {
+    goals: string[];
+    baseline: string;
+    schedule: string;
+    constraints: string[];
+    works: string[];
+    fails: string[];
+    avoid: string[];
+    observations: string[];
+    needsMap: Array<{
+      id: string;
+      name: string;
+      weight: number;
+      confidence: number;
+      evidence: string[];
+    }>;
+  },
+  stats: Array<{ id: string; name: string; value: number; evidence: string; delta: number }>,
+): MemoryFile[] {
+  const tools = new MemoryTools({
+    files,
+    budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
+    limits: LIMITS,
+    readPaths: new Set<string>(),
+    interruptCooldowns: {},
+  });
+
+  const line = (value: string): string => value.trim().replace(/\s+/g, ' ');
+
+  writeSection(tools, 'user/profile.md', 'goals', profile.goals.map(line).filter(Boolean));
+  writeSection(tools, 'user/profile.md', 'constraints', profile.constraints.map(line).filter(Boolean));
+  writeSection(tools, 'user/profile.md', 'works', profile.works.map(line).filter(Boolean));
+  writeSection(tools, 'user/profile.md', 'fails', profile.fails.map(line).filter(Boolean));
+  writeSection(tools, 'user/profile.md', 'avoid', profile.avoid.map(line).filter(Boolean));
+  writeSection(
+    tools,
+    'user/profile.md',
+    'observations',
+    profile.observations.map(line).filter(Boolean),
+  );
+  // The baseline and the schedule are one line each, not a list.
+  writeSection(tools, 'user/profile.md', 'baseline', [line(profile.baseline)].filter(Boolean));
+  writeSection(tools, 'user/profile.md', 'schedule', [line(profile.schedule)].filter(Boolean));
+
+  writeSection(
+    tools,
+    'user/needs-map.md',
+    'map',
+    profile.needsMap.map(
+      (area) =>
+        `${area.name} (${area.id}): weight ${area.weight.toFixed(2)}, confidence ${area.confidence.toFixed(
+          2,
+        )}${area.evidence.length > 0 ? ` — ${area.evidence.join('; ')}` : ''}`,
+    ),
+  );
+
+  writeSection(
+    tools,
+    'world/stats.md',
+    'stats',
+    stats.map(
+      (stat) =>
+        `${stat.name}: ${stat.value}${stat.delta ? ` (${stat.delta > 0 ? '+' : ''}${stat.delta})` : ''} — ${
+          stat.evidence
+        }`,
+    ),
+  );
+
+  return tools.state.files;
+}
+
+/**
+ * plan.md 12.3 — the world bible holds what the System invented, and why.
+ *
+ * The loot is the AI's own free column (plan.md 13): it fills the Gate pool
+ * with items themed to this user's world. The file was seeded and never
+ * written, so the page under "what was invented and why" was empty.
+ *
+ * A relic is written with its hint when it has one: the hint says what it
+ * is earned by, which is the "why" the world bible keeps. The list is
+ * bounded — the file has a budget, and a pool that outgrows it keeps the
+ * relics that came first.
+ */
+export function journalLore(
+  files: MemoryFile[],
+  relics: Array<{ id: string; name: string; description: string; hint?: string }>,
+): MemoryFile[] {
+  const tools = new MemoryTools({
+    files,
+    budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
+    limits: LIMITS,
+    readPaths: new Set<string>(),
+    interruptCooldowns: {},
+  });
+
+  const line = (value: string): string => value.trim().replace(/\s+/g, ' ');
+  const setId = (id: string): string => id.split(':')[0] ?? id;
+
+  writeSection(
+    tools,
+    'world/lore.md',
+    'relics',
+    relics.map((relic) => {
+      const why = line(relic.hint ?? relic.description);
+      return `${relic.name} (${setId(relic.id)}) — ${why}`;
+    }),
+  );
+
+  return tools.state.files;
+}
+
+/**
  * Fold a closed day into the memory files.
  *
  * The tool layer enforces the budgets, so a long history compacts into the

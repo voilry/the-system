@@ -121,6 +121,40 @@ describe('the weekly review prompt', () => {
   it('says the set size the code enforces', () => {
     expect(review).toContain(`${PLAN_LIMITS.minSetSize} and ${PLAN_LIMITS.maxSetSize} entries`);
   });
+
+  it('puts the needs the week served in front of the review', () => {
+    // plan.md 10.4 — the review checks the balance of the needs, and it can
+    // only do that if the days say which need they served.
+    const withEvidence = weeklyReviewPrompt({
+      mode: 'standard',
+      persona: 'system',
+      daysSinceReview: 7,
+      digests: [
+        {
+          date: '2026-01-01',
+          dayType: 'normal',
+          focus: 'run',
+          focusNeed: 'physiological',
+          daysMissed: 0,
+          quests: [
+            {
+              questId: 'q1',
+              title: 'Morning run',
+              needTag: 'physiological',
+              state: 'completed',
+              predicted: 0.8,
+              actual: 1,
+            },
+          ],
+          dungeons: [],
+          rewards: { xp: 0, gold: 0, keys: 0 },
+          penalties: { xp: 0, gold: 0, rankDrop: false },
+        },
+      ],
+    });
+    expect(withEvidence).toContain('need physiological');
+    expect(withEvidence).toContain('needs physiological');
+  });
 });
 
 describe('the awakening prompt', () => {

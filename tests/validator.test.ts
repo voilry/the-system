@@ -463,6 +463,37 @@ describe('validatePlan', () => {
     expect(result.issues.some((issue) => issue.message.includes('Too close'))).toBe(true);
   });
 
+  it('rejects a dungeon that was already run', () => {
+    // plan.md 17 — the dungeon is embedded and checked like the quest.
+    const plan = validPlan();
+    const result = validatePlan(plan, {
+      mode: 'standard',
+      recentDungeons: [{ name: plan.dungeons[0]!.name, theme: plan.dungeons[0]!.theme }],
+    });
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.message.includes('already run'))).toBe(true);
+  });
+
+  it('rejects two dungeons in one plan that share a name', () => {
+    const plan = validPlan();
+    plan.dungeons.push({
+      ...plan.dungeons[0]!,
+      id: 'd2',
+    });
+    const result = validatePlan(plan, { mode: 'standard' });
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.message.includes('share a name'))).toBe(true);
+  });
+
+  it('accepts a dungeon that is new', () => {
+    const plan = validPlan();
+    const result = validatePlan(plan, {
+      mode: 'standard',
+      recentDungeons: [{ name: 'The Glass Corridor', theme: 'A walk through a hallway of light.' }],
+    });
+    expect(result.ok).toBe(true);
+  });
+
   it('rejects usage-data verification when the signal is not shared', () => {
     const plan = validPlan();
     plan.dungeons[0]!.floors[0]!.verification = 'usage-data';

@@ -52,6 +52,9 @@ export function buildDayDigest(input: DigestInput): DayDigest {
     return {
       questId: runtime.questId,
       title: quest?.title ?? runtime.questId,
+      // plan.md 10.4 — the review checks the balance of the needs, so the
+      // digest has to say which need each quest served.
+      needTag: quest?.needTag ?? 'unstated',
       state: runtime.state,
       predicted: quest?.predictedCompletion ?? 0,
       actual,
@@ -67,6 +70,8 @@ export function buildDayDigest(input: DigestInput): DayDigest {
     return {
       dungeonId: runtime.dungeonId,
       name: dungeon?.name ?? runtime.dungeonId,
+      // The theme travels with the name: the chain and what it was about.
+      theme: dungeon?.theme ?? '',
       state: runtime.state,
       floorsCleared: runtime.currentFloorIndex,
       floorsTotal: dungeon?.floors.length ?? 0,
@@ -77,6 +82,7 @@ export function buildDayDigest(input: DigestInput): DayDigest {
     date: input.plan.date,
     dayType: input.plan.dayType,
     focus: input.plan.focus,
+    focusNeed: input.plan.focusNeed,
     daysMissed: input.daysMissed,
     quests,
     dungeons,

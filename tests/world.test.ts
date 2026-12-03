@@ -310,6 +310,44 @@ describe('sealed events', () => {
     expect(state.interrupts.find((entry) => entry.id === 'i1')?.state).toBe('armed');
   });
 
+  it('stays quiet during quiet hours when a rule fires the interrupt', () => {
+    // The rule path and the window path have to agree: the night is the
+    // night, however the interrupt was woken up.
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'i1',
+      kind: 'interrupt',
+      window: { start: '12:00', end: '23:59' },
+      quest: { ...plan.dungeons[0]!.floors[0]!, id: 'iq1', timer: { kind: 'start-within', minutes: 3 } },
+    });
+    plan.contingencies.push({
+      id: 'r1',
+      condition: { type: 'always' },
+      effect: { type: 'fire-interrupt', refId: 'i1' },
+    });
+
+    let state = start(plan);
+    state = evaluateSealedEvents(state, {
+      now: new Date(2026, 0, 1, 23, 45).getTime(),
+      scrollMinutes: 0,
+      idleMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    expect(state.interrupts.find((entry) => entry.id === 'i1')?.state).toBe('armed');
+    expect(state.plans['2026-01-01']?.contingencies.find((rule) => rule.id === 'r1')?.fired).toBeUndefined();
+
+    // The same rule in the afternoon still fires.
+    state = evaluateSealedEvents(state, {
+      now: new Date(2026, 0, 1, 15, 0).getTime(),
+      scrollMinutes: 0,
+      idleMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    expect(state.interrupts.find((entry) => entry.id === 'i1')?.state).toBe('shown');
+  });
+
   it('reveals a question-only event and spends the rule', () => {
     const plan = validPlan();
     plan.sealed.push({

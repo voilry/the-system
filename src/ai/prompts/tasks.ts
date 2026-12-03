@@ -31,6 +31,13 @@ export function nightlyPlanningPrompt(options: {
   focusNeed?: string;
   daysMissed: number;
   recentQuestTitles: string[];
+  /**
+   * plan.md 17 — the dungeons that ran recently.
+   *
+   * The anti-repetition rejects a dungeon that is too close to a recent one,
+   * so the model is told which ones those are.
+   */
+  recentDungeonNames?: string[];
   maxDailyEffortMinutes: number;
   /** The user's override for the day, if one is on. */
   override?: UserOverride;
@@ -115,6 +122,7 @@ Days missed: ${options.daysMissed}.
 ${options.focusNeed ? `Focus need to lean into: ${options.focusNeed}.` : ''}
 ${overrideLine ? `${overrideLine}` : ''}
 ${options.recentQuestTitles.length > 0 ? `Recent quest titles. Do not repeat them: ${options.recentQuestTitles.slice(-12).join(' | ')}` : ''}
+${options.recentDungeonNames && options.recentDungeonNames.length > 0 ? `Recent dungeon names. Do not repeat them: ${options.recentDungeonNames.slice(-8).join(' | ')}` : ''}
 ${options.rewrite && rewriteReason ? `The day changed because: ${rewriteReason}. Write the rest of the day around that.` : ''}
 ${options.phase ? `\nWorld phase: ${options.phase}. ${phaseNote(options.phase)}\n` : ''}
 ${options.calibration ? `\n# How far off you were\n\n${options.calibration}\n` : ''}
@@ -377,7 +385,11 @@ export function weeklyReviewPrompt(options: {
                 (quest) => quest.state === 'declined' || quest.state === 'expired',
               ).length;
               const titles = digest.quests.map((quest) => quest.title).join(' | ');
-              return `- ${digest.date} · ${digest.dayType} · ${digest.focus} · cleared ${done}/${digest.quests.length}, dropped ${dropped} · ${titles}`;
+              // plan.md 10.4 — the review checks the balance of the needs, so
+              // the evidence says which need the day served and which needs
+              // its quests served.
+              const needs = [...new Set(digest.quests.map((quest) => quest.needTag))].join(', ');
+              return `- ${digest.date} · ${digest.dayType} · ${digest.focus} · need ${digest.focusNeed} · cleared ${done}/${digest.quests.length}, dropped ${dropped} · needs ${needs} · ${titles}`;
             })
             .join('\n'),
         ]

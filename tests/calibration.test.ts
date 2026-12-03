@@ -20,10 +20,12 @@ function digest(
     date,
     dayType: 'normal',
     focus: 'focus',
+    focusNeed: 'physiological',
     daysMissed: 0,
     quests: quests.map((quest, index) => ({
       questId: `q${index}`,
       title: `Quest ${index}`,
+      needTag: 'physiological',
       state: quest.actual === 1 ? ('completed' as const) : ('declined' as const),
       predicted: quest.predicted,
       actual: quest.actual,

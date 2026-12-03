@@ -56,6 +56,87 @@ describe('the pull', () => {
     expect(next.codex.length).toBe(0);
     expect(next.economy.keys).toBe(1);
   });
+
+  it('pulls from the set the user is working on', () => {
+    // plan.md 9.4 — "A new set unlocks only after the last is finished."
+    // The Gate shows one set at a time.
+    const world = worldWithKeys(20);
+    world.gatePool = [
+      { id: 'first:one', name: 'First one', description: 'The first.', rarity: 'common', glyph: 'space' },
+      { id: 'second:one', name: 'Second one', description: 'The second.', rarity: 'common', glyph: 'space' },
+      { id: 'second:two', name: 'Second two', description: 'The second, again.', rarity: 'common', glyph: 'space' },
+    ];
+    world.codexSets = [
+      { id: 'first', name: 'First', theme: 'the first', size: 1, completionReward: 'A title.' },
+      { id: 'second', name: 'Second', theme: 'the second', size: 2, completionReward: 'A title.' },
+    ];
+    // The first set is finished. The second one is the set the user is
+    // working on: one entry won, one still to go.
+    world.codex = [
+      { id: 'first:one', setId: 'first', name: 'First one', description: 'The first.', rarity: 'common', glyph: 'space', earnedAt: new Date(NOW).toISOString() },
+      { id: 'second:one', setId: 'second', name: 'Second one', description: 'The second.', rarity: 'common', glyph: 'space', earnedAt: new Date(NOW).toISOString() },
+    ];
+
+    const next = pullGate(world, NOW, mulberry32(3));
+    expect(next.codex[next.codex.length - 1]?.setId).toBe('second');
+  });
+
+  it('opens the next set when the last one is finished', () => {
+    const world = worldWithKeys(20);
+    world.gatePool = [
+      { id: 'first:one', name: 'First one', description: 'The first.', rarity: 'common', glyph: 'space' },
+      { id: 'second:one', name: 'Second one', description: 'The second.', rarity: 'common', glyph: 'space' },
+    ];
+    world.codexSets = [
+      { id: 'first', name: 'First', theme: 'the first', size: 1, completionReward: 'A title.' },
+      { id: 'second', name: 'Second', theme: 'the second', size: 1, completionReward: 'A title.' },
+    ];
+    world.codex = [
+      { id: 'first:one', setId: 'first', name: 'First one', description: 'The first.', rarity: 'common', glyph: 'space', earnedAt: new Date(NOW).toISOString() },
+    ];
+
+    const next = pullGate(world, NOW, mulberry32(3));
+    expect(next.codex[next.codex.length - 1]?.setId).toBe('second');
+  });
+
+  it('keeps the first set when nothing has been won yet', () => {
+    // The collection starts with the first set in the pool. Nothing is
+    // finished, so nothing else opens.
+    const world = worldWithKeys(20);
+    world.gatePool = [
+      { id: 'first:one', name: 'First one', description: 'The first.', rarity: 'common', glyph: 'space' },
+      { id: 'second:one', name: 'Second one', description: 'The second.', rarity: 'common', glyph: 'space' },
+    ];
+    world.codexSets = [
+      { id: 'first', name: 'First', theme: 'the first', size: 1, completionReward: 'A title.' },
+      { id: 'second', name: 'Second', theme: 'the second', size: 1, completionReward: 'A title.' },
+    ];
+
+    const next = pullGate(world, NOW, mulberry32(3));
+    expect(next.codex[next.codex.length - 1]?.setId).toBe('first');
+  });
+
+  it('keeps the set in progress when a new set sorts ahead of it', () => {
+    // The pool is ordered by rarity, so a set the AI wrote tonight can sort
+    // ahead of the one the user is chasing. The set in progress stays open:
+    // a new set unlocks only after the last one is finished.
+    const world = worldWithKeys(20);
+    world.gatePool = [
+      { id: 'ahead:one', name: 'Ahead one', description: 'The new one.', rarity: 'common', glyph: 'space' },
+      { id: 'behind:one', name: 'Behind one', description: 'The one in progress.', rarity: 'rare', glyph: 'space' },
+      { id: 'behind:two', name: 'Behind two', description: 'The one in progress, again.', rarity: 'rare', glyph: 'space' },
+    ];
+    world.codexSets = [
+      { id: 'ahead', name: 'Ahead', theme: 'the new one', size: 1, completionReward: 'A title.' },
+      { id: 'behind', name: 'Behind', theme: 'the one in progress', size: 2, completionReward: 'A title.' },
+    ];
+    world.codex = [
+      { id: 'behind:one', setId: 'behind', name: 'Behind one', description: 'The one in progress.', rarity: 'rare', glyph: 'space', earnedAt: new Date(NOW).toISOString() },
+    ];
+
+    const next = pullGate(world, NOW, mulberry32(3));
+    expect(next.codex[next.codex.length - 1]?.setId).toBe('behind');
+  });
 });
 
 describe('the collection', () => {
@@ -73,6 +154,18 @@ describe('the collection', () => {
     const codex = written.find((file) => file.path === 'world/codex.md');
     expect(codex?.body).toContain('Ledger');
     expect(codex?.body).toContain('hall');
+  });
+
+  it('writes the sets down before anything is won from them', () => {
+    // plan.md 12.3 — the world bible holds the sets the AI invented, and
+    // why. A set that arrived with a plan is on the page before the first
+    // pull, so the next night cannot rename it or contradict its rules.
+    const files = createMemoryFiles(NOW);
+    const written = journalCodex(files, [], [{ id: 'hall', name: 'Hall', theme: 'the rooms' }], NOW);
+    const body = written.find((file) => file.path === 'world/codex.md')?.body ?? '';
+    expect(body).toContain('Hall (hall)');
+    expect(body).toContain('the rooms');
+    expect(body).toContain('nothing won yet');
   });
 
   it('is rewritten, not appended to', () => {
@@ -170,8 +263,10 @@ describe('what the plan reads', () => {
     snapshot: 'level: 1',
     pre: { tags: [], notes: [] },
     profile: { goals: [] },
+    stats: [],
     answers: [],
     codex: [],
+    sets: [],
     task: 'Write the day.',
   };
 
@@ -184,6 +279,42 @@ describe('what the plan reads', () => {
     });
     expect(prompt).toContain('# What the user has won');
     expect(prompt).toContain('Ledger');
+  });
+
+  it('carries the stats the user has earned', () => {
+    // plan.md 7.5 — the stats are the progress the user can see, and the
+    // plan is written from them.
+    const prompt = buildPlanningUserPrompt({
+      ...parts,
+      stats: [
+        { name: 'Focus blocks', value: 4, evidence: 'study hours', delta: 2 },
+      ],
+    });
+    expect(prompt).toContain('# Stats');
+    expect(prompt).toContain('Focus blocks: 4 (+2)');
+    expect(prompt).toContain('study hours');
+  });
+
+  it('carries the sets the System invented', () => {
+    // plan.md 12.3 — the world bible holds the sets the AI invented, and
+    // why, so a later night cannot rename one or contradict it.
+    const prompt = buildPlanningUserPrompt({
+      ...parts,
+      sets: [
+        {
+          id: 'hall',
+          name: 'The Hall',
+          theme: 'relics of the days you kept',
+          size: 6,
+          completionReward: 'A title.',
+        },
+      ],
+    });
+    expect(prompt).toContain('# The sets');
+    expect(prompt).toContain('The Hall (hall)');
+    expect(prompt).toContain('6 entries');
+    expect(prompt).toContain('relics of the days you kept');
+    expect(prompt).toContain('A title.');
   });
 
   it('carries the answers the user gave', () => {
@@ -201,6 +332,8 @@ describe('what the plan reads', () => {
     const prompt = buildPlanningUserPrompt(parts);
     expect(prompt).not.toContain('# What the user has won');
     expect(prompt).not.toContain('# Answers the user gave');
+    expect(prompt).not.toContain('# Stats');
+    expect(prompt).not.toContain('# The sets');
   });
 
   it('carries the notes the last plan was warned about', () => {

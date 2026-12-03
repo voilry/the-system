@@ -626,10 +626,23 @@ export interface DayDigest {
   date: string;
   dayType: DayType;
   focus: string;
+  /**
+   * plan.md 10.4 — the need the day leaned into.
+   *
+   * The weekly review checks the balance of the needs, and it can only do
+   * that if the days it reviews say which need they served.
+   */
+  focusNeed: string;
   daysMissed: number;
   quests: Array<{
     questId: string;
     title: string;
+    /**
+     * The area of life the quest serves. The digest carries it so the
+     * review can see whether the week leaned into one need and neglected
+     * the rest.
+     */
+    needTag: string;
     state: QuestState;
     predicted: number;
     actual: number;
@@ -638,7 +651,15 @@ export interface DayDigest {
     usedTwoMinute?: boolean;
     roll?: RollTier;
   }>;
-  dungeons: Array<{ dungeonId: string; name: string; state: DungeonState; floorsCleared: number; floorsTotal: number }>;
+  dungeons: Array<{
+    dungeonId: string;
+    name: string;
+    /** The theme of the chain. It is what the anti-repetition compares. */
+    theme?: string;
+    state: DungeonState;
+    floorsCleared: number;
+    floorsTotal: number;
+  }>;
   debrief?: DebriefInput;
   usage?: UsageDigest;
   health?: HealthDigest;

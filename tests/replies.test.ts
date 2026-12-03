@@ -123,11 +123,13 @@ describe('the reply lines', () => {
           date: '2025-12-31',
           dayType: 'normal',
           focus: 'A day.',
+          focusNeed: 'physiological',
           daysMissed: 0,
           quests: [
             {
               questId: 'old1',
               title: 'Morning walk',
+              needTag: 'physiological',
               state: 'completed',
               predicted: 0.8,
               actual: 1,

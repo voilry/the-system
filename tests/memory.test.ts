@@ -9,12 +9,13 @@ import {
   isCoreFile,
   listSections,
   makeFile,
+  migrateMemory,
   patchSection,
   readSection,
 } from '../src/memory/files';
 import { generateMap } from '../src/memory/map';
 import { compactPatterns, mergeNearDuplicates, parsePatternLine, trimSection } from '../src/memory/compact';
-import { journalDay, journalReview, journalWorld } from '../src/memory/journal';
+import { journalDay, journalLore, journalProfile, journalReview, journalWorld } from '../src/memory/journal';
 import { MemoryTools } from '../src/memory/tools';
 import { validPlan } from './fixtures';
 
@@ -352,6 +353,7 @@ describe('the pre-digest', () => {
       date: '2026-01-01',
       dayType: 'normal',
       focus: 'run',
+      focusNeed: 'physiological',
       daysMissed: 0,
       quests: [],
       dungeons: [],
@@ -369,11 +371,13 @@ describe('the journal', () => {
     date: '2026-01-01',
     dayType: 'normal' as const,
     focus: 'run',
+    focusNeed: 'physiological',
     daysMissed: 0,
     quests: [
       {
         questId: 'q1',
         title: 'Morning run',
+        needTag: 'physiological',
         state: 'completed' as const,
         predicted: 0.8,
         actual: 1,
@@ -382,6 +386,7 @@ describe('the journal', () => {
       {
         questId: 'q2',
         title: 'Reading',
+        needTag: 'esteem',
         state: 'declined' as const,
         predicted: 0.5,
         actual: 0,
@@ -398,6 +403,81 @@ describe('the journal', () => {
     const summary = files.find((file) => file.path === 'quests/history-summary.md');
     expect(summary?.body).toContain('2026-01-01');
     expect(summary?.body).toContain('done 1');
+  });
+
+  it('writes the profile down', () => {
+    // plan.md 6.3 step 5 — the profile is patched into the memory, and the
+    // map advertises it to the planner every night.
+    const files = journalProfile(createMemoryFiles(Date.now()), {
+      goals: ['run a 5k'],
+      baseline: 'runs twice a week',
+      schedule: 'mornings',
+      constraints: ['no training on Mondays'],
+      works: ['the first run of the day'],
+      fails: ['late sessions'],
+      avoid: ['anything that wakes the house'],
+      observations: ['skips evenings after a late night'],
+      needsMap: [
+        { id: 'body', name: 'Body', weight: 0.8, confidence: 0.3, evidence: ['finished two runs'] },
+      ],
+    }, []);
+    const profile = files.find((file) => file.path === 'user/profile.md');
+    expect(profile?.body).toContain('run a 5k');
+    expect(profile?.body).toContain('no training on Mondays');
+    expect(profile?.body).toContain('anything that wakes the house');
+    expect(profile?.body).toContain('mornings');
+
+    const map = files.find((file) => file.path === 'user/needs-map.md');
+    expect(map?.body).toContain('Body');
+    expect(map?.body).toContain('weight 0.80');
+  });
+
+  it('writes the stats down', () => {
+    const files = journalProfile(
+      createMemoryFiles(Date.now()),
+      {
+        goals: [],
+        baseline: '',
+        schedule: '',
+        constraints: [],
+        works: [],
+        fails: [],
+        avoid: [],
+        observations: [],
+        needsMap: [],
+      },
+      [{ id: 'blocks', name: 'Focus blocks', value: 4, evidence: 'study hours', delta: 2 }],
+    );
+    const stats = files.find((file) => file.path === 'world/stats.md');
+    expect(stats?.body).toContain('Focus blocks: 4 (+2)');
+    expect(stats?.body).toContain('study hours');
+  });
+
+  it('writes the lore down', () => {
+    // plan.md 12.3 and 13 — the loot is the AI's own free column, and the
+    // world bible is where what it invented is kept.
+    const files = journalLore(createMemoryFiles(Date.now()), [
+      { id: 'hall:ledger', name: 'Ledger of Hours', description: 'A record of every hour.', hint: 'Earned by closing a day.' },
+    ]);
+    const lore = files.find((file) => file.path === 'world/lore.md');
+    expect(lore?.body).toContain('Ledger of Hours (hall)');
+    expect(lore?.body).toContain('Earned by closing a day.');
+  });
+
+  it('adds a section a later version introduced to a saved file', () => {
+    // The profile file of an old install has no "avoid" section. The
+    // migration adds it, so the write that follows has somewhere to go.
+    const old = createMemoryFiles(Date.now()).map((file) =>
+      file.path === 'user/profile.md'
+        ? makeFile(file.path, file.description, '## goals\n\n## constraints\n\n## works\n\n## fails\n', Date.now())
+        : file,
+    );
+    const migrated = migrateMemory(old);
+    const profile = migrated.find((file) => file.path === 'user/profile.md');
+    expect(profile?.body).toContain('## avoid');
+    expect(listSections(profile!)).toContain('avoid');
+    // What was already written is still there.
+    expect(profile?.body).toContain('## goals');
   });
 
   it('records the dropped quests as a pattern', () => {

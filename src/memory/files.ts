@@ -267,7 +267,11 @@ export function createMemoryFiles(now: number): MemoryFile[] {
       'The frozen rules the AI may not change: economy, states, budgets, safety floor.',
       '## safety floor\nNo starvation or dehydration quests. No training through a reported injury. Intensity caps. Rest cadence. Crisis handling drops the persona.\n',
     ],
-    ['user/profile.md', 'Who the user is: goals, constraints, patterns, what works and what fails.', '## goals\n\n## constraints\n\n## works\n\n## fails\n'],
+    [
+      'user/profile.md',
+      'Who the user is: goals, constraints, patterns, what works and what fails.',
+      '## goals\n\n## constraints\n\n## works\n\n## fails\n\n## avoid\n\n## observations\n\n## baseline\n\n## schedule\n',
+    ],
     ['user/needs-map.md', 'Adaptive needs map: each area has a weight, a confidence and the evidence behind it.', '## map\n'],
     ['user/patterns.md', 'Observed patterns: best times of day, quest types completed versus skipped, dodge triggers.', '## patterns\n'],
     ['user/goals.md', 'The user goals that stay in charge of every plan.', '## goals\n'],
@@ -279,7 +283,7 @@ export function createMemoryFiles(now: number): MemoryFile[] {
     ['world/stats.md', 'Stats the AI invented, each with the evidence that moves it.', '## stats\n'],
     ['world/classes-titles.md', 'Classes and titles earned by real patterns.', '## classes\n\n## titles\n'],
     ['world/codex.md', 'Sets, entries and the rules behind them.', '## sets\n'],
-    ['world/lore.md', 'The world bible: what was invented and why.', '## lore\n'],
+    ['world/lore.md', 'The world bible: what was invented and why.', '## relics\n'],
     ['quests/active.md', 'The quests currently on the stage.', '## active\n'],
     ['quests/history-summary.md', 'A compact summary of what has happened.', '## summary\n'],
     ['quests/archive.md', 'Raw history. Almost never opened.', '## archive\n'],
@@ -298,10 +302,50 @@ export function createMemoryFiles(now: number): MemoryFile[] {
  * A file added in a later version was never in the saved bundle, so an old
  * install would have gone on without it. The seed files are added when they
  * are missing; the files the user already has are left alone.
+ *
+ * A section added in a later version is the same problem one level down: the
+ * file is there, but the heading the code writes to is not. The missing
+ * sections are added at the end of the file, so what is already written is
+ * never touched.
  */
 export function migrateMemory(files: MemoryFile[]): MemoryFile[] {
+  const seeds = createMemoryFiles(Date.now());
   const known = new Set(files.map((file) => file.path));
-  const missing = createMemoryFiles(Date.now()).filter((file) => !known.has(file.path));
-  if (missing.length === 0) return files;
-  return [...files, ...missing];
+  const missing = seeds.filter((file) => !known.has(file.path));
+
+  const repaired = files.map((file) => {
+    const seed = seeds.find((entry) => entry.path === file.path);
+    if (!seed) return file;
+    const body = addMissingSections(file.body, seed.body);
+    if (body === file.body) return file;
+    return { ...file, body, size: byteSize(body) };
+  });
+
+  return [...repaired, ...missing];
+}
+
+/**
+ * Add the sections of the seed that the saved file does not have.
+ *
+ * The headings are read from the seed body, so a new section is a new
+ * heading in one place and every install picks it up.
+ */
+export function addMissingSections(body: string, seedBody: string): string {
+  const headings = seedBody
+    .split('\n')
+    .filter((line) => line.trim().startsWith('## '))
+    .map((line) => line.trim());
+  if (headings.length === 0) return body;
+
+  const present = new Set(
+    body
+      .split('\n')
+      .filter((line) => line.trim().startsWith('## '))
+      .map((line) => line.trim().toLowerCase()),
+  );
+  const additions = headings.filter((heading) => !present.has(heading.toLowerCase()));
+  if (additions.length === 0) return body;
+
+  const trimmed = body.trimEnd();
+  return `${trimmed}\n\n${additions.join('\n\n')}\n`;
 }

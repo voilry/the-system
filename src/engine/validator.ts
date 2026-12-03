@@ -38,6 +38,20 @@ export interface ValidationContext {
   mode: IntensityMode;
   /** Titles and objectives of recently issued quests, used for anti-repetition. */
   recentQuestTexts?: string[];
+  /**
+   * plan.md 17 — "Every quest and dungeon is embedded, and code rejects a
+   * new one that is too close to recent ones."
+   *
+   * The dungeons that ran recently, by name and theme.
+   */
+  recentDungeons?: Array<{ name: string; theme?: string }>;
+  /**
+   * The dungeons the other days of the same plan carry.
+   *
+   * A two-day plan is written in one call, so the second day is written
+   * against the first one.
+   */
+  writtenDungeons?: Array<{ name: string; theme?: string }>;
   /** Recently used reply lines. */
   recentReplyTexts?: string[];
   /** The user has reported an injury or pain. */
@@ -127,6 +141,11 @@ function sumRewards(rewards: QuestReward[]): QuestReward {
 
 function questText(quest: Quest): string {
   return `${quest.title} ${quest.objective} ${quest.needTag}`;
+}
+
+/** The dungeon as the anti-repetition sees it: its name and its theme. */
+function dungeonText(dungeon: Plan['dungeons'][number]): string {
+  return `${dungeon.name} ${dungeon.theme}`;
 }
 
 function allQuests(plan: Plan): Quest[] {
@@ -948,6 +967,64 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
         issues.push({
           path: `${path}.title`,
           message: `Too close to a recent quest (similarity ${score.toFixed(2)})`,
+          severity: 'error',
+        });
+        break;
+      }
+    }
+  }
+
+  /**
+   * plan.md 17 — the dungeon is checked too.
+   *
+   * "Every quest and dungeon is embedded, and code rejects a new one that is
+   * too close to recent ones." The quest loop above was the whole of it: the
+   * chain the day is built around could be the same chain, with the same
+   * name and the same theme, one day after the other. That is the "generic
+   * by week two" failure the plan is written against, and the rule was
+   * already written down.
+   */
+  const seenDungeonNames = new Map<string, string>();
+  for (const dungeon of plan.dungeons) {
+    const key = normalizeText(dungeon.name);
+    if (seenDungeonNames.has(key)) {
+      issues.push({
+        path: `dungeons.${dungeon.id}.name`,
+        message: 'Two dungeons in the same plan share a name',
+        severity: 'error',
+      });
+    }
+    seenDungeonNames.set(key, dungeon.id);
+
+    const text = dungeonText(dungeon);
+    // The dungeons that already ran. The same name is the same chain,
+    // whatever the theme says.
+    for (const previous of context.recentDungeons ?? []) {
+      if (normalizeText(previous.name) === key) {
+        issues.push({
+          path: `dungeons.${dungeon.id}.name`,
+          message: 'This dungeon was already run',
+          severity: 'error',
+        });
+        break;
+      }
+      const score = jaccardSimilarity(text, `${previous.name} ${previous.theme ?? ''}`);
+      if (score >= maxSimilarity) {
+        issues.push({
+          path: `dungeons.${dungeon.id}.name`,
+          message: `Too close to a recent dungeon (similarity ${score.toFixed(2)})`,
+          severity: 'error',
+        });
+        break;
+      }
+    }
+    // The other day of the same plan. It has not run yet, but the user
+    // would meet the same chain two days running.
+    for (const written of context.writtenDungeons ?? []) {
+      if (normalizeText(written.name) === key) {
+        issues.push({
+          path: `dungeons.${dungeon.id}.name`,
+          message: 'Two days of the same plan share a dungeon',
           severity: 'error',
         });
         break;

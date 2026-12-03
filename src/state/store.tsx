@@ -76,7 +76,7 @@ import { answerLabel, findQuestionCard } from '../engine/questions';
 import { dateKey, dateWindow, daysBetween } from '../engine/timers';
 import { staleOpenDate, beforeWakeTime } from '../domain/selectors';
 import { hasHealthPermissions, isUsageAccessGranted } from '../native';
-import { journalAnswer, journalCodex, journalDay, journalReview, journalWorld } from '../memory/journal';
+import { journalAnswer, journalCodex, journalDay, journalLore, journalProfile, journalReview, journalWorld } from '../memory/journal';
 import { setHapticsEnabled } from '../services/haptics';
 import { notifyPlanReady } from '../services/notifications';
 import { collectHealthDigest, collectUsageDigest } from '../services/signals';
@@ -399,6 +399,36 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       }),
     );
   }, [ready, state.settings, state.profile.mode, state.activePlanDate, state.plans, liveBudget]);
+
+  // plan.md 6.3 step 5 and 12.3 — the profile, the stats and the needs map
+  // are written down.
+  //
+  // The world owns the truth about the user. The files are where that truth
+  // lives between the runs, and the map advertises them to the planner every
+  // night. An empty page under a description is a lie the planner reads.
+  useEffect(() => {
+    if (!ready) return;
+    setMemory((files) => journalProfile(files, state.profile, state.stats));
+  }, [ready, state.profile, state.stats]);
+
+  // plan.md 12.3 — the world bible holds the sets the System invented.
+  //
+  // The collection and the sets travel together in one file, so the file is
+  // written whenever either of them changes. A set that arrived with a plan
+  // is on the page before the user has won anything from it: the name, the
+  // theme, the size and what it pays are the rules the next night must not
+  // contradict.
+  useEffect(() => {
+    if (!ready) return;
+    setMemory((files) => journalCodex(files, state.codex, state.codexSets, Date.now()));
+  }, [ready, state.codex, state.codexSets]);
+
+  // plan.md 12.3 and 13 — the lore is what the System invented: the relics
+  // in the Gate, with the hint that says what each one is earned by.
+  useEffect(() => {
+    if (!ready) return;
+    setMemory((files) => journalLore(files, state.gatePool));
+  }, [ready, state.gatePool]);
 
   // The weekly review (plan.md 10.6). A longer model session that rewrites
   // the patterns and the needs map.
@@ -785,8 +815,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         update(() => next);
         // plan.md 9.4 and 10.3 — what the user won is written down. The
         // codex is the user's collection and it belongs in the memory the
-        // next plan reads, not only in the state the app keeps.
-        setMemory((files) => journalCodex(files, next.codex, next.codexSets, now()));
+        // next plan reads, not only in the state the app keeps. The mirror
+        // effect above writes the file when the collection changes.
         return true;
       },
       buyMarketItem: (itemId) => {
@@ -794,10 +824,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         const result = buyMarketItem(current, itemId, now());
         if (result.state !== current) update(() => result.state);
         // The shard exchange wins an item from the Gate, so the collection
-        // grew. It is written down like any other win.
-        if (result.state.codex.length !== current.codex.length) {
-          setMemory((files) => journalCodex(files, result.state.codex, result.state.codexSets, now()));
-        }
+        // grew. It is written down like any other win, by the same mirror.
         return result;
       },
       setMode: (mode) => {

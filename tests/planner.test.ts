@@ -41,13 +41,18 @@ function answer(text: string) {
 
 /** A plan for another day, with a different focus so the days are distinct. */
 function planFor(date: string, focus: string) {
-  return validPlan({
+  const plan = validPlan({
     id: `plan-${date}`,
     date,
     focus,
     state: 'validated',
     decision: 'The day is written for what the user said.',
   });
+  // Two days of the same plan are two days: the same chain twice in a row
+  // is refused by the anti-repetition, so each day gets its own.
+  plan.dungeons[0]!.name = `The ${date} Court`;
+  plan.dungeons[0]!.theme = `the court of ${date}`;
+  return plan;
 }
 
 /** A plan that the validator throws away: the reward is over the ceiling. */
@@ -260,5 +265,80 @@ describe('planNextDay', () => {
     expect(result.ok).toBe(true);
     const call = client.completePlan.mock.calls[0]?.[1] as { messages: Array<{ content: string }> };
     expect(call.messages[0]?.content).toContain('the user is sick');
+  });
+
+  it('refuses two days of the same plan that share a dungeon', async () => {
+    // plan.md 17 — the dungeon is checked like the quest. Two days running
+    // the same chain is the repeat the rule exists for.
+    const first = planFor('2026-01-01', 'First day.');
+    const second = planFor('2026-01-02', 'Second day.');
+    second.dungeons[0]!.name = first.dungeons[0]!.name;
+    second.dungeons[0]!.theme = first.dungeons[0]!.theme;
+
+    client.completePlan.mockResolvedValue(answer(JSON.stringify({ plans: [first, second] })));
+
+    const result = await planNextDay({
+      state: createWorld(Date.UTC(2026, 0, 1, 7, 0)),
+      settings,
+      date: '2026-01-01',
+      dates: ['2026-01-01', '2026-01-02'],
+      daysMissed: 0,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.includes('share a dungeon'))).toBe(true);
+  });
+
+  it("keeps yesterday's day as the fallback when the model cannot be reached", async () => {
+    // plan.md 6.3b — the fallback is yesterday's day, made lighter. It
+    // repeats the dungeon on purpose, so the anti-repetition cannot refuse
+    // it: the day must never go dark.
+    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const yesterday = planFor('2025-12-31', 'Yesterday.');
+    world.lastPlan = yesterday;
+    world.history = [
+      {
+        date: '2025-12-31',
+        dayType: 'normal',
+        focus: 'Yesterday.',
+        focusNeed: 'physiological',
+        daysMissed: 0,
+        quests: [
+          {
+            questId: 'f1',
+            title: 'Morning walk',
+            needTag: 'physiological',
+            state: 'completed',
+            predicted: 0.8,
+            actual: 1,
+          },
+        ],
+        dungeons: [
+          {
+            dungeonId: 'd1',
+            name: yesterday.dungeons[0]!.name,
+            theme: yesterday.dungeons[0]!.theme,
+            state: 'cleared',
+            floorsCleared: 2,
+            floorsTotal: 2,
+          },
+        ],
+        rewards: { xp: 40, gold: 20, keys: 1 },
+        penalties: { xp: 0, gold: 0, rankDrop: false },
+      },
+    ];
+
+    client.completePlan.mockRejectedValue(new Error('the model is unreachable'));
+
+    const result = await planNextDay({
+      state: world,
+      settings,
+      date: '2026-01-01',
+      dates: ['2026-01-01'],
+      daysMissed: 0,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.usedFallback).toBe(true);
   });
 });

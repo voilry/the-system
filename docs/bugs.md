@@ -366,7 +366,13 @@ the history survives context loss.*
 | B-350 | engine/world | The review could add many stats in one week | Fixed |
 | B-351 | ai/prompts/tasks | The prompt did not teach the ceiling on the stakes | Fixed |
 | B-352 | engine/validator | A sealed quest could have no reply lines of its own | Fixed |
-| B-340 | ai/prompts/tasks | The prompt said an undeliverable item takes the night down; the code hides it | Fixed |
+| B-353 | engine/validator, ai/planner | The dungeon escaped the anti-repetition rule | Fixed |
+| B-354 | engine/gates, engine/world | The Gate opened a new set before the last one was finished | Fixed |
+| B-355 | memory/journal, memory/files, state/store | The profile, the needs map and the stats were seeded and never written | Fixed |
+| B-356 | ai/planner | The stats never reached the planning prompt | Fixed |
+| B-357 | engine/digest, engine/types | The digest carried no need, so the review could not balance the needs | Fixed |
+| B-358 | engine/world | A contingency rule could fire an interrupt during quiet hours | Fixed |
+| B-359 | ai/planner, memory/journal, state/store | The world bible held no sets and no lore | Fixed |
 
 ---
 
@@ -8773,3 +8779,202 @@ written them and the log says so.
 
 **Verification.** The validator's reply-line loop now covers the sealed
 quests with a warning.
+
+---
+
+## B-353 — The dungeon escaped the anti-repetition rule
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §17: "Every quest and dungeon is embedded, and code
+rejects a new one that is too close to recent ones." The quest loop did that.
+The dungeon loop did not: the chain the day is built around could be the same
+chain, with the same name and the same theme, one day after the other, and
+the validator accepted it. This is the "generic by week two" failure the plan
+is written against, and the rule was already written down.
+
+**Root cause.** The anti-repetition compared only the quests. The dungeon had
+no place in the validation context, so there was nothing to compare it
+against — and the digests did not carry the dungeon theme either, so even a
+caller that wanted to compare could not.
+
+**Fix.** The validation context carries `recentDungeons` and
+`writtenDungeons`. A dungeon whose name matches a dungeon that already ran
+is rejected; one whose name and theme are too close to a recent one is
+rejected; two dungeons in one plan that share a name are rejected; and the
+second day of a two-day plan may not carry the first day's chain. The digest
+carries the dungeon theme, so the planner can compare against the recent
+days, and the prompt tells the model which dungeons ran recently so it can
+avoid them in the first place.
+
+The scaled-down fallback is exempt: it is yesterday's day made lighter, and
+it repeats the dungeon on purpose so the day never goes dark.
+
+**Verification.** `tests/validator.test.ts` — a dungeon that was already run
+is rejected, two dungeons in one plan that share a name are rejected, and a
+new dungeon is accepted. `tests/planner.test.ts` — two days of the same plan
+that share a dungeon are refused, and the fallback still survives the model
+being unreachable.
+
+---
+
+## B-354 — The Gate opened a new set before the last one was finished
+
+**File:** `src/engine/gates.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §9.4: "A new set unlocks only after the last is
+finished." The Gate pulled from the whole pool, so a pull could land in a
+set the user had not begun. The collection became a handful of half-finished
+grids instead of one thing being chased to the end, and the shard exchange
+could spend shards on an item from a set the user was not working on.
+
+**Root cause.** `performPull` was given the whole pool, and nothing knew
+which set was open.
+
+**Fix.** A pure helper, `activeSetPool`, decides what the Gate shows: the
+first set the user has started and not finished, or the first set in the
+pool before they start one. Every other set waits. The Gate pull and the
+shard exchange both draw from that pool, so the promise the exchange makes —
+a rare-or-better collectible — is about the set the user is working on.
+
+**Verification.** `tests/codex.test.ts` — a pull lands in the set the user
+is working on, and the next set opens when the last one is finished.
+
+---
+
+## B-355 — The profile, the needs map and the stats were seeded and never written
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §6.3 step 5: "Update memory. It patches the profile,
+patterns, stats, codex and needs map." The patterns, the codex and the
+answers were written down. The profile, the needs map and the stats were
+not: `user/profile.md`, `user/needs-map.md` and `world/stats.md` were seeded
+with a heading and a description, and nothing ever wrote under them. The
+memory map advertised "who the user is" to the planner every night, and the
+page behind it was empty. The plan was written against a blank sheet.
+
+**Root cause.** The journal had a writer for the day, the codex, the answer
+and the review, and no writer for the parts the world owns directly. The
+files were seeded for the map's sake and never filled.
+
+**Fix.** A new `journalProfile` writes the world's own truth into the three
+files: the goals, the constraints, what works, what fails, what to avoid, the
+observations, the baseline, the schedule, the needs map with its weights and
+evidence, and the stats with the evidence that moves them. Each section is
+replaced whole, so the file never grows a second copy of the same list, and
+the write falls back to a shorter list rather than refusing when the file is
+full. The store calls it whenever the profile or the stats change, so the
+files are true between the runs. The migration now also repairs a saved file
+that is missing a section a later version introduced, so an old install has
+somewhere to write.
+
+**Verification.** `tests/memory.test.ts` — the profile, the needs map and the
+stats are written down, and the migration adds a missing section without
+touching what was already there.
+
+---
+
+## B-356 — The stats never reached the planning prompt
+
+**File:** `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §7.5: the stats are the progress the user can see, each
+with the evidence that moves it. §10.5: the review retunes the difficulty
+from them. The planning prompt carried the profile, the answers, the codex
+and the digest, and never the stats. The System invented a stat, showed it
+to the user, and then wrote the next day without it.
+
+**Root cause.** The stats were a field of the world and nothing put them in
+the prompt. The prompt's parts were built before the stats existed.
+
+**Fix.** The prompt carries a `# Stats` block: each stat's name, its value,
+its movement since last week and the evidence that moves it. The block is
+left out when there are no stats, so the prompt stays short for a new user.
+
+**Verification.** `tests/codex.test.ts` — the prompt carries the stats and
+their evidence, and leaves the block out when there are none.
+
+---
+
+## B-357 — The digest carried no need, so the review could not balance the needs
+
+**File:** `src/engine/digest.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §10.4: the weekly review "checks the balance of needs".
+The digests it was given said which quests ran, how long they took and what
+they paid, and not one word about the need any of it served. The review was
+asked for a judgment it had no evidence to make, and the needs map it
+returned was a guess.
+
+**Root cause.** `DayDigest` had no need field. The quest carried a
+`needTag` in the plan, but the digest — the summarized shape the planner and
+the review read — dropped it on the way through.
+
+**Fix.** The digest carries the day's `focusNeed` and each quest's
+`needTag`. The weekly review's evidence line now prints the need the day
+served and the needs its quests served, so the balance can be seen and not
+only asserted.
+
+**Verification.** `tests/prompts.test.ts` — the review prompt carries the
+need of the day and the needs of its quests.
+
+---
+
+## B-358 — A contingency rule could fire an interrupt during quiet hours
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §7.3: quiet hours are hours the System does not speak.
+A sealed event with a `fire-interrupt` contingency could be evaluated at any
+hour, so a rule the plan carried could wake the user at two in the morning
+with a question the day did not ask for.
+
+**Root cause.** The quiet-hours check guarded the sealed events that the
+user's own state triggered, and not the ones a contingency rule triggered.
+The two paths shared the fire function but not the guard.
+
+**Fix.** The guard is in the function that decides whether an interrupt may
+be shown, so every path that fires one goes through it. Quiet hours now stop
+a contingency rule as well as an event.
+
+**Verification.** `tests/world.test.ts` — a rule that fires the interrupt
+during quiet hours shows nothing.
+
+---
+
+## B-359 — The world bible held no sets and no lore
+
+**File:** `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §12.3: "World bible. The stats, sets and rules the AI
+invented, and why. This prevents renaming, forgetting and contradiction." The
+stats were written (B-355). The sets were not: a set the System named was
+written into `world/codex.md` only when the user won something from it, so a
+set that had just arrived sat in the state with nothing on the page, and the
+nightly prompt never carried it. The lore was not written at all: `world/lore.md`
+was seeded and empty for the life of the app, and the loot the AI owns — its
+names, its themes, the hints that say what each relic is earned by — existed
+only in the state.
+
+**Root cause.** The codex file was written on the win and nowhere else, and
+the lore file had no writer at all. The prompt carried what the user had won
+but not the sets those wins belonged to.
+
+**Fix.** The collection and the sets travel together in one file, and the
+file is written whenever either of them changes — so a set is on the page
+before the first pull. The nightly prompt carries the sets: the name, the
+theme, how many entries it holds and what it pays when it is finished. The
+lore file holds the relics with the hint that says how each one is earned,
+and the weekly review, which reads the memory, sees them.
+
+**Verification.** `tests/codex.test.ts` — the prompt carries the sets, and
+the sets are on the page before anything is won from them. `tests/memory.test.ts`
+— the lore is written down.
