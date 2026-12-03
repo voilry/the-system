@@ -177,6 +177,26 @@ describe('validatePlan', () => {
     expect(result.issues.some((issue) => issue.path === 'sealed.q10.question')).toBe(true);
   });
 
+  it('warns about a card that offers a list instead of a question', () => {
+    // The card still works — the sheet scrolls — but a card with seven
+    // answers under it is a list, and the log should say so.
+    const plan = validPlan();
+    plan.questionCards.push({
+      id: 'wide',
+      type: 'single-choice',
+      prompt: 'What is the plan?',
+      reason: 'learning: the day',
+      options: Array.from({ length: PLAN_LIMITS.maxQuestionOptions + 1 }, (_, index) => ({
+        id: `o${index}`,
+        label: `Answer ${index}`,
+      })),
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(true);
+    const issue = result.issues.find((entry) => entry.path === 'questionCards.wide.options');
+    expect(issue?.severity).toBe('warning');
+  });
+
   it('rejects a broken clock inside a contingency', () => {
     const plan = validPlan();
     plan.contingencies.push({

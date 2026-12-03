@@ -11,6 +11,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   TextInput,
   View,
@@ -29,8 +30,15 @@ import { Text } from './Text';
 
 export interface InputProps extends Omit<TextInputProps, 'style'> {
   label: string;
-  /** The letter field is a large bone surface with ink text. */
-  variant?: 'standard' | 'letter';
+  /**
+   * The letter field is a large bone surface with ink text.
+   *
+   * `letter` is the card the letter sits in — a bone panel on a dark
+   * surface. `letter-page` is the same field with no panel at all, for the
+   * full-screen bone page of the Awakening (design.md 15.12), where the
+   * letter is the page and nothing else is.
+   */
+  variant?: 'standard' | 'letter' | 'letter-page';
   style?: StyleProp<ViewStyle>;
   inputStyle?: StyleProp<ViewStyle>;
 }
@@ -75,18 +83,26 @@ export function Input({
   };
 
   const isLetter = variant === 'letter';
+  const isLetterPage = variant === 'letter-page';
+  // Both letter shapes are ink on bone. The page has no card around it; the
+  // card is a bone panel on a dark surface.
+  const onBone = isLetter || isLetterPage;
 
   return (
     <View
       style={[
         styles.inputWrap,
         {
-          backgroundColor: isLetter
-            ? colors.bone
-            : focused
-              ? colors['surface-3']
-              : colors['surface-2'],
-          borderRadius: isLetter ? radii['r-lg'] : radii['r-md'],
+          backgroundColor: isLetterPage
+            ? 'transparent'
+            : isLetter
+              ? colors.bone
+              : focused
+                ? colors['surface-3']
+                : colors['surface-2'],
+          borderRadius: isLetterPage ? 0 : isLetter ? radii['r-lg'] : radii['r-md'],
+          paddingHorizontal: isLetterPage ? 0 : spacing.x4,
+          paddingTop: isLetterPage ? 0 : spacing.x4,
         },
         style,
       ]}
@@ -98,7 +114,7 @@ export function Input({
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
-        <Text variant="caption" color={isLetter ? colors.ink : colors['text-2']}>
+        <Text variant="caption" color={onBone ? colors.ink : colors['text-2']}>
           {label}
         </Text>
       </Animated.View>
@@ -110,16 +126,22 @@ export function Input({
         onFocus={handleFocus}
         onBlur={handleBlur}
         onChangeText={handleChangeText}
-        multiline={rest.multiline ?? isLetter}
-        placeholderTextColor={colors['text-3']}
+        multiline={rest.multiline ?? onBone}
+        placeholderTextColor={onBone ? colors['text-2'] : colors['text-3']}
         selectionColor={colors.ember}
         cursorColor={colors.ember}
         style={[
           styles.input,
           {
-            color: isLetter ? colors.ink : colors['text-1'],
-            minHeight: isLetter ? 180 : sizes.secondaryHeight,
-            textAlignVertical: isLetter ? 'top' : 'center',
+            // design.md 15.12 — the letter is set at body-l. Everything else
+            // is set in the body size, the same size the type scale gives
+            // the text around it.
+            fontFamily: onBone ? typeScale['body-l'].fontFamily : typeScale.body.fontFamily,
+            fontSize: onBone ? typeScale['body-l'].fontSize : typeScale.body.fontSize,
+            lineHeight: onBone ? typeScale['body-l'].lineHeight : typeScale.body.lineHeight,
+            color: onBone ? colors.ink : colors['text-1'],
+            minHeight: isLetter ? 180 : isLetterPage ? 220 : sizes.secondaryHeight,
+            textAlignVertical: onBone ? 'top' : 'center',
           },
           inputStyle,
         ]}
@@ -139,9 +161,18 @@ export interface SheetProps {
   /** A top-left close or back action. */
   onBack?: () => void;
   title?: string;
+  /**
+   * The body scrolls.
+   *
+   * A sheet is anchored to the bottom of the screen and grows upwards. A
+   * body that is taller than the screen would push its own actions off the
+   * top, and the user would be left with a sheet they cannot answer and
+   * cannot dismiss. A sheet that scrolls keeps every control reachable.
+   */
+  scroll?: boolean;
 }
 
-export function Sheet({ visible, onClose, children, onBack, title }: SheetProps): React.ReactElement {
+export function Sheet({ visible, onClose, children, onBack, title, scroll }: SheetProps): React.ReactElement {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       {/* The gesture root lives inside the modal as well. A sheet that
@@ -183,7 +214,18 @@ export function Sheet({ visible, onClose, children, onBack, title }: SheetProps)
                 </Text>
               ) : null}
             </View>
-            {children}
+            {scroll ? (
+              <ScrollView
+                style={styles.sheetScroll}
+                contentContainerStyle={styles.sheetScrollContent}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+              >
+                {children}
+              </ScrollView>
+            ) : (
+              children
+            )}
           </View>
         </KeyboardAvoidingView>
       </GestureHandlerRootView>
@@ -233,11 +275,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x6,
     paddingBottom: spacing.x12,
     paddingTop: spacing.x4,
+    // A sheet grows upwards from the bottom of the screen. It stops at the
+    // screen: a body taller than this would push its own actions out of
+    // reach and leave the user in a sheet they cannot answer.
+    maxHeight: '92%',
     shadowColor: colors.shadow,
     shadowOpacity: 0.4,
     shadowRadius: 28,
     shadowOffset: { width: 0, height: -8 },
     elevation: 24,
+  },
+  sheetScroll: {
+    // The scrolling body takes the room the sheet has and no more.
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  sheetScrollContent: {
+    paddingBottom: spacing.x2,
   },
   sheetHeader: {
     flexDirection: 'row',

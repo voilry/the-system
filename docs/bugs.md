@@ -336,6 +336,18 @@ the history survives context loss.*
 | B-320 | ci/workflow | A failed Kotlin compile left no readable reason outside a sign-in | Fixed |
 | B-321 | ci/workflow | Publishing the log to a branch would have given the build write access to the repository | Fixed |
 | B-322 | docs/build-status | The build record described a machine that no longer exists | Fixed |
+| B-323 | app/question | The slider filed its resting minimum as the user's answer | Fixed |
+| B-324 | app/question | The ranking filed the card's own order as the user's ranking | Fixed |
+| B-325 | app/question, components/Forms | The card sheet could not scroll, so Skip and Answer could fall off the screen | Fixed |
+| B-326 | components/Forms | A sheet had no height bound and could grow past the screen | Fixed |
+| B-327 | engine/world | A card could be answered twice, and the second answer was filed as new evidence | Fixed |
+| B-328 | app/awakening, components/Forms | The letter was a card on a dark scene, not the full-screen bone page | Fixed |
+| B-329 | components/Forms | The letter was set in the body size, not body-l | Fixed |
+| B-330 | app/settings | The Auto-run switch described the opposite of its state | Fixed |
+| B-331 | app/stat | The trend line had no description for a screen reader | Fixed |
+| B-332 | app/question | A disabled Answer looked exactly like an enabled one | Fixed |
+| B-333 | app/codex | The collection had no empty state | Fixed |
+| B-334 | engine/budgets, engine/validator | Nothing bounded the number of answers one card could offer | Fixed |
 
 ---
 
@@ -8035,3 +8047,266 @@ SDK would not make an ARM proot box a sensible Android build host anyway.
 
 **Verification.** `command -v java` finds nothing, no SDK directory
 exists, and `ANDROID_HOME` is unset.
+
+---
+
+## B-323 — The slider filed its resting minimum as the user's answer
+
+**File:** `app/question.tsx`, `src/components/SliderAnswer.tsx`
+**Status:** Fixed
+
+**Symptom.** A slider card opened with the thumb at the bottom of its
+range. The Answer button was live, and tapping it filed the minimum as the
+user's answer. The planner then read "the lowest possible value" as
+something the user chose.
+
+**Root cause.** The slider's value was read as `slider ?? bounds.min`, so a
+control that had never been touched had a value all the same. The value
+says where the thumb is; it does not say the user meant it.
+
+**Fix.** The answer is only offered once the user has touched the slider.
+`SliderAnswer` grew an `onInteract` that fires on any touch, including one
+that leaves the value where it was — the thumb at the minimum, tapped where
+it already is. The first touch takes the resting value as the answer, and a
+drag moves it from there.
+
+**Verification.** `tests/questions.test.ts` — a card is answered once and
+the second answer is refused.
+
+---
+
+## B-324 — The ranking filed the card's own order as the user's ranking
+
+**File:** `app/question.tsx`
+**Status:** Fixed
+
+**Symptom.** A ranking card opened with the answers in the order the model
+wrote them. The Answer button was live straight away, so the order the
+model happened to write became the user's ranking in the memory.
+
+**Root cause.** Same shape as the slider: the screen filled in the missing
+order from the card and then treated the filled-in order as an answer.
+
+**Fix.** The Answer button is live only once the user has moved something.
+The order the user did not touch is the model's guess, and the file it
+would land in is a record of what the user said.
+
+**Verification.** The screen's own rule; the engine's duplicate-answer
+guard is covered by `tests/questions.test.ts`.
+
+---
+
+## B-325 — The card sheet could not scroll, so Skip and Answer could fall off the screen
+
+**File:** `app/question.tsx`, `src/components/Forms.tsx`
+**Status:** Fixed
+
+**Symptom.** The question card is a sheet. The prompt was the only part
+that could scroll, and it scrolled inside a box that was never given a
+bound, so it grew to the height of its text. A card with a long prompt or a
+list of answers pushed the Skip and the Answer off the top of the screen.
+The user was in a card they could not answer and could not dismiss —
+design.md §21 has no dead ends.
+
+**Root cause.** The sheet grew upwards from the bottom of the screen with
+nothing to stop it, and the one ScrollView in it had no height of its own.
+
+**Fix.** The sheet body scrolls. `Sheet` grew a `scroll` prop, and the
+question card uses it: the prompt and the answers are one scrollable body,
+so every control stays reachable however long the card is.
+
+**Verification.** The layout cannot be checked without a phone; it is in
+the device checks in `agent.md`.
+
+---
+
+## B-326 — A sheet had no height bound and could grow past the screen
+
+**File:** `src/components/Forms.tsx`
+**Status:** Fixed
+
+**Symptom.** Every sheet in the app grew upwards from the bottom of the
+screen with nothing to stop it. A sheet with a long body ran off the top
+of the screen, and its header — the close button — went with it.
+
+**Root cause.** The sheet's height was its content's height, and no sheet
+owned a bound.
+
+**Fix.** The sheet stops at 92% of the screen. A body taller than that
+scrolls inside it, so the header and the close button are always there.
+
+**Verification.** `tests/` — the sheet is a view; the bound is a device
+check.
+
+---
+
+## B-327 — A card could be answered twice, and the second answer was filed as new evidence
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** `answerQuestion` filed whatever it was given. A card opened a
+second time — the user backed out of the sheet and came back to it, or the
+card was reached by two routes — wrote a second answer into the record.
+The planner reads the answers as a record of what the user said, and the
+same card said twice is something the user said once.
+
+**Root cause.** The engine had no rule for a card that already had an
+answer, so the screen was the only thing standing between a card and a
+duplicate answer.
+
+**Fix.** A card is answered once. A second answer is refused, and the card
+still leaves the queue, because the question was asked and the answer that
+counts has been given.
+
+**Verification.** `tests/questions.test.ts` — the second answer is refused,
+the first one stands, and the queue is cleared either way. The test that
+counted the last ten answers was rewritten to use fourteen different
+cards, because fourteen answers to one card is now one answer.
+
+---
+
+## B-328 — The letter was a card on a dark scene, not the full-screen bone page
+
+**File:** `app/awakening.tsx`, `src/components/Forms.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md §15.12 — "The letter is a full-screen `bone` page
+with `ink` text at `body-l`, no ruled lines, a soft caret in `ember`. The
+rest of the app goes quiet around it." What the Awakening showed was a
+bone card in the middle of a dark scene, with the Core above it and the
+Continue button below it.
+
+**Root cause.** The letter was written as one more scene in the sequence,
+and the scene pane is a dark surface.
+
+**Fix.** The letter is its own page. The scene is bone from edge to edge,
+the Core is gone, and the only other thing on it is the way forward. The
+`Input` grew a `letter-page` shape for it: no card around the field, ink
+text, the same ember caret.
+
+**Verification.** A device check; the page cannot be judged from the code.
+
+---
+
+## B-329 — The letter was set in the body size, not body-l
+
+**File:** `src/components/Forms.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md §15.12 sets the letter at `body-l`. The field was
+set in the body size, like every other input, so the letter — the one
+thing the user is asked to write — was set smaller than the words around
+it.
+
+**Root cause.** The `Input` component had one type size for every field,
+and the comment in it said so.
+
+**Fix.** Both letter shapes are set at `body-l`. Everything else stays in
+the body size, which is what design.md §5 asks for.
+
+**Verification.** A device check.
+
+---
+
+## B-330 — The Auto-run switch described the opposite of its state
+
+**File:** `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The Auto-run switch was off, and the line under it said "Close
+the day without opening the app." That is what the switch *does*. The line
+for the off state was the line for the on state.
+
+**Root cause.** The three states were written as two branches, and the off
+branch was given the description of the feature rather than of its
+absence.
+
+**Fix.** Off says "You close the day yourself." On says "The day closes
+without you." — and when the worker could not start, it says that instead.
+
+**Verification.** A device check.
+
+---
+
+## B-331 — The trend line had no description for a screen reader
+
+**File:** `app/stat.tsx`
+**Status:** Fixed
+
+**Symptom.** A stat sheet shows a soft trend line. The line was a picture
+with no name, so a screen reader read the number and the evidence and
+nothing about the shape — which is the point of the shape.
+
+**Root cause.** The chart was drawn and never described. design.md §17 asks
+for labels that describe state, and a trend is state.
+
+**Fix.** The line carries a label that says what it shows: the direction it
+has been going, where it started, where it ended, and the range it covers.
+The words are for the screen reader only — the shape already says it to
+the eye, and a caption under it would say it twice.
+
+**Verification.** A device check with a screen reader on.
+
+---
+
+## B-332 — A disabled Answer looked exactly like an enabled one
+
+**File:** `app/question.tsx`
+**Status:** Fixed
+
+**Symptom.** The multi-select's Answer button was disabled until something
+was picked, but it looked exactly like a live button: the same surface,
+the same ember label. Tapping it did nothing, and nothing on the screen
+said why.
+
+**Root cause.** The disabled state was in the press handler and in the
+accessibility state, and nowhere in the style.
+
+**Fix.** A control that cannot be used yet looks like it cannot be used
+yet — the same 0.4 opacity the `Button` uses for a disabled action. It
+now applies to every Answer in the card.
+
+**Verification.** A device check.
+
+---
+
+## B-333 — The collection had no empty state
+
+**File:** `app/codex.tsx`
+**Status:** Fixed
+
+**Symptom.** The Codex shows the sets the Gate is offering and the entries
+the user has won. With neither, the screen was a header and nothing else —
+no collection, no explanation, no way to know that the Gate is where the
+entries come from.
+
+**Root cause.** The pool is never empty in practice, so no empty state was
+written. The screen had a rule for a locked entry and for an earned one,
+and none for a collection with nothing in it.
+
+**Fix.** The screen says what it is and where the entries come from.
+
+**Verification.** A device check.
+
+---
+
+## B-334 — Nothing bounded the number of answers one card could offer
+
+**File:** `src/engine/budgets.ts`, `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The schema bounded the prompt of a card but not its answers.
+The model could write a card with thirty answers, and the card would be
+accepted, queued and shown.
+
+**Root cause.** Every other part of a plan has a bound in `PLAN_LIMITS` and
+a check in the validator. The answers under a question did not.
+
+**Fix.** Six answers is the shape of a question. A card with more is
+accepted — a card that works is better than no card — but the validator
+warns, so the decision log says what the model wrote. The bound is in
+`PLAN_LIMITS`, where the prompt and the validator can both read it.
+
+**Verification.** `tests/validator.test.ts` — a card with seven answers is
+a warning, not a rejection, and the day still stands.

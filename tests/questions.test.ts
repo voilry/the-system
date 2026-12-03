@@ -146,12 +146,34 @@ describe('what the plan reads', () => {
   });
 
   it('gets only the last answers', () => {
-    let world = worldWithCard();
+    // Fourteen different cards over fourteen days. The same card twice is
+    // one answer, not two.
+    let world = createWorld(NOW);
     for (let index = 0; index < 14; index += 1) {
-      world = answerQuestion(world, 'c1', 'morning', NOW + index);
+      const card: QuestionCard = { ...choice, id: `c${index}` };
+      const date = `2026-01-${String(index + 1).padStart(2, '0')}`;
+      world.plans[date] = validPlan({ date, questionCards: [card] });
+      world = answerQuestion(world, card.id, 'morning', NOW + index);
     }
     expect(recentAnswers(world)).toHaveLength(10);
     expect(recentAnswers(world, 3)).toHaveLength(3);
+  });
+
+  it('is filed once, even when the card is opened twice', () => {
+    // A card that is opened twice is one answer. The planner reads the
+    // answers as a record of what the user said.
+    let world = answerQuestion(worldWithCard(), 'c1', 'morning', NOW);
+    world = answerQuestion(world, 'c1', 'night', NOW + 1000);
+    expect(world.questionAnswers).toHaveLength(1);
+    expect(world.questionAnswers[0]?.answer).toBe('morning');
+    expect(recentAnswers(world)).toHaveLength(1);
+  });
+
+  it('leaves the queue even when the answer is refused', () => {
+    let world = answerQuestion(worldWithCard(), 'c1', 'morning', NOW);
+    world = { ...world, questionQueue: ['c1'] };
+    world = answerQuestion(world, 'c1', 'night', NOW + 1000);
+    expect(world.questionQueue).not.toContain('c1');
   });
 
   it('gets no answers at all when the limit is zero', () => {

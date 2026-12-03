@@ -88,6 +88,16 @@ export default function CodexScreen(): React.ReactElement {
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+        {sets.length === 0 ? (
+          // design.md 21 — no dead ends. A collection with nothing in it
+          // still says what it is and where the entries come from.
+          <View style={styles.empty}>
+            <Text variant="title">Nothing collected yet</Text>
+            <Text variant="body" color={colors['text-2']}>
+              The Gate opens sets. Clear quests to fill them.
+            </Text>
+          </View>
+        ) : null}
         {sets.map(([setId, items], setIndex) => (
           <Animated.View key={setId} entering={FadeIn.duration(220).delay(setIndex * 60)} style={styles.set}>
             <Text variant="title">{setName(setId, state.codexSets)}</Text>
@@ -185,6 +195,10 @@ const styles = StyleSheet.create({
   },
   set: {
     gap: spacing.x4,
+  },
+  empty: {
+    gap: spacing.x3,
+    paddingVertical: spacing.x8,
   },
   grid: {
     flexDirection: 'row',

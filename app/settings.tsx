@@ -193,7 +193,7 @@ export default function SettingsScreen(): React.ReactElement {
                 ? autoRunLive
                   ? 'The day closes without you.'
                   : 'The worker could not start.'
-                : 'Close the day without opening the app.'
+                : 'You close the day yourself.'
             }
             value={state.settings.autoRun}
             onChange={(next) => {

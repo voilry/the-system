@@ -11,7 +11,7 @@
 
 import { useLocalSearchParams } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Button } from '../src/components/Button';
@@ -44,6 +44,17 @@ export default function QuestionScreen(): React.ReactElement {
   }, [card]);
 
   const sliderValue = slider ?? bounds.min;
+
+  /**
+   * What counts as an answer.
+   *
+   * A control that has a value does not mean the user gave it. The slider
+   * rests at its minimum and the ranking rests in the order the card was
+   * written in; filing either without a touch files a guess as if it were
+   * an answer, and the planner reads it as one.
+   */
+  const sliderAnswered = slider !== undefined;
+  const rankingAnswered = ranking.length > 0;
 
   if (!card) {
     // The card is gone: it was answered somewhere else, or the day moved on.
@@ -82,11 +93,13 @@ export default function QuestionScreen(): React.ReactElement {
 
   return (
     <View style={styles.screen}>
-      <Sheet visible onClose={skip}>
+      {/* The sheet scrolls. A card with a long prompt or a list of answers
+          would otherwise push the Skip and the Answer off the top of the
+          screen, and the user would be stuck in a card they cannot
+          finish. */}
+      <Sheet visible onClose={skip} scroll>
         <Animated.View entering={FadeIn.duration(220)} style={styles.body}>
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.promptScroll}>
-            <Text variant="display-m">{card.prompt}</Text>
-          </ScrollView>
+          <Text variant="display-m">{card.prompt}</Text>
 
           <View style={styles.controls}>
             {(card.type === 'single-choice' || card.type === 'multi-select') &&
@@ -125,7 +138,7 @@ export default function QuestionScreen(): React.ReactElement {
                 accessibilityState={{ disabled: multi.length === 0 }}
                 disabled={multi.length === 0}
                 onPress={() => answer(multi)}
-                style={styles.option}
+                style={[styles.option, multi.length === 0 && styles.optionDisabled]}
               >
                 <Text variant="label" color={colors.ember}>
                   Answer
@@ -142,8 +155,18 @@ export default function QuestionScreen(): React.ReactElement {
                   value={sliderValue}
                   {...(card.unit ? { unit: card.unit } : {})}
                   onChange={setSlider}
+                  // The first touch is what makes the resting value an
+                  // answer. Touching the thumb where it already sits does
+                  // not move it, so the value alone would say nothing.
+                  onInteract={() => setSlider((current) => current ?? bounds.min)}
                 />
-                <Pressable accessibilityRole="button" onPress={() => answer(sliderValue)} style={styles.option}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: !sliderAnswered }}
+                  disabled={!sliderAnswered}
+                  onPress={() => answer(sliderValue)}
+                  style={[styles.option, !sliderAnswered && styles.optionDisabled]}
+                >
                   <Text variant="label" color={colors.ember}>
                     Answer
                   </Text>
@@ -158,7 +181,13 @@ export default function QuestionScreen(): React.ReactElement {
                   value={ranking}
                   onChange={setRanking}
                 />
-                <Pressable accessibilityRole="button" onPress={() => answer(rankingAnswer)} style={styles.option}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: !rankingAnswered }}
+                  disabled={!rankingAnswered}
+                  onPress={() => answer(rankingAnswer)}
+                  style={[styles.option, !rankingAnswered && styles.optionDisabled]}
+                >
                   <Text variant="label" color={colors.ember}>
                     Answer
                   </Text>
@@ -182,7 +211,7 @@ export default function QuestionScreen(): React.ReactElement {
                   accessibilityState={{ disabled: text.trim().length === 0 }}
                   disabled={text.trim().length === 0}
                   onPress={() => answer(text.trim())}
-                  style={styles.option}
+                  style={[styles.option, text.trim().length === 0 && styles.optionDisabled]}
                 >
                   <Text variant="label" color={colors.ember}>
                     Answer
@@ -211,9 +240,6 @@ const styles = StyleSheet.create({
   body: {
     gap: spacing.x6,
   },
-  promptScroll: {
-    paddingRight: spacing.x2,
-  },
   controls: {
     gap: spacing.x3,
   },
@@ -223,6 +249,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x6,
     minHeight: 56,
     justifyContent: 'center',
+  },
+  optionDisabled: {
+    // A control that cannot be used yet looks like it cannot be used yet.
+    opacity: 0.4,
   },
   optionSelected: {
     backgroundColor: colors.bone,

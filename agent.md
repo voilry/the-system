@@ -626,6 +626,10 @@ Choices the documents did not specify, or where a lean was needed.
 | 233 | CI asks the same question as the machine. | `npm run typecheck` carries `--noUnusedLocals --noUnusedParameters`. The script is the single place the standard lives, and the workflow calls the script. |
 | 234 | A failure has to be readable from outside. | The errors go into the job annotations and the job summary, the two channels GitHub publishes. Both are written by one script, so the two builds cannot drift. |
 | 235 | A log is not worth a write token. | The `ci-logs` branch would need `permissions: contents: write` on a job that runs third-party code. The summary carries the errors with no privilege, so the workflow stays at `contents: read`. |
+| 236 | A control with a value is not an answer. | The slider rested at its minimum and the ranking rested in the order the model wrote. Filing either without a touch filed a guess as evidence. The answer is offered only once the user has touched the control. |
+| 237 | A sheet stops at the screen. | A sheet grows upwards from the bottom. It stops at 92% and its body scrolls, so the close button and the Skip are always reachable. A card that cannot be finished is a dead end, and design.md §21 has none. |
+| 238 | The letter is a page, not a card. | design.md §15.12 asks for a full-screen bone page with ink text at body-l. The Awakening now gives it one: bone to the edges, the Core gone, the field with no card around it. |
+| 239 | The engine owns the record. | A card is answered once. The screen cannot be the only thing standing between a card and a duplicate answer in the plan's memory. |
 
 ---
 
@@ -668,7 +672,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 513 tests, 26 files, all passing. |
+| Engine | `npm test` | 516 tests, 26 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -684,8 +688,8 @@ Choices the documents did not specify, or where a lean was needed.
 | Pass | Scope | State |
 |---|---|---|
 | 24 | Engine: the market, the day label, the boss rule, the planner's tags. | **Done** (`27634ea`). B-312…B-316. |
-| 25a | The build workflow and the new machine: the trigger, the Node version, the CI type check, and a failure that can be read without a sign-in. | **Done.** B-317…B-322. |
-| 25 | The last screens: `app/awakening.tsx`, `app/codex.tsx`, `app/vault.tsx`, `app/stat.tsx`, `app/question.tsx`, `app/settings.tsx`. UX, loading/empty/error states, accessibility, copy. | Todo. |
+| 25a | The build workflow and the new machine: the trigger, the Node version, the CI type check, and a failure that can be read without a sign-in. | **Done** (`bedc4e7`). B-317…B-322. |
+| 25 | The last screens: `app/awakening.tsx`, `app/codex.tsx`, `app/vault.tsx`, `app/stat.tsx`, `app/question.tsx`, `app/settings.tsx`. UX, loading/empty/error states, accessibility, copy. | **Done.** B-323…B-334. |
 | 26 | The memory layer and the prompts: `src/memory/journal.ts`, `src/memory/compact.ts`, `src/ai/prompts/*` — does every prompt still teach every shape the schema accepts? | Todo. |
 | 27 | The final conformance sweep: `docs/plan.md` §-by-§ and `docs/design.md` §16/§21 against the code, and the requirement tracker closed out. | Todo. |
 
@@ -704,7 +708,7 @@ live-model runs are all blocked on hardware and tooling.
    build. The next step is one dispatch with `target: debug`.
 2. **The audit pass continues.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 322 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 334 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen. What is left is
    the on-device pass: the drag gestures, the morning flow, 130% font scale
    and reduced motion.
@@ -893,3 +897,22 @@ live-model runs are all blocked on hardware and tooling.
     night's prompt: the on-device tags carry low energy.
 56. The reroll names its quest now. Buy a quest reroll in the Market and
     check that the sheet names the quest it is about to swap.
+57. The card asks before it answers. Open a slider card: the Answer is dim
+    until the slider is touched, and touching it at the minimum counts as
+    the minimum. Open a ranking card: the Answer is dim until a row is
+    moved, and the order the card was written in is never filed as the
+    user's answer.
+58. A tall card is still a card. Open a card with a long prompt on a small
+    screen: the sheet scrolls, the Skip and the Answer stay reachable, and
+    the close button stays at the top.
+59. The letter is a page now. Run the Awakening: the letter arrives on a
+    bone page with no Core, the text is set at body-l, the caret is ember,
+    and the Continue button is the one thing on the page.
+60. The switch tells the truth. In Settings, read the line under Auto-run
+    with the switch off: it says the user closes the day themselves.
+61. The trend is read out. With TalkBack on, open a stat with a history:
+    the line says whether it is rising, falling or steady, and where it
+    started and ended.
+62. The empty collection says something. Open the Codex before anything has
+    been won: it says the collection is empty and that the Gate opens the
+    sets.

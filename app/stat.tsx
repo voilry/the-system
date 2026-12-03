@@ -36,6 +36,23 @@ export default function StatScreen(): React.ReactElement {
       .join(' ');
   }, [stat]);
 
+  /**
+   * What the line says, in words.
+   *
+   * The shape is a picture. A screen reader cannot read a picture, so the
+   * trend is described instead: the direction it has been going and the
+   * range it covers.
+   */
+  const trendLabel = useMemo(() => {
+    if (!stat || stat.history.length < 2) return '';
+    const first = stat.history[0] ?? 0;
+    const last = stat.history[stat.history.length - 1] ?? 0;
+    const low = Math.min(...stat.history);
+    const high = Math.max(...stat.history);
+    const direction = last > first ? 'rising' : last < first ? 'falling' : 'steady';
+    return `${direction}, from ${first} to ${last}, between ${low} and ${high}`;
+  }, [stat]);
+
   return (
     <View style={styles.screen}>
       <Sheet visible onClose={() => leaveScreen('/you')} title={stat?.name ?? 'Stat'}>
@@ -60,7 +77,17 @@ export default function StatScreen(): React.ReactElement {
               </Text>
             ) : null}
             {trend ? (
-              <Svg width="100%" height={40} viewBox="0 0 100 40">
+              <Svg
+                width="100%"
+                height={40}
+                viewBox="0 0 100 40"
+                // The line is a picture of the trend, and the words say what
+                // it means. The words are for the screen reader: the shape
+                // already says it to the eye, and a caption under it would
+                // only say it twice.
+                accessible
+                accessibilityLabel={`Trend: ${trendLabel}`}
+              >
                 <Path d={trend} stroke={colors.ember} strokeWidth={3} fill="none" strokeLinecap="round" />
               </Svg>
             ) : null}

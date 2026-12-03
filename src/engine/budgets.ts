@@ -28,6 +28,14 @@ export const PLAN_LIMITS = {
   maxQuestsPerDay: 9,
   maxInterruptEventsPerDay: 2,
   maxQuestionCardsPerDay: 3,
+  /**
+   * How many answers one question card may offer.
+   *
+   * A card is one question with a few answers under it. Past six it is a
+   * list, and a list does not fit a sheet on a phone without the card
+   * scrolling under the user's thumb.
+   */
+  maxQuestionOptions: 6,
   maxNudgesPerDay: 8,
   maxMidDayWakesPerDay: 2,
   /** plan.md 7.5 restraint: start with about 3 stats, add at most one per week. */

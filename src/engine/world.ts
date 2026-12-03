@@ -1919,6 +1919,11 @@ export function declineInterrupt(state: WorldState, interruptId: string, now: nu
  * capped: an answer is a sentence the user wrote, not a document, and the
  * file it is written into has a budget of its own. A long answer that does
  * not fit the file would be filed nowhere and the user would never know.
+ *
+ * A card is answered once. A card that is opened twice — the user backs out
+ * of the sheet and comes back to it — must not write two answers into the
+ * plan, because the planner reads the answers as a record of what the user
+ * said, and a repeated answer is a thing the user said once.
  */
 export function answerQuestion(
   state: WorldState,
@@ -1926,12 +1931,19 @@ export function answerQuestion(
   answer: QuestionAnswer['answer'],
   now: number,
 ): WorldState {
+  // The card leaves the queue either way: the question is asked, and the
+  // answer that counts has been given.
+  const queue = state.questionQueue.filter((id) => id !== cardId);
+  const alreadyAnswered = state.questionAnswers.some((entry) => entry.cardId === cardId);
+  if (alreadyAnswered) {
+    return { ...state, questionQueue: queue };
+  }
   const filed: QuestionAnswer['answer'] =
     typeof answer === 'string' ? answer.trim().slice(0, QUESTION_RULES.maxTextLength) : answer;
   const updated: WorldState = {
     ...state,
     questionAnswers: [...state.questionAnswers, { cardId, answer: filed, at: now }],
-    questionQueue: state.questionQueue.filter((id) => id !== cardId),
+    questionQueue: queue,
   };
   return emit(updated, 'question_answered', 'question answered', { cardId });
 }

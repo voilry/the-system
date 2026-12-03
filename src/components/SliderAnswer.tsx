@@ -32,6 +32,15 @@ export interface SliderAnswerProps {
   value: number;
   unit?: string;
   onChange: (value: number) => void;
+  /**
+   * The user touched the slider.
+   *
+   * The value alone does not say whether the user chose it. A slider that
+   * sits at its minimum and is never touched still has a value, and a card
+   * that files that value files an answer nobody gave. This fires on any
+   * touch, even one that leaves the value where it was.
+   */
+  onInteract?: () => void;
 }
 
 export function SliderAnswer({
@@ -41,6 +50,7 @@ export function SliderAnswer({
   value,
   unit,
   onChange,
+  onInteract,
 }: SliderAnswerProps): React.ReactElement {
   const [width, setWidth] = useState(0);
   const bounds = useMemo(
@@ -80,6 +90,8 @@ export function SliderAnswer({
   valueRef.current = value;
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onInteractRef = useRef(onInteract);
+  onInteractRef.current = onInteract;
 
   const apply = useCallback(
     (raw: number) => {
@@ -99,21 +111,33 @@ export function SliderAnswer({
     [apply, bounds.max, bounds.min, width],
   );
 
+  /** The finger went down on the slider: the user is here. */
+  const beginAt = useCallback(
+    (x: number) => {
+      onInteractRef.current?.();
+      applyX(x);
+    },
+    [applyX],
+  );
+
   const gesture = useMemo(
     () =>
       Gesture.Pan()
         .minDistance(0)
         .onBegin((event) => {
-          runOnJS(applyX)(event.x);
+          runOnJS(beginAt)(event.x);
         })
         .onUpdate((event) => {
           runOnJS(applyX)(event.x);
         }),
-    [applyX],
+    [applyX, beginAt],
   );
 
   const nudge = useCallback(
     (direction: 1 | -1) => {
+      // The touch counts even when the stepper is already at its end: the
+      // user pressed it, and the value they see is the one they mean.
+      onInteractRef.current?.();
       const next = clamp(valueRef.current + direction * bounds.step);
       if (next !== valueRef.current) {
         onChangeRef.current(next);

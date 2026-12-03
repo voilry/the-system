@@ -153,6 +153,15 @@ function questionCardIssues(
         message: 'Choice and ranking cards need at least two options',
         severity: 'error',
       });
+    } else if (card.options.length > PLAN_LIMITS.maxQuestionOptions) {
+      // A warning, not a rejection. The card still works — the sheet
+      // scrolls — but a card with a list of answers under it is not a
+      // question, and the log should say so.
+      issues.push({
+        path: `${path}.options`,
+        message: `A card offers ${card.options.length} answers; ${PLAN_LIMITS.maxQuestionOptions} is the shape of a question`,
+        severity: 'warning',
+      });
     }
   }
   if (card.type === 'slider') {

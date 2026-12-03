@@ -84,7 +84,6 @@ export default function AwakeningScreen(): React.ReactElement {
     }
     finish();
   };
-
   const finish = () => {
     actions.updateProfile({
       letter,
@@ -122,6 +121,44 @@ export default function AwakeningScreen(): React.ReactElement {
       />
     </View>
   );
+
+  // design.md 15.12 — "The letter is a full-screen bone page with ink text
+  // at body-l, no ruled lines, a soft caret in ember. The rest of the app
+  // goes quiet around it."
+  //
+  // The letter is not a card on a dark scene. The page is the letter: bone
+  // from edge to edge, the Core gone, and nothing on it but the words and
+  // the way forward.
+  if (scene === 'letter') {
+    return (
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.letterScreen}
+      >
+        <ScrollView
+          contentContainerStyle={styles.letterScroll}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <Text variant="title" color={colors.ink}>
+            Write to me.
+          </Text>
+          <Input
+            label="Who are you?"
+            value={letter}
+            onChangeText={setLetter}
+            variant="letter-page"
+            style={styles.letterField}
+          />
+        </ScrollView>
+        <View style={styles.letterActions}>
+          {/* The primary button is a bone pill, and a bone pill on a bone
+              page is a button nobody can see. The accent carries it. */}
+          <Button label="Continue" onPress={next} variant="system" />
+        </View>
+      </KeyboardAvoidingView>
+    );
+  }
 
   return (
     <KeyboardAvoidingView
@@ -168,20 +205,6 @@ export default function AwakeningScreen(): React.ReactElement {
               value={failures}
               onChangeText={setFailures}
               style={styles.field}
-            />
-          </Animated.View>
-        ) : null}
-
-        {scene === 'letter' ? (
-          <Animated.View entering={FadeInDown.duration(280)} style={styles.pane}>
-            <Text variant="display-m">Write to me.</Text>
-            <Input
-              label="Who are you?"
-              value={letter}
-              onChangeText={setLetter}
-              variant="letter"
-              multiline
-              style={styles.letter}
             />
           </Animated.View>
         ) : null}
@@ -370,8 +393,23 @@ const styles = StyleSheet.create({
   field: {
     marginBottom: spacing.x2,
   },
-  letter: {
-    minHeight: 220,
+  letterScreen: {
+    flex: 1,
+    backgroundColor: colors.bone,
+  },
+  letterScroll: {
+    flexGrow: 1,
+    paddingHorizontal: spacing.x6,
+    paddingTop: spacing.x8,
+    paddingBottom: spacing.x8,
+    gap: spacing.x6,
+  },
+  letterField: {
+    flexGrow: 1,
+  },
+  letterActions: {
+    paddingHorizontal: spacing.x6,
+    paddingBottom: spacing.x8,
   },
   times: {
     gap: spacing.x3,
