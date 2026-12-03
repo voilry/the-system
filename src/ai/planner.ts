@@ -12,11 +12,12 @@
  */
 
 import type { DayDigest, Plan } from '../engine/types';
-import { overrideRules } from '../engine/overrides';
+import { effortCapMinutes } from '../engine/overrides';
 import { calibrate } from '../engine/calibration';
 import { WeeklyReviewSchema } from '../engine/reviewSchema';
 import { scaleDownPlan, validatePlan, type ValidationContext } from '../engine/validator';
 import { consecutiveNonRestDays, type WorldState } from '../engine/world';
+import { dateKey } from '../engine/timers';
 import { HashedEmbeddingModel, EmbeddingIndex } from '../memory/embeddings';
 import { generateMap, renderSnapshot } from '../memory/map';
 import { recentAnswers } from '../engine/questions';
@@ -187,7 +188,11 @@ export function moodTag(mood: string | undefined): string | undefined {
   return MOOD_TAGS[mood.trim().toLowerCase()];
 }
 
-function buildValidationContext(state: WorldState, digest?: DayDigest): ValidationContext {
+function buildValidationContext(
+  state: WorldState,
+  digest: DayDigest | undefined,
+  override: WorldState['settings']['override'],
+): ValidationContext {
   const recentQuestTexts = state.history
     .flatMap((entry) => entry.quests.map((quest) => quest.title))
     .slice(-30);
@@ -208,6 +213,7 @@ function buildValidationContext(state: WorldState, digest?: DayDigest): Validati
     consecutiveNonRestDays: consecutiveNonRestDays(state),
     sharedUsage: state.settings.sharedUsage,
     sharedHealth: state.settings.sharedHealth,
+    override,
   };
 }
 
@@ -323,7 +329,18 @@ export function buildPlanningUserPrompt(parts: PlanningPromptParts): string {
  */
 export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
   const { state, settings, date, daysMissed } = input;
-  const context = buildValidationContext(state, input.digest);
+  /**
+   * The override belongs to the day it was set on.
+   *
+   * It lasts until that day closes, so it shapes the day the user is living:
+   * a mid-day rewrite, or the plan for today. A request for a later day is
+   * written without it, because tomorrow is a new day and the override is
+   * about to be cleared. A two-day request that starts today carries the
+   * override across both days: the answer is one call, and the lighter day
+   * it produces is never a wrong day.
+   */
+  const override = date === dateKey(new Date()) ? state.settings.override : undefined;
+  const context = buildValidationContext(state, input.digest, override);
   const guide = personaGuide(state.profile.persona);
   // plan.md 6.2 — one or two days per plan.
   const dates = input.dates && input.dates.length > 0 ? input.dates : [date];
@@ -360,11 +377,11 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
       : {}),
     daysMissed,
     recentQuestTitles: recentTitles,
-    // An override makes the day lighter: the ceiling moves with it.
-    maxDailyEffortMinutes: Math.round(
-      180 * overrideRules(state.settings.override).effortFactor,
-    ),
-    ...(state.settings.override ? { override: state.settings.override } : {}),
+    // An override makes the day lighter: the ceiling moves with it. The
+    // number is the engine's own, so the prompt and the validator cannot
+    // disagree about what a day is allowed to ask for.
+    maxDailyEffortMinutes: effortCapMinutes(override),
+    ...(override ? { override } : {}),
     dates,
     ...(input.rewrite ? { rewrite: true } : {}),
     ...(input.rewrite && input.rewriteReason ? { rewriteReason: input.rewriteReason } : {}),
@@ -518,7 +535,7 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
   // A rewrite has no fallback: if the model cannot rewrite the day, the day
   // simply stays as it is.
   if (state.lastPlan && !input.rewrite) {
-    const fallback = scaleDownPlan(state.lastPlan, state.profile.mode);
+    const fallback = scaleDownPlan(state.lastPlan, state.profile.mode, override);
     const validated = validatePlan(fallback, context);
     if (validated.ok && validated.plan) {
       // The fallback covers the first day only. The second day is planned by

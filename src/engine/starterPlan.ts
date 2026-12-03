@@ -12,7 +12,8 @@
 
 import { PLAN_LIMITS, TIMER_BOUNDS } from './budgets';
 import { STARTER_GATE_POOL } from './gatePool';
-import type { PersonaId, Plan, Quest, ReplyLineSet } from './types';
+import { overrideRules } from './overrides';
+import type { PersonaId, Plan, Quest, ReplyLineSet, UserOverride } from './types';
 
 const PERSONA_LINES: Record<PersonaId, ReplyLineSet> = {
   system: {
@@ -109,6 +110,14 @@ export interface StarterPlanInput {
   mode: 'standard' | 'hard' | 'no-mercy';
   /** Scales effort and rewards up or down. */
   intensity?: number;
+  /**
+   * The override the user set for the day.
+   *
+   * The starter plan is the day the app runs when no model is there, so it
+   * has to honour the override too: a user who says "I am sick" gets a light
+   * day from the local content as well, not only from the model.
+   */
+  override?: UserOverride;
 }
 
 /**
@@ -116,7 +125,14 @@ export interface StarterPlanInput {
  * the world falls back to.
  */
 export function buildStarterPlan(input: StarterPlanInput): Plan {
-  const intensity = input.intensity ?? 1;
+  const rules = overrideRules(input.override);
+  const base = input.intensity ?? 1;
+  // The override makes the day lighter: the effort shrinks with it. The
+  // rewards do not shrink: an override is not a punishment.
+  const effort = base * rules.effortFactor;
+  // A lighter day is a shorter one: two floors instead of three, and no
+  // quest outside the dungeon.
+  const light = rules.effortFactor < 1;
   const lines = PERSONA_LINES[input.persona];
 
   const templates = pickGoals(input.goals, 3);
@@ -127,65 +143,94 @@ export function buildStarterPlan(input: StarterPlanInput): Plan {
       TIMER_BOUNDS[kind].min,
       Math.min(
         TIMER_BOUNDS[kind].max,
-        Math.round((value * 1.5 + 10) * intensity),
+        Math.round((value * 1.5 + 10) * effort),
       ),
     );
 
-  const rewardFor = (base: number) => ({
-    xp: Math.max(5, Math.round(base * intensity)),
-    gold: Math.max(2, Math.round(base * 0.5 * intensity)),
+  /**
+   * The target follows the timer.
+   *
+   * A target of twenty minutes cannot sit inside a twelve minute timer: the
+   * validator refuses it, and a starter plan that fails the validator is not
+   * a starter plan.
+   */
+  const targetFor = (value: number, unit: string, minutes: number) =>
+    unit.toLowerCase().includes('minute') ? Math.min(value, minutes) : value;
+
+  const rewardFor = (baseReward: number) => ({
+    xp: Math.max(5, Math.round(baseReward * base)),
+    gold: Math.max(2, Math.round(baseReward * 0.5 * base)),
     keys: 1,
   });
 
+  const floorOneMinutes = minutesFor(templates[0]?.value ?? 20, 'start-within');
   const floorOne = makeQuest({
     id: 'starter-f1',
     title: templates[0]?.title ?? 'Move the body',
     objective: templates[0]?.objective ?? 'Walk far enough to count it.',
-    target: { value: templates[0]?.value ?? 20, unit: templates[0]?.unit ?? 'minutes' },
-    timer: { kind: 'start-within', minutes: minutesFor(templates[0]?.value ?? 20, 'start-within') },
+    target: {
+      value: targetFor(templates[0]?.value ?? 20, templates[0]?.unit ?? 'minutes', floorOneMinutes),
+      unit: templates[0]?.unit ?? 'minutes',
+    },
+    timer: { kind: 'start-within', minutes: floorOneMinutes },
     reward: rewardFor(40),
     cue: templates[0]?.cue ?? 'After your first glass of water.',
     vote: templates[0]?.vote ?? 'Someone who moves: vote cast.',
     floorId: 'starter-d1',
+    ...(rules.voidStakes ? { noStakes: true } : {}),
   });
 
+  const floorTwoMinutes = minutesFor(templates[1]?.value ?? 25, 'finish-by');
   const floorTwo = makeQuest({
     id: 'starter-f2',
     title: templates[1]?.title ?? 'Work the craft',
     objective: templates[1]?.objective ?? 'One focused block on the thing that matters.',
-    target: { value: templates[1]?.value ?? 25, unit: templates[1]?.unit ?? 'minutes' },
-    timer: { kind: 'finish-by', minutes: minutesFor(templates[1]?.value ?? 25, 'finish-by'), deadline: '21:00' },
+    target: {
+      value: targetFor(templates[1]?.value ?? 25, templates[1]?.unit ?? 'minutes', floorTwoMinutes),
+      unit: templates[1]?.unit ?? 'minutes',
+    },
+    timer: { kind: 'finish-by', minutes: floorTwoMinutes, deadline: '21:00' },
     reward: rewardFor(50),
     cue: templates[1]?.cue ?? 'Phone face down. One block only.',
     vote: templates[1]?.vote ?? 'Someone who finishes: vote cast.',
     floorId: 'starter-d1',
+    ...(rules.voidStakes ? { noStakes: true } : {}),
   });
 
+  const bossMinutes = minutesFor(bossTemplate.value, 'finish-by');
   const boss = makeQuest({
     id: 'starter-b1',
     title: bossTemplate.title,
     objective: bossTemplate.objective,
-    target: { value: bossTemplate.value, unit: bossTemplate.unit },
-    timer: { kind: 'finish-by', minutes: minutesFor(bossTemplate.value, 'finish-by'), deadline: '22:00' },
+    target: {
+      value: targetFor(bossTemplate.value, bossTemplate.unit, bossMinutes),
+      unit: bossTemplate.unit,
+    },
+    timer: { kind: 'finish-by', minutes: bossMinutes, deadline: '22:00' },
     reward: rewardFor(70),
     cue: bossTemplate.cue,
     vote: bossTemplate.vote,
     floorId: 'starter-d1',
     isBoss: true,
+    ...(rules.voidStakes ? { noStakes: true } : {}),
   });
 
+  const standaloneMinutes = minutesFor(15, 'start-within');
   const standalone = makeQuest({
     id: 'starter-s1',
     title: 'Put the phone down',
     objective: 'Fifteen minutes without the phone in your hand.',
-    target: { value: 15, unit: 'minutes' },
-    timer: { kind: 'start-within', minutes: minutesFor(15, 'start-within') },
+    target: { value: targetFor(15, 'minutes', standaloneMinutes), unit: 'minutes' },
+    timer: { kind: 'start-within', minutes: standaloneMinutes },
     reward: rewardFor(30),
     cue: 'When you sit down to eat.',
     vote: 'Someone who chooses: vote cast.',
+    ...(rules.voidStakes ? { noStakes: true } : {}),
   });
 
-  const quests = [floorOne, floorTwo, boss, standalone];
+  const floors = light ? [floorOne, boss] : [floorOne, floorTwo, boss];
+  const outside = light ? [] : [standalone];
+  const quests = [...floors, ...outside];
 
   const replyLines: Record<string, ReplyLineSet> = {};
   for (const quest of quests) replyLines[quest.id] = lines;
@@ -193,8 +238,8 @@ export function buildStarterPlan(input: StarterPlanInput): Plan {
   const plan: Plan = {
     id: `starter-${input.date}`,
     date: input.date,
-    dayType: 'normal',
-    focus: 'Three floors and one promise.',
+    dayType: light ? 'recovery' : 'normal',
+    focus: light ? 'Two floors. That is enough.' : 'Three floors and one promise.',
     focusNeed: input.goals[0] ?? 'physiological',
     dungeons: [
       {
@@ -204,25 +249,27 @@ export function buildStarterPlan(input: StarterPlanInput): Plan {
         theme: 'the day ahead',
         reward: rewardFor(60),
         window: { start: '06:00', end: '22:00' },
-        floors: [floorOne, floorTwo, boss],
+        floors,
       },
     ],
-    quests: [standalone],
+    quests: outside,
     sealed: [],
     contingencies: [],
-    questionCards: [
-      {
-        id: 'starter-q1',
-        type: 'single-choice',
-        prompt: 'How is the energy today?',
-        options: [
-          { id: 'high', label: 'High' },
-          { id: 'even', label: 'Even' },
-          { id: 'low', label: 'Low' },
+    questionCards: rules.suppressQuestions
+      ? []
+      : [
+          {
+            id: 'starter-q1',
+            type: 'single-choice',
+            prompt: 'How is the energy today?',
+            options: [
+              { id: 'high', label: 'High' },
+              { id: 'even', label: 'Even' },
+              { id: 'low', label: 'Low' },
+            ],
+            reason: 'learning: daily energy',
+          },
         ],
-        reason: 'learning: daily energy',
-      },
-    ],
     replyLines,
     gateTheme: 'Hall relics',
     gatePool: STARTER_GATE_POOL,
@@ -243,7 +290,9 @@ export function buildStarterPlan(input: StarterPlanInput): Plan {
         price: 250,
         currency: 'gold',
         description: 'Swap a quest for its smaller version.',
-        effect: { type: 'reroll-quest', questId: 'starter-s1' },
+        // The reroll names a quest of this day. A light day has fewer of
+        // them, so the name follows the day.
+        effect: { type: 'reroll-quest', questId: quests[0]?.id ?? 'starter-f1' },
       },
     ],
     wakeTriggers: [],
@@ -267,6 +316,8 @@ function makeQuest(input: {
   vote: string;
   floorId?: string;
   isBoss?: boolean;
+  /** An override voids the stakes, so the plan does not promise one. */
+  noStakes?: boolean;
 }): Quest {
   return {
     id: input.id,
@@ -275,7 +326,9 @@ function makeQuest(input: {
     target: input.target,
     timer: input.timer,
     reward: input.reward,
-    stakes: { xp: Math.round(input.reward.xp * 0.25), gold: Math.round(input.reward.gold * 0.25), keys: 0 },
+    ...(input.noStakes
+      ? {}
+      : { stakes: { xp: Math.round(input.reward.xp * 0.25), gold: Math.round(input.reward.gold * 0.25), keys: 0 } }),
     cue: input.cue,
     twoMinute: {
       title: `Two-minute ${input.title.toLowerCase()}`,

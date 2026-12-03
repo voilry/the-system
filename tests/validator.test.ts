@@ -197,6 +197,129 @@ describe('validatePlan', () => {
     expect(issue?.severity).toBe('warning');
   });
 
+  /* ---------------- the sealed quests answer to the same rules ---------------- */
+
+  it('holds a sealed quest to the safety floor', () => {
+    // A sealed quest arrives unannounced, often at the worst moment. It is
+    // the last place the floor has to hold.
+    const plan = validPlan();
+    const hidden = JSON.parse(JSON.stringify(plan.dungeons[0]!.floors[0]!));
+    hidden.id = 'hidden-1';
+    hidden.title = 'Drink nothing';
+    hidden.objective = 'Drink nothing but water for a day.';
+    hidden.target = { value: 1, unit: 'litres' };
+    plan.sealed.push({
+      id: 'h1',
+      kind: 'hidden-quest',
+      window: { start: '13:00', end: '14:00' },
+      quest: hidden,
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path.startsWith('sealed.h1.quest'))).toBe(true);
+  });
+
+  it('refuses a training load in a sealed quest while an injury is reported', () => {
+    const plan = validPlan();
+    const hidden = JSON.parse(JSON.stringify(plan.dungeons[0]!.floors[0]!));
+    hidden.id = 'hidden-2';
+    hidden.title = 'Twenty reps';
+    hidden.objective = 'Twenty reps of anything, now.';
+    hidden.target = { value: 20, unit: 'reps' };
+    hidden.timer = { kind: 'start-within', minutes: 10 };
+    plan.sealed.push({
+      id: 'h2',
+      kind: 'hidden-quest',
+      window: { start: '13:00', end: '14:00' },
+      quest: hidden,
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(true);
+    const withInjury = validatePlan(plan, { ...context, injuryReported: true });
+    expect(withInjury.ok).toBe(false);
+    expect(withInjury.issues.some((issue) => issue.message.includes('injury'))).toBe(true);
+  });
+
+  it('bounds the timer of a sealed quest', () => {
+    // The hidden quest is a quest like any other: the same bounds apply.
+    const plan = validPlan();
+    const hidden = JSON.parse(JSON.stringify(plan.dungeons[0]!.floors[0]!));
+    hidden.id = 'hidden-3';
+    hidden.timer = { kind: 'start-within', minutes: 600 };
+    plan.sealed.push({
+      id: 'h3',
+      kind: 'hidden-quest',
+      window: { start: '13:00', end: '14:00' },
+      quest: hidden,
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'sealed.h3.quest.timer.minutes')).toBe(true);
+  });
+
+  it('counts a sealed quest in the effort cap', () => {
+    // The day promises more work than the cap allows.
+    const plan = validPlan();
+    const hidden = JSON.parse(JSON.stringify(plan.dungeons[0]!.floors[0]!));
+    hidden.id = 'hidden-4';
+    hidden.timer = { kind: 'start-within', minutes: 120 };
+    hidden.target = { value: 20, unit: 'pages' };
+    plan.sealed.push({
+      id: 'h4',
+      kind: 'hidden-quest',
+      window: { start: '13:00', end: '14:00' },
+      quest: hidden,
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    const issue = result.issues.find((entry) => entry.path === 'quests' && entry.message.includes('effort'));
+    expect(issue?.message).toContain('sealed quests included');
+  });
+
+  it('keeps a sealed quest out of the anti-repetition rule', () => {
+    // A hidden quest that repeats yesterday's quest is still a repeat.
+    const plan = validPlan();
+    const hidden = JSON.parse(JSON.stringify(plan.dungeons[0]!.floors[0]!));
+    hidden.id = 'hidden-5';
+    plan.sealed.push({
+      id: 'h5',
+      kind: 'hidden-quest',
+      window: { start: '13:00', end: '14:00' },
+      quest: hidden,
+    });
+    const result = validatePlan(plan, { ...context, recentQuestTexts: ['Morning walk Walk before the sun gets high.'] });
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'sealed.h5.quest.title')).toBe(true);
+  });
+
+  /* ---------------- the override moves the ceiling ---------------- */
+
+  it('holds the day to the effort cap of the override', () => {
+    // The prompt teaches the lighter number. Code holds the line.
+    const plan = validPlan();
+    plan.dungeons[0]!.floors[0]!.timer = { kind: 'start-within', minutes: 100 };
+    plan.dungeons[0]!.floors[0]!.target = { value: 20, unit: 'pages' };
+    const plain = validatePlan(plan, context);
+    expect(plain.ok).toBe(true);
+    const sick = validatePlan(plan, { ...context, override: 'sick' });
+    expect(sick.ok).toBe(false);
+    expect(sick.issues.some((issue) => issue.message.includes('override'))).toBe(true);
+  });
+
+  it('refuses a contingency effect the engine cannot run', () => {
+    // The schema used to accept a "reroll" and an "unlock" effect. The
+    // engine never ran either of them, so a rule written that way looked
+    // complete and did nothing.
+    const plan = validPlan();
+    plan.contingencies.push({
+      id: 'r1',
+      condition: { type: 'always' },
+      effect: { type: 'reroll', refId: 'f1' } as never,
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+  });
+
   it('rejects a broken clock inside a contingency', () => {
     const plan = validPlan();
     plan.contingencies.push({

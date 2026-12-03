@@ -348,6 +348,25 @@ the history survives context loss.*
 | B-332 | app/question | A disabled Answer looked exactly like an enabled one | Fixed |
 | B-333 | app/codex | The collection had no empty state | Fixed |
 | B-334 | engine/budgets, engine/validator | Nothing bounded the number of answers one card could offer | Fixed |
+| B-335 | engine/planSchema, engine/types | The schema accepted two contingency effects the engine never runs | Fixed |
+| B-336 | ai/prompts/tasks | The prompt taught one of the three contingency effects | Fixed |
+| B-337 | ai/prompts/tasks | The prompt did not teach the bound on the answers under a card | Fixed |
+| B-338 | memory/journal | The day's pattern line was dropped when the pattern file was full | Fixed |
+| B-339 | memory/tools | The tool layer checked an interrupt cooldown it never armed | Fixed |
+| B-340 | ai/prompts/tasks | The prompt said an undeliverable item takes the night down; the code hides it | Fixed |
+| B-341 | engine/validator, ai/planner | The override's lighter day was a line in the prompt, not a rule in the engine | Fixed |
+| B-342 | engine/starterPlan | The starter plan ignored the override: a full day when the user was sick | Fixed |
+| B-343 | engine/validator | The safety floor did not reach the sealed quests | Fixed |
+| B-344 | engine/validator | The sealed quests escaped the bounds of the visible quests | Fixed |
+| B-345 | engine/validator | The daily effort cap ignored the sealed quests | Fixed |
+| B-346 | engine/validator | The scaled-down fallback could fail its own validator | Fixed |
+| B-347 | engine/validator | The scaled-down fallback ignored the override's cap | Fixed |
+| B-348 | ai/planner | Today's override shaped tomorrow's plan | Fixed |
+| B-349 | ai/prompts/tasks | The awakening prompt never asked for the schedule it read | Fixed |
+| B-350 | engine/world | The review could add many stats in one week | Fixed |
+| B-351 | ai/prompts/tasks | The prompt did not teach the ceiling on the stakes | Fixed |
+| B-352 | engine/validator | A sealed quest could have no reply lines of its own | Fixed |
+| B-340 | ai/prompts/tasks | The prompt said an undeliverable item takes the night down; the code hides it | Fixed |
 
 ---
 
@@ -8310,3 +8329,447 @@ warns, so the decision log says what the model wrote. The bound is in
 
 **Verification.** `tests/validator.test.ts` — a card with seven answers is
 a warning, not a rejection, and the day still stands.
+
+---
+
+## B-335 — The schema accepted two contingency effects the engine never runs
+
+**File:** `src/engine/planSchema.ts`, `src/engine/types.ts`
+**Status:** Fixed
+
+**Symptom.** A contingency rule could carry a `reroll` or an `unlock`
+effect. The schema accepted them and the validator passed them, but
+nothing in the engine ever acted on either: only `reveal`, `fire-interrupt`
+and `fire-question` are run. A rule written that way looked complete in
+the plan and did nothing all day.
+
+**Root cause.** The effect union carried shapes from an earlier idea of
+what a rule could do. Nothing ever removed them, and nothing checked the
+list against what the engine runs.
+
+**Fix.** The schema carries the three effects the engine runs, and the
+type says so. plan.md §6.1 gives "reveal the bonus quest" and "fire the
+interrupt" as the examples, and the third — asking the user a card at
+that moment — is the one the code has always run. A rule with anything
+else is now a plan that is refused with a clear reason instead of a day
+that quietly loses its rule.
+
+**Verification.** `tests/validator.test.ts` — a plan with a `reroll` effect
+is refused. `tests/prompts.test.ts` — the prompt teaches exactly the
+effects the engine runs.
+
+---
+
+## B-336 — The prompt taught one of the three contingency effects
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The nightly prompt is "the single most important text in the
+project" (plan.md §15), and the shape it taught for a contingency was
+`{ "type": "reveal", "refId": "sealed id" }` — one of the three effects
+the code runs. The model was never told that a rule could fire the
+interrupt at the moment its condition held, which is the example
+plan.md §6.1 gives: "if scrolling passes 40 minutes after 6pm, fire the
+interrupt."
+
+**Root cause.** The template was written when there was one effect, and
+the two that were added later were added to the schema and the engine
+but not to the prompt.
+
+**Fix.** The prompt teaches all three, with what each one does, and says
+that there is no fourth. The shape in the output template lists them too,
+so the model cannot write an effect it was never told about.
+
+**Verification.** `tests/prompts.test.ts` — every effect the engine runs
+appears in the prompt.
+
+---
+
+## B-337 — The prompt did not teach the bound on the answers under a card
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The prompt taught that a choice card needs "at least two
+options" and nothing else. The bound the code now holds — six — was not
+in the prompt, so the model had no way of knowing it.
+
+**Root cause.** The bound was added to the engine after the prompt was
+written, and the prompt was not read again.
+
+**Fix.** The prompt teaches the bound from the one place it lives
+(`PLAN_LIMITS`), so the number the model is given and the number the
+validator warns about cannot drift apart.
+
+**Verification.** `tests/prompts.test.ts` — the prompt carries the bound.
+
+---
+
+## B-338 — The day's pattern line was dropped when the pattern file was full
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** Every other log the app writes — the summary, the archive,
+the events, the decisions, the notes to self — is trimmed when it fills
+up, and the new line is written anyway. The pattern line was not: it was
+written with a plain note, and a full pattern file swallowed the day's
+observation without a word.
+
+**Root cause.** The pattern file is a log like the others — one line per
+day until the weekly review rewrites it — but it was not in the list of
+logs that get trimmed.
+
+**Fix.** The pattern file is in the list, and the day's line is written
+the way every other log is written: the file makes room, then the line
+goes in. The compaction still runs first, so the file rarely has to be
+trimmed at all.
+
+**Verification.** `tests/memory.test.ts` — a full pattern file still ends
+the day with the day's observation in it, and inside its budget.
+
+---
+
+## B-339 — The tool layer checked an interrupt cooldown it never armed
+
+**File:** `src/memory/tools.ts`
+**Status:** Fixed
+
+**Symptom.** `fireInterrupt` refused an interrupt that was still cooling
+down, and the cooldown map it read was never written by anything. In a
+run without a live day, the same interrupt could be fired again as soon
+as the budget allowed, and the frozen prompt's promise that "budgets and
+cooldowns apply" was half true.
+
+**Root cause.** The check and the arming were written separately, and
+only the check was written.
+
+**Fix.** Firing an interrupt arms its cooldown. With a live day the engine
+still owns the cooldown and the world still holds it — the tool layer
+asks the world rather than keeping a second copy — and without one the
+run's own ledger remembers what it handed out. The duration is the
+engine's own interrupt cooldown, so the two can never disagree.
+
+**Verification.** `tests/memory.test.ts` — the cooldown is armed, it
+refuses the second fire, and it runs out.
+
+---
+
+## B-340 — The prompt said an undeliverable item takes the night down; the code hides it
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The prompt told the model not to sell an access unlock,
+"because an item it cannot deliver takes the whole night down with it".
+The code does no such thing: an item the engine cannot honour is filtered
+out of the Market and can never be bought, and the night carries on.
+
+**Root cause.** The line was written when the worry was a rejected plan.
+The refusal moved into the Market, and the sentence stayed.
+
+**Fix.** The prompt says what the code does: the item is never shown and
+can never be bought, so the model does not spend a name on it. A prompt
+that overstates a consequence teaches the model to fear the wrong thing.
+
+**Verification.** `tests/prompts.test.ts` — the prompt still forbids it;
+the market's own filter is unchanged.
+
+---
+
+## B-341 — The override's lighter day was a line in the prompt, not a rule in the engine
+
+**File:** `src/engine/validator.ts`, `src/engine/overrides.ts`, `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** The user sets "Sick". The prompt then tells the model to write
+a day of at most 54 minutes — 30% of the daily cap — and the validator
+accepts a day of 180 minutes. The override's effort factor existed only in
+the text sent to the model, so the one thing the user asked for, a lighter
+day, was a request rather than a rule.
+
+**Root cause.** The effort cap was one number in one place
+(`PLAN_LIMITS.maxDailyEffortMinutes`) and the override's factor was applied
+to it in the prompt builder alone. The validator read the plan without
+knowing anything about the override, and the planner's prompt builder even
+hardcoded the 180 instead of reading the constant it was meant to scale.
+
+**Fix.** The cap is computed once, in code: `effortCapMinutes(override)` in
+`engine/overrides.ts`. The validator takes the override in its context and
+holds the day to that cap, and the planner asks the same function for the
+number it teaches. The prompt and the validator cannot disagree about how
+much work a day may ask for, and the hardcoded 180 is gone.
+
+**Verification.** `tests/validator.test.ts` — a day that passes the plain
+cap is refused under the `sick` override, and the error names the override.
+
+---
+
+## B-342 — The starter plan ignored the override: a full day when the user was sick
+
+**File:** `src/engine/starterPlan.ts`, `src/state/store.tsx`, `src/engine/planBook.ts`
+**Status:** Fixed
+
+**Symptom.** The starter plan is the day the app runs when no model is
+configured, or when the model call throws. It always wrote the same day:
+three floors, one quest outside them, a question card, and roughly 175
+minutes of work. A user who said "I am sick" got that full day from the
+local content — and the starter plan's timers ignored the override
+entirely.
+
+**Root cause.** `buildStarterPlan` was written before the overrides existed
+and never learned about them. Its `intensity` input scaled effort and
+rewards together and was never used by any caller.
+
+**Fix.** The starter plan reads the override. The effort shrinks with it, the
+day gets shorter (two floors and nothing outside them), the question card is
+left out when the override holds the questions back, and the plan promises
+no stake on a day where the stake is voided. The reroll it sells names a
+quest that exists on that day. The targets shrink with the timers, so the
+light day still passes the validator it is built for.
+
+**Verification.** `tests/starterPlan.test.ts` — the light day is shorter,
+has no question card and no stakes, keeps its targets inside its timers,
+and passes the validator under the override.
+
+---
+
+## B-343 — The safety floor did not reach the sealed quests
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The safety floor is "non-negotiable, code-enforced"
+(plan.md §8). It was enforced on the quests the user could see from the
+start and on nothing else. A hidden quest could ask for twenty reps while
+an injury was reported, could carry a fasting or dehydration target, and
+could name a phrase that means "train through the pain". The sealed quest
+arrives unannounced, often at the worst moment — an interrupt is exactly a
+quest that fires while the user is scrolling — and the user cannot see it
+coming to refuse it.
+
+**Root cause.** The safety floor looped over the visible quests. The sealed
+quests had their own loop, for the economy and the interrupt bounds, and
+the floor was never added to it.
+
+**Fix.** Every quest the plan carries, visible or sealed, goes through the
+same floor: the forbidden phrases, the forbidden units, the injury phrases
+and the injury-sensitive units while an injury is reported. The long-quest
+count counts the sealed quests too. The prompt says that the floor reaches
+them, so the model writes inside the rule instead of discovering it at the
+retry.
+
+**Verification.** `tests/validator.test.ts` — a hidden quest with a
+dehydration target is refused, and a hidden quest with a training load is
+refused while an injury is reported.
+
+---
+
+## B-344 — The sealed quests escaped the bounds of the visible quests
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** A sealed quest was checked for the economy and nothing else. It
+could carry a timer of 600 minutes (the visible quests stop at 720 for the
+kind and 120 for the safety floor), a target larger than its own timer, a
+title that repeats yesterday's quest verbatim, a title in all caps, or a
+title of six words where the visible ones are warned at four.
+
+**Root cause.** The same shape as B-343: the bounds were written for the
+visible quests, and the sealed ones had a narrower loop of their own.
+
+**Fix.** The validator builds one list of every quest the day carries, each
+with the path its issues are reported under, and the bounds, the
+anti-repetition and the copy rules run over that list. A sealed quest is a
+quest like any other once its event fires.
+
+**Verification.** `tests/validator.test.ts` — the timer of a hidden quest is
+bounded, and a hidden quest that repeats a recent quest is refused.
+
+---
+
+## B-345 — The daily effort cap ignored the sealed quests
+
+**File:** `src/engine/validator.ts`, `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The day could promise more work than the cap allows. The
+visible quests were capped at 180 minutes, but a hidden quest of two hours
+was not counted: the day was 180 visible minutes plus a two-hour bonus, and
+the code called that a day inside the cap. The reward budget already
+counted the sealed quests ("sealed quests included"), so the two budgets
+disagreed about what a day is.
+
+**Root cause.** The effort total was computed over the visible quests only.
+The reward total was computed over both, and nobody compared the two.
+
+**Fix.** The effort cap counts every quest the day carries. The error names
+the sealed quests, and the prompt says the same thing, so the model writes
+a day that fits the first time.
+
+**Verification.** `tests/validator.test.ts` — a hidden quest pushes the day
+over the cap and the error says the sealed quests are included.
+
+---
+
+## B-346 — The scaled-down fallback could fail its own validator
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The fallback — the scaled-down version of the previous plan that
+keeps the day running when the model is unreachable — scaled every timer
+down by 40% and left the targets alone. A quest that asked for thirty
+minutes in a forty minute timer came out of the scaling with a twenty-four
+minute timer and a thirty minute target, which the validator refuses ("Target
+minutes cannot exceed the timer"). The fallback was then dropped, and the
+day fell through to the starter plan on exactly the night the fallback
+existed for.
+
+**Root cause.** The scaling moved the timer and forgot the target. The
+target is the work; if the work shrinks, the target has to shrink with it.
+
+**Fix.** The target follows the timer when the target is a time. A quest
+whose target is minutes cannot come out of the scaling with a target larger
+than the timer it has to fit in.
+
+**Verification.** `tests/starterPlan.test.ts` — a fallback built from a plan
+with a thirty minute target passes the validator.
+
+---
+
+## B-347 — The scaled-down fallback ignored the override's cap
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The fallback always scaled by 40% and then cut the quests that
+did not fit inside the full 180 minute cap. Under a light override the cap
+is 54 minutes, so the trimming dropped the second floor of the dungeon,
+which dropped the dungeon itself, which left the fallback with no quests at
+all — and a plan with no quests is refused. The light day lost its
+fallback.
+
+**Root cause.** The fallback knew one cap and one factor. The cap of the
+day it runs in is a different number when an override is on.
+
+**Fix.** The fallback reads the same `effortCapMinutes` the validator reads,
+and the scale factor moves with the cap: the day is scaled down to fit
+instead of throwing floors away to fit. The sealed content is scaled with
+it and the room it takes is reserved before the visible quests are trimmed.
+
+**Verification.** `tests/starterPlan.test.ts` — the fallback under the
+`sick` override stays inside the cap and passes the validator.
+
+---
+
+## B-348 — Today's override shaped tomorrow's plan
+
+**File:** `src/ai/planner.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The override lasts until the day it was set on closes, and the
+day closes when the night is written. But the planner passed
+`state.settings.override` into every prompt, and the validator context
+carried it too. A plan written for tomorrow while the override was still on
+was written as a recovery day, and tomorrow — a day with no override — got
+a recovery day it never asked for.
+
+**Root cause.** The world holds one override and no date for it. The code
+that read it did not ask which day it belonged to.
+
+**Fix.** The override is applied to the day it was set on: the plan for
+today, and the mid-day rewrite that follows it. A plan for a later date is
+written without it. The prompt and the validator read the same value, so
+they still agree.
+
+**Verification.** The planner's context and its prompt both take the
+override from the same place, and the store computes it the same way.
+
+---
+
+## B-349 — The awakening prompt never asked for the schedule it read
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The Awakening prompt asks the model for the user's schedule
+as input, and the schema, the output type and `applyAwakening` all carry
+`profile.schedule`. The output shape the prompt taught did not include it,
+so the model never wrote it, so the model's reading of the user's day was
+dropped every time. The schedule stayed exactly as the user typed it.
+
+**Root cause.** The output shape was written before the schedule line was
+added to the profile, and the prompt was not read again.
+
+**Fix.** The prompt teaches the schedule line and says what it is: when the
+day can happen. The rules paragraph names it next to the baseline.
+
+**Verification.** `tests/prompts.test.ts` — the awakening prompt carries the
+schedule line.
+
+---
+
+## B-350 — The review could add many stats in one week
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §7.5 asks for restraint: start with about three stats
+and add at most one per week, and only when the behavior earns it. The
+weekly review prompt said "At most one new stat", and `applyWeeklyReview`
+added every stat the review returned. A model that answered with six new
+stats got six, and the restraint was a sentence in a prompt.
+
+**Root cause.** The code merged the review's stats into the world's list
+without counting how many of them were new.
+
+**Fix.** The review may move every stat it names, but it may only introduce
+one. The rest are ignored, and the week's own stats still move.
+
+**Verification.** `tests/world.test.ts` — a review with three new stats adds
+one, and a review that names an existing stat still moves it.
+
+---
+
+## B-351 — The prompt did not teach the ceiling on the stakes
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The prompt taught the ceiling on a quest's reward and nothing
+about its stake. The validator refuses a stake above the ceiling, so a
+model that wrote a stake of five hundred xp produced a plan the night could
+not use, and the retry had to carry the error back to the model.
+
+**Root cause.** The stake ceilings were added to the engine after the
+prompt was written.
+
+**Fix.** The prompt teaches the stake ceiling from the engine's own table,
+next to the reward ceiling, and says what a stake is: what the user loses
+for dodging the quest.
+
+**Verification.** `tests/prompts.test.ts` — the prompt carries the ceiling.
+
+---
+
+## B-352 — A sealed quest could have no reply lines of its own
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The prompt asks for reply lines for a sealed quest too ("A
+quest sealed behind an event needs them too"), and the validator required
+them only for the visible quests. A hidden quest with no lines of its own
+was accepted, and the System had nothing to say when the user cleared it.
+
+**Root cause.** The reply-line check looped over the visible quests.
+
+**Fix.** A sealed quest without its lines is a warning, not a rejection:
+the app falls back to the quest's own line, but the plan should have
+written them and the log says so.
+
+**Verification.** The validator's reply-line loop now covers the sealed
+quests with a warning.

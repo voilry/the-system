@@ -90,12 +90,30 @@ export const ContingencyConditionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('always') }),
 ]);
 
+/**
+ * The contingency effects the engine runs.
+ *
+ * The prompt teaches exactly these. A shape the prompt does not teach is a
+ * shape the model will not write, and a shape the engine cannot carry is a
+ * rule that never fires.
+ */
+export const CONTINGENCY_EFFECT_TYPES = ['reveal', 'fire-interrupt', 'fire-question'] as const;
+
+/**
+ * What a contingency rule does when its condition holds.
+ *
+ * plan.md 6.1 — "if everything is done by noon, reveal the bonus quest";
+ * "if scrolling passes 40 minutes after 6pm, fire the interrupt". Those are
+ * the three the engine runs: reveal a sealed event, make the System speak
+ * now, or put a card in front of the user.
+ *
+ * There is no fourth. A shape the engine cannot carry is a rule that never
+ * fires, and the plan would look complete while doing nothing.
+ */
 export const ContingencyEffectSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('reveal'), refId: z.string() }),
   z.object({ type: z.literal('fire-interrupt'), refId: z.string() }),
   z.object({ type: z.literal('fire-question'), refId: z.string() }),
-  z.object({ type: z.literal('reroll'), refId: z.string() }),
-  z.object({ type: z.literal('unlock'), refId: z.string() }),
 ]);
 
 export const ContingencyRuleSchema = z.object({

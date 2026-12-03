@@ -11,6 +11,7 @@
 
 import {
   DAY_BUDGET_LIMITS,
+  INTERRUPT_RULES,
   type BudgetKind,
   type LiveBudget,
 } from '../engine/budgets';
@@ -371,8 +372,16 @@ export class MemoryTools {
 
   /* ---------------- gated ---------------- */
 
-  /** Fire an interrupt. Budgets and cooldowns apply. */
-  fireInterrupt(interruptId: string, now: number): ToolResult {
+  /**
+   * Fire an interrupt. Budgets and cooldowns apply.
+   *
+   * With a live day the engine owns the cooldown: the interrupt carries it
+   * and the world holds it, so the tool layer asks the world rather than
+   * keeping a second copy. Without one the run keeps its own ledger, and
+   * the ledger has to remember the cooldown it just handed out — otherwise
+   * the same interrupt can be fired again the moment the budget allows.
+   */
+  fireInterrupt(interruptId: string, now: number, cooldownMinutes?: number): ToolResult {
     const live = this.state.live;
     const cooldownUntil = live
       ? (live.cooldownUntil(interruptId) ?? this.state.interruptCooldowns[interruptId])
@@ -383,6 +392,8 @@ export class MemoryTools {
     if (!this.spend('interrupts')) {
       return fail('Interrupt budget spent for today', 'budget');
     }
+    const minutes = Math.max(0, cooldownMinutes ?? INTERRUPT_RULES.declineCooldownMinutes);
+    this.state.interruptCooldowns[interruptId] = now + minutes * 60_000;
     return ok(`Interrupt ${interruptId} fired`);
   }
 

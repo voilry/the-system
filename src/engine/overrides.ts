@@ -16,6 +16,7 @@
  * want it to end sooner.
  */
 
+import { PLAN_LIMITS } from './budgets';
 import type { UserOverride } from './types';
 
 export interface OverrideRules {
@@ -98,6 +99,18 @@ const RULES: Record<UserOverride, OverrideRules> = {
 export function overrideRules(override: UserOverride | undefined): OverrideRules {
   if (!override) return NEUTRAL;
   return RULES[override] ?? NEUTRAL;
+}
+
+/**
+ * The daily effort ceiling while an override is on.
+ *
+ * The cap belongs to code, not to the prompt. The user says "I am sick" and
+ * the day gets smaller, whether or not the model listened: the prompt
+ * teaches the number and the validator holds the line.
+ */
+export function effortCapMinutes(override: UserOverride | undefined): number {
+  const factor = overrideRules(override).effortFactor;
+  return Math.round(PLAN_LIMITS.maxDailyEffortMinutes * factor);
 }
 
 export interface OverrideChoice {

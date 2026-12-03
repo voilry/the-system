@@ -560,6 +560,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           // list was built.
           const current = stateRef.current;
           const dates = planWindow(current, date);
+          // The override belongs to the day it was set on. It lasts until
+          // that day closes, so it shapes the day the user is living and not
+          // the one that comes after it.
+          const override = date === dateKey(new Date(now())) ? current.settings.override : undefined;
           const result = await planNextDay({
             state: current,
             settings: providerRef.current,
@@ -579,7 +583,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           const plans = plansForWindow(
             result.plans ?? (result.plan ? [result.plan] : []),
             dates,
-            current.profile,
+            { ...current.profile, ...(override ? { override } : {}) },
           );
 
           update((previous) => {
@@ -632,12 +636,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           // The provider threw. The starter plan keeps the day running.
           const current = stateRef.current;
           const dates = planWindow(current, date);
+          // The starter plan honours the override as well: the day the user
+          // is living is lighter when they said it would be.
+          const override = date === dateKey(new Date(now())) ? current.settings.override : undefined;
           const starters = dates.map((day) =>
             buildStarterPlan({
               date: day,
               goals: current.profile.goals,
               persona: current.profile.persona,
               mode: current.profile.mode,
+              ...(override ? { override } : {}),
             }),
           );
           const [first, ...rest] = starters;
@@ -926,6 +934,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
             goals: current.profile.goals,
             persona: current.profile.persona,
             mode: current.profile.mode,
+            ...(current.settings.override ? { override: current.settings.override } : {}),
           });
           if (planWaits(current, today, now())) {
             update((previous) => ({ ...previous, plans: stagePlans(previous.plans, [starter]) }));

@@ -10,7 +10,16 @@
  * It is the single most important text in the project.
  */
 
-import { PLAN_LIMITS, TIMER_BOUNDS, REWARD_CEILINGS, DAILY_REWARD_MULTIPLIER, PRICE_BOUNDS } from '../../engine/budgets';
+import {
+  PLAN_LIMITS,
+  TIMER_BOUNDS,
+  REWARD_CEILINGS,
+  STAKE_CEILINGS,
+  DAILY_REWARD_MULTIPLIER,
+  PRICE_BOUNDS,
+  SAFETY_FLOOR,
+  INTERRUPT_RULES,
+} from '../../engine/budgets';
 import { overrideRules } from '../../engine/overrides';
 import { phaseNote } from '../../engine/taper';
 import type { DayDigest, IntensityMode, PersonaId, UserOverride, WorldPhase } from '../../engine/types';
@@ -60,6 +69,7 @@ export function nightlyPlanningPrompt(options: {
   phase?: WorldPhase;
 }): string {
   const ceilings = REWARD_CEILINGS[options.mode];
+  const stakes = STAKE_CEILINGS[options.mode];
   // The day has a budget of its own, not only a per-quest one.
   const dailyCeiling = {
     xp: ceilings.xp * DAILY_REWARD_MULTIPLIER[options.mode],
@@ -117,15 +127,19 @@ ${outputShape}
 
 - One active dungeon. ${PLAN_LIMITS.minFloors} to ${PLAN_LIMITS.maxFloors} floors. The boss floor is last.
 - At most ${PLAN_LIMITS.maxStandaloneQuests} quests outside a dungeon.
-- Total daily effort at most ${options.maxDailyEffortMinutes} minutes.
+- Total daily effort at most ${options.maxDailyEffortMinutes} minutes, sealed quests included. A sealed quest joins the day when its window opens, so its minutes are part of the total.
 - Timer minutes between ${TIMER_BOUNDS['start-within'].min} and ${TIMER_BOUNDS['start-within'].max} for start-within, ${TIMER_BOUNDS['finish-by'].min} and ${TIMER_BOUNDS['finish-by'].max} for finish-by. A finish-by quest also carries a deadline clock time.
+- No quest of the day runs longer than ${SAFETY_FLOOR.maxSingleQuestMinutes} minutes, and at most ${SAFETY_FLOOR.maxHighIntensityQuestsPerDay} quests a day may be 45 minutes or longer. A hidden quest is a quest like any other: the same bounds apply to it.
+- The safety floor reaches every quest the day carries, sealed ones included: no starvation or dehydration targets, and no training load while an injury is reported.
+- An interrupt is small and immediate: at most ${INTERRUPT_RULES.maxQuestMinutes} minutes and ${INTERRUPT_RULES.maxQuestTargetValue} repetitions.
 - Per quest reward at most xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys}.
+- Per quest stake at most xp ${stakes.xp}, gold ${stakes.gold}, keys ${stakes.keys}. The stake is what the user loses for dodging it, so it never sits above the reward it is measured against.
 - The whole day pays at most xp ${dailyCeiling.xp}, gold ${dailyCeiling.gold}, keys ${dailyCeiling.keys}, sealed quests included.
 - At most ${PLAN_LIMITS.maxInterruptEventsPerDay} interrupts and ${PLAN_LIMITS.maxQuestionCardsPerDay} question cards a day.
 - Every quest needs a measurable target, a timer inside the bounds, a verification method, a cue, a two-minute version, an identity vote and a need tag.
 - Every quest needs a set of reply lines. A quest sealed behind an event needs them too.
 - A sealed event that carries a quest carries a whole quest: target, timer, reward, stakes, cue, two-minute version, identity vote, need tag and reply lines. Its id is its own.
-- A sealed event that carries a question carries a whole card: type, prompt, options, bounds, unit and the hidden reason. A choice or a ranking card needs at least two options, a slider needs a min below its max, and the card is shown on the same sheet as any other card.
+- A sealed event that carries a question carries a whole card: type, prompt, options, bounds, unit and the hidden reason. A choice or a ranking card needs at least two options and at most ${PLAN_LIMITS.maxQuestionOptions}, a slider needs a min below its max, and the card is shown on the same sheet as any other card.
 - An interrupt carries a system line: one or two short sentences with a fact in them ("You have been scrolling for 47 minutes."). No filler, no announcement that the System noticed something.
 - An interrupt that waits on the user's usage does not write the number itself. Code writes the real minutes into the line, so the line says what happened, not what you hoped would happen.
 - The day prediction must match the average of the quest predictions.
@@ -133,7 +147,7 @@ ${outputShape}
 - The market sells what code can deliver. The effect belongs to the type: a streak shield carries { "type": "shield-missed-day" }, a quest reroll carries { "type": "reroll-quest", "questId": "the id of a quest in this day" }, a rest-day pass carries { "type": "rest-day", "date": "this day's date" }, an xp boost carries { "type": "xp-boost", "multiplier": 1.25, "minutes": 30 }, a cooldown lift carries { "type": "lift-cooldown", "minutes": 60 }, and a shard exchange carries no effect field at all.
 - A market item costs between ${PRICE_BOUNDS.min} and ${PRICE_BOUNDS.max} of its currency. A shard item is not free: shards are the sink for duplicates, so a free item breaks the economy.
 - Every market item is one purchase. Once the user has bought it, it is gone, so do not stock the same effect twice under different names. A cooldown lift is worth nothing while nothing is cooling down, and a shard exchange is worth nothing while the Gate holds nothing rare.
-- Do not sell an access unlock. The code cannot deliver a chain yet, and an item it cannot deliver takes the whole night down with it.
+- Do not sell an access unlock. The code cannot deliver a chain yet, so the item is never shown and can never be bought. Do not spend a name on it.
 - The decision line is one sentence on why this day is shaped this way. It goes into the decision log and the weekly review reads it.
 
 # Rules for the content
@@ -158,7 +172,20 @@ decides whether it holds. These are the only ones:
 - { "type": "streak-at-least", "days": 7 }
 - { "type": "always" }
 The times are local clock times, HH:mm. A condition with no time field fires
-as soon as its window opens.`;
+as soon as its window opens.
+
+# What a contingency does
+
+A contingency rule is an if-then that plain code runs. There are three
+effects, and the refId is the id of the sealed event the effect acts on:
+- { "type": "reveal", "refId": "sealed id" } — the sealed content appears on
+  the stage. The interrupt stays armed for its own window.
+- { "type": "fire-interrupt", "refId": "sealed id" } — the System speaks now,
+  at the moment the condition held, instead of waiting for the window.
+- { "type": "fire-question", "refId": "sealed id" } — the card is put in
+  front of the user at that moment.
+There is no other effect. A rule with anything else is a rule that never
+fires, and the day loses it.`;
 }
 
 /**
@@ -227,7 +254,7 @@ function planTemplate(date: string): string {
     }
   ],
   "contingencies": [
-    { "id": "string", "condition": { "type": "always | scroll-minutes-after | idle-minutes-after | time-after | time-before | completion-count | all-quests-done-by | quest-completed | streak-at-least" }, "effect": { "type": "reveal", "refId": "sealed id" } }
+    { "id": "string", "condition": { "type": "always | scroll-minutes-after | idle-minutes-after | time-after | time-before | completion-count | all-quests-done-by | quest-completed | streak-at-least" }, "effect": { "type": "reveal | fire-interrupt | fire-question", "refId": "sealed id" } }
   ],
   "questionCards": [
     {
@@ -419,6 +446,7 @@ Output one JSON object:
   "profile": {
     "goals": ["string"],
     "baseline": "string",
+    "schedule": "string",
     "constraints": ["string"],
     "works": ["string"],
     "fails": ["string"],
@@ -436,8 +464,9 @@ Rules: start with about three stats. Each stat declares the evidence that moves
 it. Confidence starts low. Do not invent lore the letter does not support. The
 first plans must work with almost no data.
 
-The profile lines are read every night. Constraints are what the user cannot
-do, works are what has worked, fails are what has failed, and avoid is what
-the System must never ask for. Keep each line to one short sentence, and
-leave a line out rather than inventing it.`;
+The profile lines are read every night. Baseline is where the user starts,
+schedule is when the day can happen, constraints are what the user cannot do,
+works are what has worked, fails are what has failed, and avoid is what the
+System must never ask for. Keep each line to one short sentence, and leave a
+line out rather than inventing it.`;
 }

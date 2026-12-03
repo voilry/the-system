@@ -165,6 +165,21 @@ describe('the tool layer', () => {
     expect(result.reason).toBe('cooldown');
   });
 
+  it('arms the cooldown it hands out', () => {
+    // The tool layer keeps its own ledger when there is no live day. The
+    // cooldown it gives has to be remembered, or the same interrupt can be
+    // fired again the moment the budget allows.
+    const tools = makeTools();
+    expect(tools.fireInterrupt('i1', 0, 30).ok).toBe(true);
+    const again = tools.fireInterrupt('i1', 60_000);
+    expect(again.ok).toBe(false);
+    expect(again.reason).toBe('cooldown');
+    // The cooldown runs out: the second call is refused by the budget
+    // instead, which is what is left of the day.
+    const later = tools.fireInterrupt('i1', 31 * 60_000);
+    expect(later.reason).toBe('budget');
+  });
+
   it('names the forbidden actions', () => {
     const tools = makeTools();
     const result = tools.forbidden('set xp directly');
@@ -491,6 +506,25 @@ describe('the journal', () => {
     // The day was still written down: the log made room for it.
     expect(summary?.body).toContain('2026-01-01 · normal · run');
     expect(summary?.size).toBeLessThanOrEqual(8_000);
+  });
+
+  it('keeps the pattern of the day when the pattern file has filled up', () => {
+    // The pattern file is a log as well. The observation of a day that
+    // actually happened is not dropped because the file filled up.
+    const full = createMemoryFiles(Date.now()).map((file) =>
+      file.path === 'user/patterns.md'
+        ? makeFile(
+            file.path,
+            file.description,
+            `## patterns\n${Array.from({ length: 400 }, (_, i) => `- 2026-01-01 · old observation number ${i}`).join('\n')}\n`,
+            Date.now(),
+          )
+        : file,
+    );
+    const files = journalDay(full, digest);
+    const patterns = files.find((file) => file.path === 'user/patterns.md');
+    expect(patterns?.body).toContain('dropped Reading');
+    expect(patterns?.size).toBeLessThanOrEqual(8_000);
   });
 
   it('keeps the review\'s own record when a log has filled its budget', () => {

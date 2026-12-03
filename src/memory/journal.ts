@@ -187,6 +187,9 @@ const LOG_LIMITS: Array<{ path: string; section: string; keep: number }> = [
   { path: 'ops/events.md', section: 'events', keep: 200 },
   { path: 'ops/decisions-log.md', section: 'decisions', keep: 120 },
   { path: 'scratch/notes-to-self.md', section: 'notes', keep: 60 },
+  // The pattern file is a log too: one line per day, until the weekly
+  // review rewrites it in the model's own words.
+  { path: 'user/patterns.md', section: 'patterns', keep: 60 },
 ];
 
 /**
@@ -379,7 +382,10 @@ export function journalDay(
     // so it never fills with the same observation in slightly different
     // words (plan.md 12.3 and 17).
     tools.state.files = compactPatterns(tools.state.files);
-    tools.writeNote('user/patterns.md', patterns);
+    // The line is written the way every other log is written: when the
+    // file is full it is trimmed and the line is written again. A day that
+    // happened is not lost because the file filled up.
+    writeLog(tools, 'user/patterns.md', patterns);
   }
 
   const note = digest.debrief?.note

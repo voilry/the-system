@@ -111,7 +111,7 @@ describe('two days in the same book', () => {
     second.contingencies.push({
       id: 'r1',
       condition: { type: 'quest-completed', questId: 'f1' },
-      effect: { type: 'reroll', refId: 'f1' },
+      effect: { type: 'fire-question', refId: 'f1' },
     });
     second.marketStock.push({
       id: 'reroll-1',

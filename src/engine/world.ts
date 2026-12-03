@@ -2468,6 +2468,15 @@ export function applyWeeklyReview(
 
   if (output.stats && output.stats.length > 0) {
     const stats = [...next.stats];
+    /**
+     * plan.md 7.5 — restraint: start with about three stats and add at most
+     * one per week, and only when the behavior earns it.
+     *
+     * The review may move every stat it names, but it may only introduce
+     * one. Left alone, a model that returns six new stats gets six, and the
+     * restraint the plan asks for is only a sentence in a prompt.
+     */
+    let added = 0;
     for (const stat of output.stats) {
       const entry: StatEntry = {
         id: stat.id,
@@ -2478,8 +2487,13 @@ export function applyWeeklyReview(
         history: stat.history && stat.history.length > 0 ? stat.history : [stat.value],
       };
       const index = stats.findIndex((existing) => existing.id === stat.id);
-      if (index >= 0) stats[index] = entry;
-      else stats.push(entry);
+      if (index >= 0) {
+        stats[index] = entry;
+        continue;
+      }
+      if (added >= 1) continue;
+      stats.push(entry);
+      added += 1;
     }
     next = { ...next, stats: stats.slice(0, PLAN_LIMITS.maxStats) };
   }

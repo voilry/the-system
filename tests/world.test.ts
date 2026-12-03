@@ -1324,6 +1324,46 @@ describe('the weekly review', () => {
     expect(second.pendingUnlock).toBeUndefined();
     expect(second.profile.class?.name).toBe('Builder');
   });
+
+  it('adds at most one new stat a week', () => {
+    // plan.md 7.5 — restraint: start with about three stats and add at most
+    // one per week. The prompt asks for it; code holds the line.
+    const state = start();
+    const next = applyWeeklyReview(
+      state,
+      {
+        stats: [
+          { id: 'blocks', name: 'Focus blocks', value: 4, evidence: 'study hours' },
+          { id: 'pages', name: 'Pages read', value: 20, evidence: 'reading log' },
+          { id: 'walks', name: 'Walks', value: 3, evidence: 'steps' },
+        ],
+      },
+      '2026-01-08',
+    );
+    expect(next.stats).toHaveLength(1);
+    expect(next.stats[0]?.id).toBe('blocks');
+  });
+
+  it('still moves every stat the review names', () => {
+    const state = start();
+    const first = applyWeeklyReview(
+      state,
+      { stats: [{ id: 'blocks', name: 'Focus blocks', value: 4, evidence: 'study hours' }] },
+      '2026-01-08',
+    );
+    const second = applyWeeklyReview(
+      first,
+      {
+        stats: [
+          { id: 'blocks', name: 'Focus blocks', value: 9, evidence: 'study hours' },
+          { id: 'pages', name: 'Pages read', value: 20, evidence: 'reading log' },
+        ],
+      },
+      '2026-01-15',
+    );
+    expect(second.stats.find((stat) => stat.id === 'blocks')?.value).toBe(9);
+    expect(second.stats.find((stat) => stat.id === 'pages')?.value).toBe(20);
+  });
 });
 
 describe('the world keeps a window of its own history', () => {

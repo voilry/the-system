@@ -18,7 +18,7 @@
 
 import { bookIds, uniquePlanIds } from './planIds';
 import { buildStarterPlan } from './starterPlan';
-import type { DayRuntime, IntensityMode, PersonaId, Plan, PlanState } from './types';
+import type { DayRuntime, IntensityMode, PersonaId, Plan, PlanState, UserOverride } from './types';
 
 /**
  * The plans for a window of days, with the gaps filled in.
@@ -36,7 +36,13 @@ import type { DayRuntime, IntensityMode, PersonaId, Plan, PlanState } from './ty
 export function plansForWindow(
   plans: Plan[],
   dates: string[],
-  profile: { goals: string[]; persona: PersonaId; mode: IntensityMode },
+  profile: {
+    goals: string[];
+    persona: PersonaId;
+    mode: IntensityMode;
+    /** The override the user set, if one is on. */
+    override?: UserOverride;
+  },
 ): Plan[] {
   const out = [...plans];
   for (const date of dates) {
@@ -47,6 +53,7 @@ export function plansForWindow(
         goals: profile.goals,
         persona: profile.persona,
         mode: profile.mode,
+        ...(profile.override ? { override: profile.override } : {}),
       }),
     );
   }

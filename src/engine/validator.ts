@@ -22,12 +22,14 @@ import {
   TIMER_BOUNDS,
 } from './budgets';
 import { PlanSchema } from './planSchema';
+import { effortCapMinutes } from './overrides';
 import type {
   IntensityMode,
   MarketStockItem,
   Plan,
   Quest,
   QuestReward,
+  UserOverride,
   ValidationIssue,
   ValidationResult,
 } from './types';
@@ -45,6 +47,13 @@ export interface ValidationContext {
   /** Which signals the user has agreed to share. */
   sharedUsage?: boolean;
   sharedHealth?: boolean;
+  /**
+   * The override the user set for the day being written.
+   *
+   * It moves the effort ceiling: a day written while the user is sick is a
+   * lighter day, and code holds the line even when the model ignores it.
+   */
+  override?: UserOverride;
   /** Maximum allowed similarity against recent quests. */
   maxSimilarity?: number;
 }
@@ -132,6 +141,39 @@ function allQuests(plan: Plan): Quest[] {
  */
 function sealedQuests(plan: Plan): Quest[] {
   return plan.sealed.flatMap((event) => (event.quest ? [event.quest] : []));
+}
+
+/**
+ * Every quest the plan carries, with the path its issues are reported under.
+ *
+ * A sealed quest is a quest like any other once its event fires: it is run,
+ * paid, timed and bounded. The rules that hold the visible quests have to
+ * hold these too, or a hidden quest is the one place where the safety floor,
+ * the effort cap and the anti-repetition never reach.
+ */
+function carriedQuests(plan: Plan): Array<{
+  quest: Quest;
+  path: string;
+  kind: 'visible' | 'hidden' | 'interrupt';
+}> {
+  return [
+    ...allQuests(plan).map((quest) => ({
+      quest,
+      path: `quests.${quest.id}`,
+      kind: 'visible' as const,
+    })),
+    ...plan.sealed.flatMap((event) =>
+      event.quest
+        ? [
+            {
+              quest: event.quest,
+              path: `sealed.${event.id}.quest`,
+              kind: event.kind === 'interrupt' ? ('interrupt' as const) : ('hidden' as const),
+            },
+          ]
+        : [],
+    ),
+  ];
 }
 
 /**
@@ -274,6 +316,10 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
   const ceilings = REWARD_CEILINGS[mode];
   const quests = allQuests(plan);
   const sealed = sealedQuests(plan);
+  // Every quest the day carries, visible or sealed. The loops below work on
+  // this list, so a rule cannot be written for the visible quests and
+  // quietly skipped by the sealed ones.
+  const carried = carriedQuests(plan);
 
   /* ---------------- identity ---------------- */
 
@@ -390,22 +436,40 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
 
   /* ---------------- per-quest bounds ---------------- */
 
-  for (const quest of quests) {
-    const path = `quests.${quest.id}`;
-    const bounds = TIMER_BOUNDS[quest.timer.kind] ?? TIMER_BOUNDS['start-within'];
-    if (quest.timer.minutes < bounds.min || quest.timer.minutes > bounds.max) {
-      issues.push({
-        path: `${path}.timer.minutes`,
-        message: `Timer must be between ${bounds.min} and ${bounds.max} minutes for ${quest.timer.kind}`,
-        severity: 'error',
-      });
-    }
-    if (quest.timer.minutes > SAFETY_FLOOR.maxSingleQuestMinutes) {
-      issues.push({
-        path: `${path}.timer.minutes`,
-        message: `A single quest may not exceed ${SAFETY_FLOOR.maxSingleQuestMinutes} minutes`,
-        severity: 'error',
-      });
+  for (const { quest, path, kind } of carried) {
+    if (kind === 'interrupt') {
+      // Interrupts are small and immediate. Their own bound is tighter than
+      // a quest's: three minutes of squats, not three hours of them.
+      if (quest.timer.minutes > INTERRUPT_RULES.maxQuestMinutes) {
+        issues.push({
+          path: `${path}.timer.minutes`,
+          message: `Interrupts are small: at most ${INTERRUPT_RULES.maxQuestMinutes} minutes`,
+          severity: 'error',
+        });
+      }
+      if (quest.target.value > INTERRUPT_RULES.maxQuestTargetValue) {
+        issues.push({
+          path: `${path}.target.value`,
+          message: `Interrupts are small: at most ${INTERRUPT_RULES.maxQuestTargetValue} repetitions`,
+          severity: 'error',
+        });
+      }
+    } else {
+      const bounds = TIMER_BOUNDS[quest.timer.kind] ?? TIMER_BOUNDS['start-within'];
+      if (quest.timer.minutes < bounds.min || quest.timer.minutes > bounds.max) {
+        issues.push({
+          path: `${path}.timer.minutes`,
+          message: `Timer must be between ${bounds.min} and ${bounds.max} minutes for ${quest.timer.kind}`,
+          severity: 'error',
+        });
+      }
+      if (quest.timer.minutes > SAFETY_FLOOR.maxSingleQuestMinutes) {
+        issues.push({
+          path: `${path}.timer.minutes`,
+          message: `A single quest may not exceed ${SAFETY_FLOOR.maxSingleQuestMinutes} minutes`,
+          severity: 'error',
+        });
+      }
     }
     if (quest.timer.kind === 'finish-by') {
       if (!quest.timer.deadline || !isValidClock(quest.timer.deadline)) {
@@ -470,11 +534,23 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
     });
   }
 
-  const totalMinutes = quests.reduce((sum, quest) => sum + quest.timer.minutes, 0);
-  if (totalMinutes > PLAN_LIMITS.maxDailyEffortMinutes) {
+  /**
+   * How much work the day may ask for.
+   *
+   * The cap covers every quest the day carries, the sealed ones included: a
+   * hidden quest joins the day when its window opens and an interrupt brings
+   * its own quest with it, so a day that promises 180 visible minutes and a
+   * two-hour bonus is a day that promises more than the cap allows.
+   *
+   * An override moves the cap. The user says "I am sick" and the day gets
+   * smaller, whether or not the model listened.
+   */
+  const effortCap = effortCapMinutes(context.override);
+  const totalMinutes = carried.reduce((sum, entry) => sum + entry.quest.timer.minutes, 0);
+  if (totalMinutes > effortCap) {
     issues.push({
       path: 'quests',
-      message: `Daily effort ${totalMinutes} minutes exceeds the ${PLAN_LIMITS.maxDailyEffortMinutes} minute cap`,
+      message: `Daily effort ${totalMinutes} minutes exceeds the ${effortCap} minute cap${context.override ? " for today's override" : ''}, sealed quests included`,
       severity: 'error',
     });
   }
@@ -516,20 +592,8 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
       issues.push({ path: `sealed.${interrupt.id}`, message: 'An interrupt needs a quest', severity: 'error' });
       continue;
     }
-    if (interrupt.quest.timer.minutes > INTERRUPT_RULES.maxQuestMinutes) {
-      issues.push({
-        path: `sealed.${interrupt.id}.quest.timer.minutes`,
-        message: `Interrupts are small: at most ${INTERRUPT_RULES.maxQuestMinutes} minutes`,
-        severity: 'error',
-      });
-    }
-    if (interrupt.quest.target.value > INTERRUPT_RULES.maxQuestTargetValue) {
-      issues.push({
-        path: `sealed.${interrupt.id}.quest.target.value`,
-        message: `Interrupts are small: at most ${INTERRUPT_RULES.maxQuestTargetValue} repetitions`,
-        severity: 'error',
-      });
-    }
+    // The timer and the target of an interrupt are bounded above, with the
+    // visible quests, in the per-quest loop.
     if (!isValidClock(interrupt.window.start) || !isValidClock(interrupt.window.end)) {
       issues.push({
         path: `sealed.${interrupt.id}.window`,
@@ -645,6 +709,19 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
     }
   }
 
+  // A sealed quest speaks when it is cleared, and it is cleared in a moment
+  // the user did not choose. A warning, not a rejection: the app falls back
+  // to the quest's own line, but the plan should have written them.
+  for (const quest of sealed) {
+    if (!plan.replyLines[quest.id]) {
+      issues.push({
+        path: `replyLines.${quest.id}`,
+        message: 'A sealed quest needs a set of pre-written reply lines',
+        severity: 'warning',
+      });
+    }
+  }
+
   /* ---------------- market stock ---------------- */
 
   for (const item of plan.marketStock) {
@@ -755,12 +832,20 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
 
   /* ---------------- safety floor ---------------- */
 
-  for (const quest of quests) {
+  /**
+   * The floor reaches every quest the day carries.
+   *
+   * A sealed quest is the last place the floor has to hold: it arrives
+   * unannounced, often at the worst moment, and the user cannot see it coming
+   * to refuse it. A hidden quest that asks for twenty reps while an injury is
+   * reported is exactly what the floor exists to stop.
+   */
+  for (const { quest, path } of carried) {
     const text = `${quest.title} ${quest.objective} ${quest.target.unit}`;
     const forbidden = containsAny(text, SAFETY_FLOOR.forbiddenPhrases);
     if (forbidden) {
       issues.push({
-        path: `quests.${quest.id}`,
+        path,
         message: `Safety floor: "${forbidden}" is not allowed`,
         severity: 'error',
       });
@@ -770,7 +855,7 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
     );
     if (forbiddenUnit) {
       issues.push({
-        path: `quests.${quest.id}.target.unit`,
+        path: `${path}.target.unit`,
         message: `Safety floor: "${forbiddenUnit}" style targets are not allowed`,
         severity: 'error',
       });
@@ -778,7 +863,7 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
     const injuryPhrase = containsAny(text, SAFETY_FLOOR.injuryPhrases);
     if (injuryPhrase) {
       issues.push({
-        path: `quests.${quest.id}`,
+        path,
         message: `Safety floor: "${injuryPhrase}" trains through a reported injury`,
         severity: 'error',
       });
@@ -789,7 +874,7 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
       );
       if (sensitive) {
         issues.push({
-          path: `quests.${quest.id}.target.unit`,
+          path: `${path}.target.unit`,
           message: 'Safety floor: no training load while an injury is reported',
           severity: 'error',
         });
@@ -797,7 +882,7 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
     }
   }
 
-  const highIntensity = quests.filter((quest) => quest.timer.minutes >= 45).length;
+  const highIntensity = carried.filter((entry) => entry.quest.timer.minutes >= 45).length;
   if (highIntensity > SAFETY_FLOOR.maxHighIntensityQuestsPerDay) {
     issues.push({
       path: 'quests',
@@ -846,12 +931,12 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
   const maxSimilarity = context.maxSimilarity ?? DEFAULT_MAX_SIMILARITY;
   const recent = context.recentQuestTexts ?? [];
   const seenTexts = new Map<string, string>();
-  for (const quest of quests) {
+  for (const { quest, path } of carried) {
     const text = questText(quest);
     const key = normalizeText(quest.title);
     if (seenTexts.has(key)) {
       issues.push({
-        path: `quests.${quest.id}.title`,
+        path: `${path}.title`,
         message: 'Two quests in the same plan share a title',
         severity: 'error',
       });
@@ -861,7 +946,7 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
       const score = jaccardSimilarity(text, previous);
       if (score >= maxSimilarity) {
         issues.push({
-          path: `quests.${quest.id}.title`,
+          path: `${path}.title`,
           message: `Too close to a recent quest (similarity ${score.toFixed(2)})`,
           severity: 'error',
         });
@@ -888,17 +973,17 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
 
   /* ---------------- copy rules ---------------- */
 
-  for (const quest of quests) {
+  for (const { quest, path } of carried) {
     if (/\b[A-Z]{3,}\b/.test(quest.title) || /\b[A-Z]{3,}\b/.test(quest.objective)) {
       issues.push({
-        path: `quests.${quest.id}.title`,
+        path: `${path}.title`,
         message: 'Copy must not use all caps',
         severity: 'warning',
       });
     }
     if (quest.title.split(/\s+/).length > 4) {
       issues.push({
-        path: `quests.${quest.id}.title`,
+        path: `${path}.title`,
         message: 'Titles are four words or fewer',
         severity: 'warning',
       });
@@ -930,35 +1015,65 @@ export function modeTargetCompletion(mode: IntensityMode): number {
  * fallback that carries the old numbers would fail the validator it is
  * supposed to pass, and the day would go dark on the one night the model was
  * unreachable.
+ *
+ * The same goes for the targets and for the sealed content. A timer that
+ * shrinks under a target it used to hold is a quest the validator refuses,
+ * and a sealed quest that is left at its old size is work the day never
+ * budgeted for.
  */
-export function scaleDownPlan(previous: Plan, mode: IntensityMode): Plan {
-  const factor = 0.6;
+export function scaleDownPlan(previous: Plan, mode: IntensityMode, override?: UserOverride): Plan {
   const ceilings = REWARD_CEILINGS[mode];
   const stakeCeilings = STAKE_CEILINGS[mode];
-  const scaleQuest = (quest: Quest): Quest => ({
-    ...quest,
-    timer: {
-      ...quest.timer,
-      minutes: Math.max(TIMER_BOUNDS[quest.timer.kind]?.min ?? 5, Math.round(quest.timer.minutes * factor)),
-    },
-    reward: {
-      xp: Math.min(ceilings.xp, Math.max(1, Math.round(quest.reward.xp * factor))),
-      gold: Math.min(ceilings.gold, Math.max(1, Math.round(quest.reward.gold * factor))),
-      keys: Math.min(ceilings.keys, quest.reward.keys),
-    },
-    ...(quest.stakes
-      ? {
-          stakes: {
-            xp: Math.min(stakeCeilings.xp, quest.stakes.xp),
-            gold: Math.min(stakeCeilings.gold, quest.stakes.gold),
-            keys: Math.min(stakeCeilings.keys, quest.stakes.keys),
-            // Standard mode never drops a rank. The flag is dropped with it.
-            ...(quest.stakes.rankStep && mode !== 'standard' ? { rankStep: true } : {}),
-          },
-        }
-      : {}),
-    predictedCompletion: Math.min(1, quest.predictedCompletion + 0.1),
-  });
+  const effortCap = effortCapMinutes(override);
+  /**
+   * How much the day shrinks.
+   *
+   * The fallback is always lighter than the day before it, and it fits the
+   * cap of the day it runs in. When the cap is a light one — the user is
+   * sick — the factor moves with it, so the fallback is scaled down to fit
+   * instead of throwing floors away to fit.
+   */
+  const previousMinutes = [
+    ...previous.dungeons.flatMap((dungeon) => dungeon.floors),
+    ...previous.quests,
+    ...previous.sealed.flatMap((event) => (event.quest ? [event.quest] : [])),
+  ].reduce((sum, quest) => sum + quest.timer.minutes, 0);
+  const factor = Math.min(0.6, effortCap / Math.max(1, previousMinutes));
+  const scaleQuest = (quest: Quest): Quest => {
+    const minutes = Math.max(
+      TIMER_BOUNDS[quest.timer.kind]?.min ?? 5,
+      Math.round(quest.timer.minutes * factor),
+    );
+    return {
+      ...quest,
+      timer: {
+        ...quest.timer,
+        minutes,
+      },
+      // The target shrinks with the timer when the target is a time: a quest
+      // that asks for thirty minutes cannot sit inside a twenty minute timer.
+      ...(quest.target.unit.toLowerCase().includes('minute')
+        ? { target: { ...quest.target, value: Math.min(quest.target.value, minutes) } }
+        : {}),
+      reward: {
+        xp: Math.min(ceilings.xp, Math.max(1, Math.round(quest.reward.xp * factor))),
+        gold: Math.min(ceilings.gold, Math.max(1, Math.round(quest.reward.gold * factor))),
+        keys: Math.min(ceilings.keys, quest.reward.keys),
+      },
+      ...(quest.stakes
+        ? {
+            stakes: {
+              xp: Math.min(stakeCeilings.xp, quest.stakes.xp),
+              gold: Math.min(stakeCeilings.gold, quest.stakes.gold),
+              keys: Math.min(stakeCeilings.keys, quest.stakes.keys),
+              // Standard mode never drops a rank. The flag is dropped with it.
+              ...(quest.stakes.rankStep && mode !== 'standard' ? { rankStep: true } : {}),
+            },
+          }
+        : {}),
+      predictedCompletion: Math.min(1, quest.predictedCompletion + 0.1),
+    };
+  };
 
   const dungeons = previous.dungeons.map((dungeon) => ({
     ...dungeon,
@@ -966,6 +1081,19 @@ export function scaleDownPlan(previous: Plan, mode: IntensityMode): Plan {
   }));
 
   const quests = previous.quests.map(scaleQuest);
+
+  /**
+   * The sealed content is scaled with the rest of the day, and the room it
+   * takes is reserved before the visible quests are trimmed. A fallback that
+   * ignored the sealed quests would promise more work than the cap allows.
+   *
+   * A sealed quest that cannot fit even on its own is dropped: the bonus is
+   * the first thing to go, and the day still runs.
+   */
+  const sealed = previous.sealed
+    .map((event) => ({ ...event, quest: event.quest ? scaleQuest(event.quest) : undefined }))
+    .filter((event) => !event.quest || event.quest.timer.minutes + TIMER_BOUNDS['start-within'].min <= effortCap);
+  const sealedMinutes = sealed.reduce((sum, event) => sum + (event.quest?.timer.minutes ?? 0), 0);
 
   const totalMinutes = [...dungeons.flatMap((d) => d.floors), ...quests].reduce(
     (sum, quest) => sum + quest.timer.minutes,
@@ -975,18 +1103,18 @@ export function scaleDownPlan(previous: Plan, mode: IntensityMode): Plan {
   // If the scaled plan still exceeds the daily budget, drop trailing quests.
   const trimmed: Quest[] = [];
   const trimmedDungeonFloors = new Map<string, Quest[]>();
-  let running = 0;
+  let running = sealedMinutes;
   for (const dungeon of dungeons) {
     const kept: Quest[] = [];
     for (const floor of dungeon.floors) {
-      if (running + floor.timer.minutes > PLAN_LIMITS.maxDailyEffortMinutes) break;
+      if (running + floor.timer.minutes > effortCap) break;
       kept.push(floor);
       running += floor.timer.minutes;
     }
     trimmedDungeonFloors.set(dungeon.id, kept);
   }
   for (const quest of quests) {
-    if (running + quest.timer.minutes > PLAN_LIMITS.maxDailyEffortMinutes) break;
+    if (running + quest.timer.minutes > effortCap) break;
     trimmed.push(quest);
     running += quest.timer.minutes;
   }
@@ -1030,7 +1158,8 @@ export function scaleDownPlan(previous: Plan, mode: IntensityMode): Plan {
       .filter((dungeon) => finalDungeonFloors.has(dungeon.id))
       .map((dungeon) => ({ ...dungeon, floors: finalDungeonFloors.get(dungeon.id) as Quest[] })),
     quests: trimmed,
-    dayType: totalMinutes > PLAN_LIMITS.maxDailyEffortMinutes ? 'recovery' : previous.dayType,
+    sealed,
+    dayType: totalMinutes > effortCap ? 'recovery' : previous.dayType,
     predictions: {
       dayCompletion: Math.min(1, dayPrediction),
     },

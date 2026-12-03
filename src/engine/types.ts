@@ -178,12 +178,18 @@ export type ContingencyCondition =
   | { type: 'streak-at-least'; days: number }
   | { type: 'always' };
 
+/**
+ * What a contingency rule does when its condition holds.
+ *
+ * The three the engine runs: reveal a sealed event, make the System speak
+ * now, or put a card in front of the user. plan.md 6.1 names the first two
+ * as the examples. A shape the engine cannot carry is a rule that never
+ * fires.
+ */
 export type ContingencyEffect =
   | { type: 'reveal'; refId: string }
   | { type: 'fire-interrupt'; refId: string }
-  | { type: 'fire-question'; refId: string }
-  | { type: 'reroll'; refId: string }
-  | { type: 'unlock'; refId: string };
+  | { type: 'fire-question'; refId: string };
 
 export interface ContingencyRule {
   id: string;
