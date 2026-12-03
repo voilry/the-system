@@ -11,11 +11,15 @@
 import type {
   DayDigest,
   DayRuntime,
+  DayType,
   DebriefInput,
   DungeonRuntime,
+  DungeonState,
   HealthDigest,
   Plan,
   QuestRuntime,
+  QuestState,
+  RollTier,
   UsageDigest,
 } from './types';
 
@@ -116,4 +120,158 @@ export function dayLabel(
   );
   if (!anyActivity && day.openedAt) return 'opened, no activity';
   return undefined;
+}
+
+/* ------------------------------------------------------------------ *
+ * Reading a stored digest back
+ * ------------------------------------------------------------------ */
+
+const DAY_TYPES: DayType[] = ['normal', 'boss-day', 'recovery', 'rest', 'catch-up'];
+const QUEST_STATES: QuestState[] = [
+  'offered',
+  'accepted',
+  'in-progress',
+  'completed',
+  'partial',
+  'declined',
+  'expired',
+  'rerolled',
+];
+const DUNGEON_STATES: DungeonState[] = [
+  'locked',
+  'discovered',
+  'open',
+  'entered',
+  'floor-cleared',
+  'boss',
+  'cleared',
+  'collapsed',
+  'abandoned',
+];
+const ROLL_TIERS: RollTier[] = ['normal', 'bonus', 'critical'];
+
+function asObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function asText(value: unknown, fallback: string): string {
+  return typeof value === 'string' && value.length > 0 ? value : fallback;
+}
+
+function asNumber(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function asOneOf<T extends string>(value: unknown, allowed: T[], fallback: T): T {
+  return allowed.includes(value as T) ? (value as T) : fallback;
+}
+
+/**
+ * Repair a digest that was stored by an older version of the app.
+ *
+ * The world is saved as JSON and read back exactly as it was written. A
+ * digest written before the need tags existed comes back without them, and
+ * the weekly review prints "need undefined" for every day of the week — the
+ * review cannot check the balance of the needs when the days do not say
+ * which need they served.
+ *
+ * The repair fills in what a newer version added and keeps everything the
+ * older version wrote. A digest without a date is not a day, and it is
+ * dropped: a history entry the planner cannot place is worse than no entry.
+ */
+export function migrateDigest(raw: unknown): DayDigest | null {
+  const digest = asObject(raw);
+  const date = digest.date;
+  if (typeof date !== 'string' || date.length === 0) return null;
+
+  const quests = asArray(digest.quests).map((value) => {
+    const quest = asObject(value);
+    return {
+      questId: asText(quest.questId, 'unknown'),
+      title: asText(quest.title, 'unknown'),
+      // The need a quest served. A digest written before the tag existed
+      // says "unstated" rather than nothing: the review can see that the
+      // day did not say, and it does not read the gap as a need.
+      needTag: asText(quest.needTag, 'unstated'),
+      state: asOneOf(quest.state, QUEST_STATES, 'declined'),
+      predicted: asNumber(quest.predicted, 0),
+      actual: asNumber(quest.actual, 0),
+      ...(typeof quest.startedAt === 'number' ? { startedAt: quest.startedAt } : {}),
+      ...(typeof quest.completedAt === 'number' ? { completedAt: quest.completedAt } : {}),
+      ...(typeof quest.usedTwoMinute === 'boolean' ? { usedTwoMinute: quest.usedTwoMinute } : {}),
+      ...(quest.roll !== undefined
+        ? { roll: asOneOf(quest.roll, ROLL_TIERS, 'normal') }
+        : {}),
+    };
+  });
+
+  const dungeons = asArray(digest.dungeons).map((value) => {
+    const dungeon = asObject(value);
+    return {
+      dungeonId: asText(dungeon.dungeonId, 'unknown'),
+      name: asText(dungeon.name, 'unknown'),
+      // The theme travels with the name: the chain and what it was about.
+      theme: typeof dungeon.theme === 'string' ? dungeon.theme : '',
+      state: asOneOf(dungeon.state, DUNGEON_STATES, 'collapsed'),
+      floorsCleared: asNumber(dungeon.floorsCleared, 0),
+      floorsTotal: asNumber(dungeon.floorsTotal, 0),
+    };
+  });
+
+  const rewards = asObject(digest.rewards);
+  const penalties = asObject(digest.penalties);
+
+  const repaired: DayDigest = {
+    date,
+    dayType: asOneOf(digest.dayType, DAY_TYPES, 'normal'),
+    focus: asText(digest.focus, ''),
+    focusNeed: asText(digest.focusNeed, 'unstated'),
+    daysMissed: asNumber(digest.daysMissed, 0),
+    quests,
+    dungeons,
+    rewards: {
+      xp: asNumber(rewards.xp, 0),
+      gold: asNumber(rewards.gold, 0),
+      keys: asNumber(rewards.keys, 0),
+    },
+    penalties: {
+      xp: asNumber(penalties.xp, 0),
+      gold: asNumber(penalties.gold, 0),
+      rankDrop: penalties.rankDrop === true,
+    },
+  };
+
+  if (digest.debrief && typeof digest.debrief === 'object') {
+    repaired.debrief = digest.debrief as DebriefInput;
+  }
+  if (digest.usage && typeof digest.usage === 'object') {
+    repaired.usage = digest.usage as UsageDigest;
+  }
+  if (digest.health && typeof digest.health === 'object') {
+    repaired.health = digest.health as HealthDigest;
+  }
+  if (typeof digest.label === 'string') repaired.label = digest.label;
+
+  return repaired;
+}
+
+/**
+ * Repair every digest the world holds.
+ *
+ * A day without a date is dropped. A day that cannot be read is one broken
+ * day, not a broken history.
+ */
+export function migrateDigests(raw: unknown): DayDigest[] {
+  const out: DayDigest[] = [];
+  for (const value of asArray(raw)) {
+    const digest = migrateDigest(value);
+    if (digest) out.push(digest);
+  }
+  return out;
 }

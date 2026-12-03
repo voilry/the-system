@@ -48,7 +48,7 @@ const WAKE_TIMES = ['06:00', '07:00', '08:00', '09:00'];
 const AUTO_RUN_TIMES = ['21:00', '22:00', '23:00', '00:00'];
 
 export default function SettingsScreen(): React.ReactElement {
-  const { state, actions, provider, setProvider, ready } = useStore();
+  const { state, actions, provider, setProvider, ready, saveFailed } = useStore();
   const [letterOpen, setLetterOpen] = useState(false);
   const [letter, setLetter] = useState(state.profile.letter);
   const [goalsText, setGoalsText] = useState(state.profile.goals.join('\n'));
@@ -280,6 +280,18 @@ export default function SettingsScreen(): React.ReactElement {
             value={state.settings.haptics}
             onChange={(next) => actions.updateSettings({ haptics: next })}
           />
+        </View>
+
+        <View style={styles.group}>
+          <Text variant="caption" color={colors['text-3']}>
+            Storage
+          </Text>
+          <Row label="This device" value={saveFailed ? 'Not saving' : 'Saving'} />
+          {saveFailed ? (
+            <Text variant="body" color={colors['text-1']}>
+              The device refused the last write. Nothing is being written down.
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.group}>

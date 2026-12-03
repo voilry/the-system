@@ -13,9 +13,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 
-import { createMemoryFiles, migrateMemory, type MemoryFile } from '../memory/files';
+import { createMemoryFiles, migrateMemory, repairMemory, type MemoryFile } from '../memory/files';
 import type { ProviderSettings } from '../ai/client';
 import { STARTER_GATE_POOL } from '../engine/gatePool';
+import { migrateDigests } from '../engine/digest';
 import { migratePlan, migratePlans } from '../engine/planBook';
 import { createWorld, type WorldState } from '../engine/world';
 
@@ -60,7 +61,7 @@ export async function loadWorld(): Promise<PersistedBundle | null> {
   let memory: MemoryFile[] = [];
   try {
     const parsed: unknown = memoryRaw ? JSON.parse(memoryRaw) : null;
-    if (Array.isArray(parsed)) memory = parsed as MemoryFile[];
+    if (Array.isArray(parsed)) memory = repairMemory(parsed);
   } catch {
     memory = [];
   }
@@ -75,14 +76,23 @@ export async function loadWorld(): Promise<PersistedBundle | null> {
   }
 }
 
-export async function saveWorld(world: WorldState, memory: MemoryFile[]): Promise<void> {
+/**
+ * Write the world and the memory down.
+ *
+ * The answer is the truth about the write: a device that refused it is not
+ * saving the user's day, and the app has to be able to say so instead of
+ * losing the work in silence.
+ */
+export async function saveWorld(world: WorldState, memory: MemoryFile[]): Promise<boolean> {
   try {
     await AsyncStorage.multiSet([
       [WORLD_KEY, JSON.stringify(world)],
       [MEMORY_KEY, JSON.stringify(memory)],
     ]);
+    return true;
   } catch {
     // Persistence is best effort. The app keeps working in memory.
+    return false;
   }
 }
 
@@ -101,44 +111,69 @@ export function migrate(world: WorldState): WorldState {
   const merged: WorldState = {
     ...base,
     ...world,
-    profile: { ...base.profile, ...world.profile },
-    settings: { ...base.settings, ...world.settings },
-    economy: { ...base.economy, ...world.economy },
-    stats: (world.stats ?? []).map((stat) => ({
-      ...stat,
-      // A stat written before the delta and the history existed comes back
-      // without them, and the screen shows "+undefined" for a delta.
-      delta: typeof stat.delta === 'number' ? stat.delta : 0,
-      history: Array.isArray(stat.history) ? stat.history : [],
-    })),
-    titles: world.titles ?? [],
-    codex: world.codex ?? [],
-    codexSets: world.codexSets ?? [],
+    profile: { ...base.profile, ...asRecord(world.profile) },
+    settings: { ...base.settings, ...asRecord(world.settings) },
+    economy: { ...base.economy, ...asRecord(world.economy) },
+    stats: asArray(world.stats).map((stat) => {
+      const entry = asRecord(stat);
+      return {
+        ...entry,
+        // A stat written before the delta and the history existed comes back
+        // without them, and the screen shows "+undefined" for a delta.
+        id: typeof entry.id === 'string' ? entry.id : 'stat',
+        name: typeof entry.name === 'string' ? entry.name : 'Stat',
+        value: typeof entry.value === 'number' ? entry.value : 0,
+        evidence: typeof entry.evidence === 'string' ? entry.evidence : '',
+        delta: typeof entry.delta === 'number' ? entry.delta : 0,
+        history: Array.isArray(entry.history) ? entry.history : [],
+      };
+    }) as WorldState['stats'],
+    titles: asArray(world.titles) as WorldState['titles'],
+    codex: asArray(world.codex).map((entry) => {
+      const item = asRecord(entry);
+      return {
+        ...item,
+        id: typeof item.id === 'string' ? item.id : '',
+        setId: typeof item.setId === 'string' ? item.setId : '',
+        name: typeof item.name === 'string' ? item.name : '',
+        description: typeof item.description === 'string' ? item.description : '',
+        rarity: (['common', 'rare', 'epic', 'legendary'] as const).includes(
+          item.rarity as 'common',
+        )
+          ? (item.rarity as 'common' | 'rare' | 'epic' | 'legendary')
+          : 'common',
+        glyph: typeof item.glyph === 'string' ? item.glyph : 'space',
+      };
+    }) as WorldState['codex'],
+    codexSets: asArray(world.codexSets) as WorldState['codexSets'],
     // A world saved before the Gate had a pool gets the starter pool, so the
     // Gate is never dead after an update.
     gatePool: world.gatePool && world.gatePool.length > 0 ? world.gatePool : STARTER_GATE_POOL,
-    marketStock: world.marketStock ?? [],
+    marketStock: asArray(world.marketStock) as WorldState['marketStock'],
     // The plans are read back as they were written, so a plan written before
     // a field existed comes back without it. The repair fills in what a
     // newer version added; a plan that cannot be repaired is dropped,
     // because a day without a date cannot be opened.
-    plans: migratePlans(world.plans, world.days ?? {}),
-    days: world.days ?? {},
-    questRuntimes: world.questRuntimes ?? {},
-    dungeonRuntimes: world.dungeonRuntimes ?? {},
-    interrupts: world.interrupts ?? [],
-    questionAnswers: world.questionAnswers ?? [],
-    questionSkips: world.questionSkips ?? [],
-    questionQueue: world.questionQueue ?? [],
-    signals: world.signals ?? [],
-    history: world.history ?? [],
+    plans: migratePlans(world.plans, asRecord(world.days) as WorldState['days']),
+    days: asRecord(world.days) as WorldState['days'],
+    questRuntimes: asRecord(world.questRuntimes) as WorldState['questRuntimes'],
+    dungeonRuntimes: asRecord(world.dungeonRuntimes) as WorldState['dungeonRuntimes'],
+    interrupts: asArray(world.interrupts) as WorldState['interrupts'],
+    questionAnswers: asArray(world.questionAnswers) as WorldState['questionAnswers'],
+    questionSkips: asArray(world.questionSkips) as WorldState['questionSkips'],
+    questionQueue: asArray(world.questionQueue) as WorldState['questionQueue'],
+    signals: asArray(world.signals) as WorldState['signals'],
+    // The closed days are read back one by one. A day written before the
+    // need tags existed comes back without them, and the weekly review
+    // prints "need undefined" for every day of the week.
+    history: migrateDigests(world.history),
     // A planning call cannot outlive the process. A world saved while one
     // was in flight comes back as "not planning", or the Space would wait
     // for an answer that is never coming.
     planning: false,
     // A world saved before the mid-day wake budget existed gets the budget.
     midDayWakes: world.midDayWakes ?? 0,
-    wakeTriggersFired: world.wakeTriggersFired ?? [],
+    wakeTriggersFired: asArray(world.wakeTriggersFired) as WorldState['wakeTriggersFired'],
     // The unlock window, under its current name.
     pendingUnlock:
       world.pendingUnlock ??
@@ -154,6 +189,29 @@ export function migrate(world: WorldState): WorldState {
     merged.activePlanDate = undefined;
   }
   return merged;
+}
+
+/**
+ * One broken field is one broken field.
+ *
+ * The world is read back from a JSON blob that the app wrote itself, so it
+ * should be in the shape the app expects. A device that was killed mid-write,
+ * a file that was edited by hand, or a version that wrote a field in another
+ * shape can leave one field in a shape the code cannot read — and a single
+ * unreadable field used to cost the whole world: the levels, the days, the
+ * plans and the money with it.
+ *
+ * A collection that is not a list is an empty list. A map that is not a map
+ * is an empty map. The field is lost; the world is not.
+ */
+function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 }
 
 /**

@@ -297,6 +297,46 @@ export function createMemoryFiles(now: number): MemoryFile[] {
 }
 
 /**
+ * Repair the memory files that were stored on the device.
+ *
+ * The files are read back from a JSON blob the app wrote itself, so they
+ * should be in the shape the app expects. A file that lost its body, or
+ * whose path went missing, used to reach the code that reads sections and
+ * split a string that was not there — and a broken note file took the map,
+ * the journal and the planner with it.
+ *
+ * A file without a path is not a file: it is dropped. A file with a broken
+ * body is an empty body. The file is kept, so the map still advertises it
+ * and the next write fills it.
+ */
+export function repairMemory(files: unknown): MemoryFile[] {
+  if (!Array.isArray(files)) return [];
+  const out: MemoryFile[] = [];
+  const seen = new Set<string>();
+  for (const value of files) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const file = value as Partial<MemoryFile>;
+    if (typeof file.path !== 'string' || file.path.length === 0) continue;
+    // Two files with the same path are one file: the second one is a copy
+    // written twice, and the map would list the same page twice.
+    if (seen.has(file.path)) continue;
+    seen.add(file.path);
+    const body = typeof file.body === 'string' ? file.body : '';
+    out.push({
+      path: file.path,
+      description:
+        typeof file.description === 'string' ? file.description : file.path,
+      body,
+      updatedAt:
+        typeof file.updatedAt === 'string' ? file.updatedAt : new Date(0).toISOString(),
+      size: typeof file.size === 'number' ? file.size : byteSize(body),
+      readOnly: isCoreFile(file.path),
+    });
+  }
+  return out;
+}
+
+/**
  * Forward compatibility for the memory files.
  *
  * A file added in a later version was never in the saved bundle, so an old

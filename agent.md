@@ -147,7 +147,7 @@ Every file, with a one-line purpose.
 | `src/engine/planIds.ts` | The day-scoped identifiers: which ids belong to one day, and the renaming that keeps two days in the book from sharing one runtime table. |
 | `src/engine/planBook.ts` | The plan book: how a day written ahead of time waits for its date, how the days a request did not answer are filled in, and how a plan stored by an older build is repaired when it is read back. |
 | `src/engine/market.ts` | Prices, purchases and market effects. |
-| `src/engine/digest.ts` | The day digest compiled for the planner. It carries the need the day served and the need each quest served, so the weekly review can check the balance of the needs (plan.md 10.4), and the dungeon theme, so the anti-repetition can compare the chain (plan.md 17). |
+| `src/engine/digest.ts` | The day digest compiled for the planner. It carries the need the day served and the need each quest served, so the weekly review can check the balance of the needs (plan.md 10.4), and the dungeon theme, so the anti-repetition can compare the chain (plan.md 17). It also reads a stored day back: a day written by an older build is repaired, not dropped. |
 | `src/engine/calibration.ts` | Scores the last fourteen closed days against the mode's target and writes the verdict the planner reads. |
 | `src/engine/taper.ts` | The world phases and the fading of the game layer (plan.md 9.6, 10.7). |
 | `src/engine/reviewSchema.ts` | The shapes the weekly review and the Awakening hand back, with the bounds code owns (plan.md 10.1, 10.6, 13, 17). |
@@ -170,7 +170,7 @@ Every file, with a one-line purpose.
 
 | Path | Purpose |
 |---|---|
-| `src/memory/files.ts` | File model, size budgets, section reads, patch writes, the seed folder, and the migration that adds a file a later version introduced — and a section one later version introduced inside a file that already exists. |
+| `src/memory/files.ts` | File model, size budgets, section reads, patch writes, the seed folder, the repair that reads the stored files back, and the migration that adds a file a later version introduced — and a section one later version introduced inside a file that already exists. |
 | `src/memory/map.ts` | The regenerated MAP and the tiny state snapshot. |
 | `src/memory/tools.ts` | The tool layer with permission tiers, budgets and read-before-write. The gated tier spends the live day's ledger, and a cooldown it hands out is armed in its own ledger. The free tier can search the memory by meaning. |
 | `src/memory/journal.ts` | Folds a closed day, the live world, the profile, the needs map, the stats, the lore, a question answer, a Gate pull and a weekly review into the memory files. The logs roll over instead of filling up: every log the app writes on its own is trimmed so the newest line always goes in. |
@@ -181,8 +181,8 @@ Every file, with a one-line purpose.
 
 | Path | Purpose |
 |---|---|
-| `src/state/store.tsx` | React store over the pure engine, with actions and persistence. The quest actions answer with what the quest did to the rank, computed from the live world. |
-| `src/state/persistence.ts` | AsyncStorage persistence of the world and memory; SecureStore for the API key; the migration that repairs a world — and the plans inside it — written by an older build. The world and the memory are read on their own, so one broken file is one broken file. |
+| `src/state/store.tsx` | React store over the pure engine, with actions and persistence. The quest actions answer with what the quest did to the rank, computed from the live world. It writes the world down when the app goes to the background, so a debounced save the platform cancelled does not cost the session. |
+| `src/state/persistence.ts` | AsyncStorage persistence of the world and memory; SecureStore for the API key; the migration that repairs a world — and the plans and the days inside it — written by an older build. The world and the memory are read on their own, so one broken file is one broken file, and every collection inside the world is read defensively, so one broken field is one broken field. The write answers: a device that refused it is said out loud. |
 
 ### `src/services/` — the IO around the engine
 
@@ -331,7 +331,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 14.3 Budgets | done | Nudges, interrupts, questions, mid-day wakes, quiet hours, rest cadence. The day keeps a ledger of what it has spent (`WorldState.budget`), and the caps live in one place, `DAY_BUDGET_LIMITS`. A budget that is spent stays spent, whatever the plan asked for. |
 | 14.4 Tool permission tiers | done | Free, validated, gated and forbidden, enforced in `src/memory/tools.ts`. The gated tier spends the live day's ledger, so the tool layer and the stage cannot disagree about what the day has left. The free tier can search the memory by meaning and answers with snippets; a hit counts as a read. The validated tier writes the file it names and only after that file was read. |
 | 15. The prompts | done | Frozen prompt plus the three task prompts. Every shape the schema accepts is taught, and every bound in a prompt is read from the engine's own table, so the text and the code cannot drift apart. `tests/prompts.test.ts` holds the seam. |
-| 16.1 Android only | done | Usage Access, overlay, exact alarms, Health Connect, battery exemption, offline-first. A tapped notice is followed only while the interrupt it points at is still waiting for an answer, and a notice is acted on once: the stored response is cleared when it is used. The world is read back through a migration that repairs the plans inside it, so a day written by an older build opens instead of crashing. The world and the memory are read on their own: one broken note file does not cost the user their levels, their days and their money. |
+| 16.1 Android only | done | Usage Access, overlay, exact alarms, Health Connect, battery exemption, offline-first. A tapped notice is followed only while the interrupt it points at is still waiting for an answer, and a notice is acted on once: the stored response is cleared when it is used. The world is read back through a migration that repairs the plans inside it, so a day written by an older build opens instead of crashing. The world and the memory are read on their own: one broken note file does not cost the user their levels, their days and their money — and neither does one broken field inside the world. The world is written down when the app goes to the background, so the last change of a session is not lost to a debounce the platform cancelled. |
 | 16.2 The AI stack | done | OpenAI-compatible endpoint, JSON-schema mode, caching of the frozen prompt, one call per day. A model on the user's own machine needs no key, so "is there a model" and "is there an API key" are two questions. The call has a deadline that covers the whole exchange, headers and body alike: a provider that answers and then goes quiet is given up on at ninety seconds. A call that was cancelled before it started does not start. A mid-day rewrite carries the reason it happened, so the model writes the day around what changed instead of guessing. |
 | 16.3 Small on-device models as stagehands | deviated | The pre-digest uses a deterministic local hashing embedder, not a learned small model. It is offline and free, but it is not a MiniLM. Logged in section 5. |
 | 16.4 Privacy | done | Digests only, on-device usage summaries, explicit signal toggles. The usage digest is read when the app comes back to the foreground and only when the user shared the signal; nothing is collected in the background, and no app list ever crosses the bridge. Turning the signal off takes the numbers the app already read with it. |
@@ -375,7 +375,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 15.11 You | done | `app/you.tsx` and `app/stat.tsx`. The Core, the stats, the titles and the last seven closed days. |
 | 15.12 Awakening | done | `app/awakening.tsx`. The permission unlocks read the real grant state when the app comes back, and say "Granted" when the signal is on. |
 | 15.13 Question card | done | `app/question.tsx`. Five input types. A multi-select shows what has been picked. The ranking is dragged to reorder, with the handle only while dragging and the increment/decrement actions for a screen reader. The slider has a bone thumb on a thick track and can be dragged. |
-| 15.14 Settings | done | `app/settings.tsx`. Letter, goals, mode, persona, plan length, Complete Day time, morning time, the Plan reveal timing, auto-run and its time, the notices, the battery exemption, the shared signals, the override, haptics and the planner endpoint. The sound row is the one omission: v1 ships silent, so a sound toggle would be a control with nothing behind it. The override's note is the override's own description, because one line for all four was wrong for two of them. |
+| 15.14 Settings | done | `app/settings.tsx`. Letter, goals, mode, persona, plan length, Complete Day time, morning time, the Plan reveal timing, auto-run and its time, the notices, the battery exemption, the shared signals, the override, haptics and the planner endpoint. The sound row is the one omission: v1 ships silent, so a sound toggle would be a control with nothing behind it. The override's note is the override's own description, because one line for all four was wrong for two of them. One status row is not in the design's list of settings, and it earns its place: the device's answer to the write. A refused write means the day is not being written down, and the user has to be told somewhere they look. |
 | 16. Copy and text rules | done | Audited screen by screen: short, sentence case, no filler. No uppercase strings remain. The lines that only restated the content were cut, and the ones that carried no information were replaced with the fact they were hiding: the tally does not repeat itself, the stat sheet invents no evidence, the Vault prints no slogan and the Codex header prints no count. |
 | 17. Accessibility and performance | done | Contrast-safe tokens, 48/56dp targets, reduced motion, screen-reader labels that describe the state on the Core, the floors and every interactive row. |
 | 18. Personas and the UI | done | Copy changes, structure does not. |
@@ -650,6 +650,10 @@ Choices the documents did not specify, or where a lean was needed.
 | 256 | The fallback may repeat the day. | The scaled-down fallback is yesterday's day made lighter, and it repeats the dungeon on purpose so the world does not go dark. The anti-repetition is about the model's new content, so the fallback is exempt from it and holds to every other rule. |
 | 257 | The root cause is named before the symptom. | When the model wrote one plan for two days, the second day was reported as missing and the error buried the reason. A plan written for another day is told so first: that is the root, and the rules of the day would only bury it. |
 | 258 | The world bible is written, not promised. | The stats, the sets and the lore were the AI's own inventions, and two of the three had no page. A file under a description that is empty is a lie the planner reads. The collection and the sets travel together in one file, and the lore holds the relics with the hint that says how each one is earned. |
+| 259 | One broken field is one broken field. | The world's repair trusted the shape of the collections it read, and a list that was not a list cost the user's levels, their days and their money. Every collection is read defensively now: the field is lost, the world is not. |
+| 260 | The days are repaired like the plans are. | The plans had a reader that filled in what a newer version added; the days did not, so a week written before the need tags came back with no need in it. `migrateDigest` reads a stored day back. |
+| 261 | A debounced save is a promise the platform does not always keep. | The world was written 400 ms after the last change, and the timer was still waiting when the user swiped the app away. The world is now written down when the app goes to the background. |
+| 262 | A refused write is said out loud. | The write used to fail in silence, so a device with a full storage looked like a normal day and lost the work. The write answers now, and Settings says what the answer is. |
 
 ---
 
@@ -692,7 +696,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 568 tests, 27 files, all passing. |
+| Engine | `npm test` | 579 tests, 27 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -712,16 +716,22 @@ Choices the documents did not specify, or where a lean was needed.
 | 25 | The last screens: `app/awakening.tsx`, `app/codex.tsx`, `app/vault.tsx`, `app/stat.tsx`, `app/question.tsx`, `app/settings.tsx`. UX, loading/empty/error states, accessibility, copy. | **Done.** B-323…B-334. |
 | 26 | The memory layer and the prompts: `src/memory/journal.ts`, `src/memory/compact.ts`, `src/ai/prompts/*` — does every prompt still teach every shape the schema accepts? | **Done.** B-335…B-352. The answer was "not always": two contingency effects the engine never runs, a missing bound, an override that was a prompt and not a rule, a safety floor that did not reach the sealed quests, a fallback that could fail its own validator, and a review that could add a wall of stats. |
 | 27 | The final conformance sweep: `docs/plan.md` §-by-§ and `docs/design.md` §16/§21 against the code, and the requirement tracker closed out. | **Done.** B-353…B-359. The answer was "not entirely": the dungeon escaped the anti-repetition, the Gate opened a set before the last one was finished, the profile, the needs map and the stats were seeded and never written, the stats never reached the prompt, the digest carried no need, a contingency rule could fire an interrupt during quiet hours, and the world bible held neither the sets nor the lore. |
+| 28 | The data-integrity pass: what the app writes to the device, what it reads back, and what it loses when the device says no. | **Done.** B-360…B-364. The answer was "more than expected": a day written before the need tags came back with no need, one broken field cost the whole world, the debounced save was dropped when the app went away, a refused write was swallowed in silence, and a memory file without a body took the map with it. |
 
 After pass 27 the code is as audited as static reading can make it. What
 remains is not another pass: the Kotlin compile, the on-device pass and the
 live-model runs are all blocked on hardware and tooling.
 
-**Pass 27 is the end of the static sweep.** Every section of `docs/plan.md`
-has a row in the tracker above, and every one of them is `done` or `deviated`
-with the reason written down. The two that are still open are open for the
-same reason and not for a missing implementation: §23 needs a human to judge
-plan quality, and design.md §21 needs a device.
+**Pass 27 closed the conformance sweep against `docs/plan.md` §-by-§.** Every
+section of `docs/plan.md` has a row in the tracker above, and every one of
+them is `done` or `deviated` with the reason written down. The two that are
+still open are open for the same reason and not for a missing implementation:
+§23 needs a human to judge plan quality, and design.md §21 needs a device.
+
+**Pass 28 is the data-integrity pass.** What the app writes to the device, what
+it reads back, and what it loses when the device says no. The world is the
+user's history; it is written down and read back as JSON, and both halves of
+that round trip are now repaired rather than trusted.
 
 ### The list
 
@@ -734,7 +744,7 @@ plan quality, and design.md §21 needs a device.
    build. The next step is one dispatch with `target: debug`.
 2. **The audit pass is finished.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 359 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 364 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen, and pass 27 closed
    the conformance sweep against `docs/plan.md` §-by-§. What is left is the
    on-device pass: the drag gestures, the morning flow, 130% font scale and
@@ -981,3 +991,7 @@ plan quality, and design.md §21 needs a device.
     check that `world/stats.md` holds the stats, that `world/codex.md` holds
     the sets and the collection, and that `world/lore.md` holds the relics
     with the hint that says how each one is earned.
+74. The world survives the session now. Clear a quest and swipe the app away
+    at once: the quest is still cleared when the app comes back. Fill the
+    device's storage, or turn the storage off, and check that Settings says
+    the app is not writing down.

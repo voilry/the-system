@@ -373,6 +373,11 @@ the history survives context loss.*
 | B-357 | engine/digest, engine/types | The digest carried no need, so the review could not balance the needs | Fixed |
 | B-358 | engine/world | A contingency rule could fire an interrupt during quiet hours | Fixed |
 | B-359 | ai/planner, memory/journal, state/store | The world bible held no sets and no lore | Fixed |
+| B-360 | engine/digest, state/persistence | A day written before the need tags came back with no need | Fixed |
+| B-361 | state/persistence | One broken field cost the whole world | Fixed |
+| B-362 | state/persistence, state/store | The debounced save was dropped when the app went away | Fixed |
+| B-363 | state/persistence, state/store, app/settings | A refused write was swallowed in silence | Fixed |
+| B-364 | memory/files | A memory file without a body took the map with it | Fixed |
 
 ---
 
@@ -8978,3 +8983,131 @@ and the weekly review, which reads the memory, sees them.
 **Verification.** `tests/codex.test.ts` — the prompt carries the sets, and
 the sets are on the page before anything is won from them. `tests/memory.test.ts`
 — the lore is written down.
+
+---
+
+## B-360 — A day written before the need tags came back with no need
+
+**File:** `src/engine/digest.ts`
+**Status:** Fixed
+
+**Symptom.** The digest gained the need the day served and the need each
+quest served (B-357). The stored days did not: the world is read back exactly
+as it was written, and the days in an existing install were written before
+those fields existed. The weekly review printed "need undefined · needs
+undefined" for every day of the week — the review that is supposed to check
+the balance of the needs, reading a week that says nothing about any need.
+
+**Root cause.** The digests were never repaired on the way back in. The plans
+were (`migratePlan`), the memory files were (`migrateMemory`), and the days
+were not.
+
+**Fix.** `migrateDigest` reads a stored day back: it fills in the need the
+day served and the need each quest served, gives every quest and every chain
+a state the engine owns, and keeps everything the older version wrote. A day
+without a date is not a day and is dropped; a day that cannot be read is one
+broken day, not a broken history.
+
+**Verification.** `tests/persistence.test.ts` — a day written before the
+tags came back with the need it did not have, a day with a state the engine
+does not own is read as "not done", and one broken day does not take the rest
+of the history with it.
+
+---
+
+## B-361 — One broken field cost the whole world
+
+**File:** `src/state/persistence.ts`
+**Status:** Fixed
+
+**Symptom.** The world is stored as one JSON blob and read back with a
+repair. The repair was defensive in most places and not in all of them: a
+`stats` field that came back in the wrong shape made the repair throw, the
+throw was caught, and the app started fresh. The user's levels, their days,
+their plans and their money were gone because one list was not a list.
+
+**Root cause.** The repair trusted the shape of the collections it read. The
+plans were read defensively (`migratePlans`); the other fields were not.
+
+**Fix.** Every collection in the world is read defensively now. A list that
+is not a list is an empty list; a map that is not a map is an empty map. The
+field is lost; the world is not. The stats and the codex are repaired field
+by field as well, so a stat without a delta or a relic without a glyph costs
+that stat and not the collection.
+
+**Verification.** `tests/persistence.test.ts` — a world whose stats came back
+in the wrong shape keeps its gold, its level and its days, and a history that
+is not a list is empty instead of a crash.
+
+---
+
+## B-362 — The debounced save was dropped when the app went away
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The world is written down 400 ms after the last change, and the
+timer is cleared when the effect is torn down or when the app is killed
+before it fires. The user cleared a quest and swiped the app away in the
+same breath: the quest was paid, the screen said so, and the world came back
+a day behind. The day's work was gone, and the app had said nothing.
+
+**Root cause.** A debounced save is a promise the platform does not always
+keep. Nothing wrote the world at the moment the app left the foreground.
+
+**Fix.** The app writes the world down when it goes to the background. The
+mirrors are read, not the render, so the flush writes the newest world and
+not the one the listener was set up with.
+
+**Verification.** The store flushes on the background transition. The write
+itself is covered by `tests/persistence.test.ts`.
+
+---
+
+## B-363 — A refused write was swallowed in silence
+
+**File:** `src/state/persistence.ts`
+**Status:** Fixed
+
+**Symptom.** `saveWorld` caught every error and told nobody. A device whose
+storage was full kept the app running and looked normal, and every change
+since the last good write was lost. The user had no way to know that the app
+was not keeping their day.
+
+**Root cause.** The write was "best effort" and the effort was invisible. The
+store had no way to ask whether the write had happened, because the answer
+was thrown away.
+
+**Fix.** The write answers. The store keeps the answer and Settings says it:
+"Storage — This device: Not saving", with the line "The device refused the
+last write. Nothing is being written down." The app keeps running when the
+write fails — that is not the reason to hide it.
+
+**Verification.** `tests/persistence.test.ts` — the write says when the
+device took it and when the device refused it.
+
+---
+
+## B-364 — A memory file without a body took the map with it
+
+**File:** `src/memory/files.ts`
+**Status:** Fixed
+
+**Symptom.** The memory files are read back from a JSON blob. A file whose
+body was missing reached the code that reads sections and split a string
+that was not there, and the map — the index every night is built on — went
+down with it.
+
+**Root cause.** The files were read as they were written, with no repair. A
+file without a path was not a file at all, and a file without a body was not
+a file the code could read.
+
+**Fix.** `repairMemory` reads the files back: a file without a path is
+dropped, a file without a body is an empty body, two files with the same
+path are one file, and the size is recomputed from the body. The file is
+kept, so the map still advertises it and the migration still gives it the
+sections the code writes to.
+
+**Verification.** `tests/persistence.test.ts` — a file without a body keeps
+its path and gets its sections, and a file without a path is dropped without
+taking the rest of the memory with it.

@@ -23,6 +23,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { AppState } from 'react-native';
 
 import type { ProviderSettings } from '../ai/client';
 import { providerReady } from '../ai/client';
@@ -124,6 +125,14 @@ export interface StoreValue {
   provider: ProviderSettings;
   /** Set while a planning call is in flight. */
   planning: boolean;
+  /**
+   * True when the device refused the last write.
+   *
+   * The app keeps running when the write fails, so the failure has to be
+   * said somewhere the user looks. Nothing is being written down, and the
+   * work of the session would be lost.
+   */
+  saveFailed: boolean;
   lastPlanResult?: PlannerResult;
   update: (updater: (state: WorldState) => WorldState) => void;
   setMemory: (updater: (files: MemoryFile[]) => MemoryFile[]) => void;
@@ -217,6 +226,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
   const [provider, setProviderState] = useState<ProviderSettings>(DEFAULT_PROVIDER);
   const [ready, setReady] = useState(false);
   const [planning, setPlanning] = useState(false);
+  // True when the device refused the last write. The app keeps running, but
+  // the day is not being written down, and the user has to be told.
+  const [saveFailed, setSaveFailed] = useState(false);
   // How many model calls are in flight. A flag would be cleared by whichever
   // call finished first, and the app would stop showing the planning state
   // while another call was still running.
@@ -280,10 +292,37 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
   useEffect(() => {
     if (!ready) return;
     const handle = setTimeout(() => {
-      void saveWorld(state, memory);
+      void saveWorld(state, memory).then((ok) => {
+        // The device refused the write. The app keeps running, but nothing
+        // is being written down, and the user has to be told.
+        setSaveFailed(!ok);
+      });
     }, 400);
     return () => clearTimeout(handle);
   }, [state, memory, ready]);
+
+  /**
+   * Write the world down when the app goes to the background.
+   *
+   * The save above is debounced, and a debounced save is a promise the app
+   * does not always keep: the timer is still waiting when the user swipes
+   * the app away, and Android can kill the process before it fires. The
+   * last change of the session — a cleared quest, a closed day — is then
+   * gone, and the world comes back a day behind.
+   *
+   * The mirrors are read, not the render: the flush writes the newest world,
+   * not the one this effect was set up with.
+   */
+  useEffect(() => {
+    if (!ready) return undefined;
+    const subscription = AppState.addEventListener('change', (status) => {
+      if (status === 'active') return;
+      void saveWorld(stateRef.current, memoryRef.current).then((ok) => {
+        setSaveFailed(!ok);
+      });
+    });
+    return () => subscription.remove();
+  }, [ready]);
 
   /**
    * Apply an updater to the world.
@@ -1073,8 +1112,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
   }, [ready, provider, state.profile.onboarded, state.profile.distilledAt, actions]);
 
   const value = useMemo<StoreValue>(
-    () => ({ state, memory, ready, provider, planning, lastPlanResult, update, setMemory, setProvider, actions }),
-    [state, memory, ready, provider, planning, lastPlanResult, update, setMemory, setProvider, actions],
+    () => ({ state, memory, ready, provider, planning, saveFailed, lastPlanResult, update, setMemory, setProvider, actions }),
+    [state, memory, ready, provider, planning, saveFailed, lastPlanResult, update, setMemory, setProvider, actions],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

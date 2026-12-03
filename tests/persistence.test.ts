@@ -17,12 +17,14 @@ const devices = vi.hoisted(() => ({
   ordinary: new Map<string, string>(),
   secure: new Map<string, string>(),
   secureBroken: false,
+  ordinaryBroken: false,
 }));
 
 vi.mock('@react-native-async-storage/async-storage', () => ({
   default: {
     getItem: vi.fn(async (key: string) => devices.ordinary.get(key) ?? null),
     setItem: vi.fn(async (key: string, value: string) => {
+      if (devices.ordinaryBroken) throw new Error('the storage is full');
       devices.ordinary.set(key, value);
     }),
     removeItem: vi.fn(async (key: string) => {
@@ -30,6 +32,7 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
     }),
     multiGet: vi.fn(async () => [...devices.ordinary.entries()]),
     multiSet: vi.fn(async (entries: Array<[string, string]>) => {
+      if (devices.ordinaryBroken) throw new Error('the storage is full');
       for (const [key, value] of entries) devices.ordinary.set(key, value);
     }),
     multiRemove: vi.fn(async (keys: string[]) => {
@@ -53,8 +56,10 @@ vi.mock('expo-secure-store', () => ({
   }),
 }));
 
-import { loadProviderSettings, loadWorld, saveProviderSettings } from '../src/state/persistence';
+import { loadProviderSettings, loadWorld, saveProviderSettings, saveWorld } from '../src/state/persistence';
 import { createWorld } from '../src/engine/world';
+import { migrateDigest, migrateDigests } from '../src/engine/digest';
+import { createMemoryFiles } from '../src/memory/files';
 
 const PROVIDER_KEY = 'the-system/provider/v1';
 const API_KEY_NAME = 'the_system_api_key';
@@ -64,6 +69,7 @@ const MEMORY_KEY = 'the-system/memory/v1';
 describe('the world on the device', () => {
   beforeEach(() => {
     devices.ordinary.clear();
+    devices.ordinaryBroken = false;
     devices.secure.clear();
     devices.secureBroken = false;
   });
@@ -101,11 +107,177 @@ describe('the world on the device', () => {
 
     expect(await loadWorld()).toBeNull();
   });
+
+  it('keeps the world when one field of it is broken', async () => {
+    // One broken field is one broken field. A world whose stats came back
+    // in the wrong shape used to cost the whole world: the levels, the
+    // days and the money with it.
+    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    world.economy.gold = 500;
+    const broken = { ...world, stats: { not: 'a list' } } as unknown as typeof world;
+    devices.ordinary.set(WORLD_KEY, JSON.stringify(broken));
+    devices.ordinary.set(MEMORY_KEY, JSON.stringify([]));
+
+    const bundle = await loadWorld();
+
+    expect(bundle).not.toBeNull();
+    expect(bundle?.world.economy.gold).toBe(500);
+    expect(bundle?.world.stats).toEqual([]);
+  });
+
+  it('keeps the world when a day of it is broken', async () => {
+    // A history that is not a list used to reach the code that reads the
+    // days and crash there.
+    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const broken = { ...world, history: 'not a list' } as unknown as typeof world;
+    devices.ordinary.set(WORLD_KEY, JSON.stringify(broken));
+
+    const bundle = await loadWorld();
+
+    expect(bundle).not.toBeNull();
+    expect(bundle?.world.history).toEqual([]);
+  });
+
+  it('repairs a day that was written before the need tags existed', async () => {
+    // plan.md 10.4 — the review checks the balance of the needs, and a day
+    // written before the tag existed cannot say which need it served.
+    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    world.history = [
+      {
+        date: '2026-01-01',
+        dayType: 'normal',
+        focus: 'A day.',
+        daysMissed: 0,
+        quests: [
+          {
+            questId: 'q1',
+            title: 'Morning run',
+            state: 'completed',
+            predicted: 0.8,
+            actual: 1,
+          },
+        ],
+        dungeons: [],
+        rewards: { xp: 40, gold: 20, keys: 1 },
+        penalties: { xp: 0, gold: 0, rankDrop: false },
+      },
+    ] as unknown as typeof world.history;
+    devices.ordinary.set(WORLD_KEY, JSON.stringify(world));
+
+    const bundle = await loadWorld();
+
+    expect(bundle?.world.history[0]?.focusNeed).toBe('unstated');
+    expect(bundle?.world.history[0]?.quests[0]?.needTag).toBe('unstated');
+  });
+
+  it('keeps a memory file whose body went missing', async () => {
+    // A file without a body is an empty body. The file stays, so the map
+    // still advertises it, and the migration gives it the sections the code
+    // writes to.
+    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    devices.ordinary.set(WORLD_KEY, JSON.stringify(world));
+    devices.ordinary.set(
+      MEMORY_KEY,
+      JSON.stringify([{ path: 'user/profile.md', description: 'Who the user is' }]),
+    );
+
+    const bundle = await loadWorld();
+
+    const profile = bundle?.memory.find((file) => file.path === 'user/profile.md');
+    expect(profile?.body).toContain('## goals');
+    expect(profile?.size).toBe(profile?.body.length);
+  });
+
+  it('drops a memory file without a path', async () => {
+    // A file without a path is not a file. It is dropped, and the rest of
+    // the memory is untouched.
+    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    devices.ordinary.set(WORLD_KEY, JSON.stringify(world));
+    devices.ordinary.set(
+      MEMORY_KEY,
+      JSON.stringify([
+        { description: 'No path', body: 'text' },
+        { path: 'user/profile.md', description: 'Who the user is', body: '## goals\n' },
+      ]),
+    );
+
+    const bundle = await loadWorld();
+
+    expect(bundle?.memory.some((file) => file.description === 'No path')).toBe(false);
+    expect(bundle?.memory.some((file) => file.path === 'user/profile.md')).toBe(true);
+  });
+});
+
+describe('the digests on the device', () => {
+  it('drops a day without a date', () => {
+    expect(migrateDigest({ focus: 'A day.' })).toBeNull();
+  });
+
+  it('keeps what a day wrote and fills in what it did not', () => {
+    const digest = migrateDigest({
+      date: '2026-01-01',
+      dayType: 'normal',
+      focus: 'A day.',
+      quests: [{ questId: 'q1', title: 'Run', state: 'completed', predicted: 0.8, actual: 1 }],
+      dungeons: [{ dungeonId: 'd1', name: 'The Hall', state: 'cleared', floorsCleared: 2, floorsTotal: 2 }],
+      rewards: { xp: 40, gold: 20, keys: 1 },
+      penalties: { xp: 5, gold: 0, rankDrop: false },
+    });
+    expect(digest?.date).toBe('2026-01-01');
+    expect(digest?.focus).toBe('A day.');
+    expect(digest?.focusNeed).toBe('unstated');
+    expect(digest?.quests[0]?.needTag).toBe('unstated');
+    expect(digest?.quests[0]?.state).toBe('completed');
+    expect(digest?.dungeons[0]?.theme).toBe('');
+    expect(digest?.rewards.xp).toBe(40);
+  });
+
+  it('reads a day whose state is not a state the engine owns', () => {
+    const digest = migrateDigest({
+      date: '2026-01-01',
+      quests: [{ questId: 'q1', title: 'Run', state: 'invented' }],
+      dungeons: [{ dungeonId: 'd1', name: 'The Hall', state: 'invented' }],
+    });
+    // A state code does not own is not applied. A day that cannot be read
+    // as "not done" is read as "not done".
+    expect(digest?.quests[0]?.state).toBe('declined');
+    expect(digest?.dungeons[0]?.state).toBe('collapsed');
+  });
+
+  it('drops one broken day and keeps the rest of the history', () => {
+    const digests = migrateDigests([
+      { date: '2026-01-01', focus: 'One.' },
+      { focus: 'No date.' },
+      { date: '2026-01-03', focus: 'Three.' },
+    ]);
+    expect(digests.map((digest) => digest.date)).toEqual(['2026-01-01', '2026-01-03']);
+  });
+});
+
+describe('the write to the device', () => {
+  beforeEach(() => {
+    devices.ordinary.clear();
+    devices.ordinaryBroken = false;
+  });
+
+  it('says when the device took the write', async () => {
+    const ok = await saveWorld(createWorld(Date.UTC(2026, 0, 1, 7, 0)), createMemoryFiles(0));
+    expect(ok).toBe(true);
+  });
+
+  it('says when the device refused the write', async () => {
+    // The app keeps running when the write fails, so the failure has to be
+    // said somewhere the user looks. Nothing is being written down.
+    devices.ordinaryBroken = true;
+    const ok = await saveWorld(createWorld(Date.UTC(2026, 0, 1, 7, 0)), createMemoryFiles(0));
+    expect(ok).toBe(false);
+  });
 });
 
 describe('the provider settings on the device', () => {
   beforeEach(() => {
     devices.ordinary.clear();
+    devices.ordinaryBroken = false;
     devices.secure.clear();
     devices.secureBroken = false;
   });
