@@ -12,11 +12,11 @@
 import { router } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Button } from '../src/components/Button';
 import { Core } from '../src/components/core/Core';
 import { Input } from '../src/components/Forms';
+import { Rise } from '../src/components/motion';
 import { Numeral } from '../src/components/Surfaces';
 import { Chip } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
@@ -166,7 +166,7 @@ export default function CompleteDayScreen(): React.ReactElement {
     <KeyboardAvoidingView behavior="padding" style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {phase === 'closing' ? (
-          <Animated.View entering={FadeIn.duration(400)} style={styles.closing}>
+          <Rise speed="spatial-slow" style={styles.closing}>
             <Core
               state="closing"
               rank={state.economy.rank}
@@ -176,7 +176,7 @@ export default function CompleteDayScreen(): React.ReactElement {
             <Text variant="display-l" align="center">
               Ending the day.
             </Text>
-          </Animated.View>
+          </Rise>
         ) : null}
 
         {phase !== 'closing' ? (
@@ -191,7 +191,7 @@ export default function CompleteDayScreen(): React.ReactElement {
             </View>
 
             {phase !== 'tally' ? (
-              <Animated.View entering={FadeIn.duration(260)} style={styles.rewards}>
+              <Rise style={styles.rewards}>
                 <Numeral value={xpCount} unit="xp" tone="reward" size="display-l" glyph="xp" />
                 <Numeral value={goldCount} unit="gold" tone="reward" size="display-l" glyph="gold" />
                 <Numeral value={keysCount} unit="keys" tone="reward" size="display-l" glyph="key" />
@@ -200,11 +200,11 @@ export default function CompleteDayScreen(): React.ReactElement {
                     {best === 'critical' ? 'Critical roll.' : 'Bonus roll.'}
                   </Text>
                 ) : null}
-              </Animated.View>
+              </Rise>
             ) : null}
 
             {phase === 'debrief' || phase === 'planning' ? (
-              <Animated.View entering={FadeIn.duration(260)} style={styles.debrief}>
+              <Rise style={styles.debrief}>
                 <View style={styles.moodRow}>
                   {MOODS.map((option) => (
                     <Chip
@@ -222,11 +222,11 @@ export default function CompleteDayScreen(): React.ReactElement {
                   multiline={false}
                   style={styles.note}
                 />
-              </Animated.View>
+              </Rise>
             ) : null}
 
             {phase === 'planning' ? (
-              <Animated.View entering={FadeIn.duration(260)} style={styles.planning}>
+              <Rise style={styles.planning}>
                 <Core
                   state="planning"
                   rank={state.economy.rank}
@@ -236,7 +236,7 @@ export default function CompleteDayScreen(): React.ReactElement {
                 <Text variant="caption" color={colors['text-3']} align="center">
                   {planning ? 'Writing the next day.' : stranded ? 'No plan yet.' : 'Ready.'}
                 </Text>
-              </Animated.View>
+              </Rise>
             ) : null}
           </View>
         ) : null}
@@ -262,7 +262,7 @@ export default function CompleteDayScreen(): React.ReactElement {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: colors.space,
+    backgroundColor: 'transparent',
   },
   scroll: {
     flexGrow: 1,

@@ -12,10 +12,10 @@
 import { useLocalSearchParams } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Button } from '../src/components/Button';
 import { Input, Sheet } from '../src/components/Forms';
+import { Rise } from '../src/components/motion';
 import { Ranking } from '../src/components/Ranking';
 import { SliderAnswer } from '../src/components/SliderAnswer';
 import { Text } from '../src/components/Text';
@@ -98,7 +98,7 @@ export default function QuestionScreen(): React.ReactElement {
           screen, and the user would be stuck in a card they cannot
           finish. */}
       <Sheet visible onClose={skip} scroll>
-        <Animated.View entering={FadeIn.duration(220)} style={styles.body}>
+        <Rise style={styles.body}>
           <Text variant="display-m">{card.prompt}</Text>
 
           <View style={styles.controls}>
@@ -226,7 +226,7 @@ export default function QuestionScreen(): React.ReactElement {
               Skip
             </Text>
           </Pressable>
-        </Animated.View>
+        </Rise>
       </Sheet>
     </View>
   );

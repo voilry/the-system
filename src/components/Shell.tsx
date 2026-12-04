@@ -17,12 +17,12 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useSharedValue,
-  withTiming,
 } from 'react-native-reanimated';
 
+import { onTouch } from '../services/touch';
+import { fade } from '../theme/transitions';
 import { colors, margins, radii, sizes, spacing } from '../theme/tokens';
 import { Glyph, type GlyphName } from './Glyph';
 import { Text } from './Text';
@@ -30,19 +30,15 @@ import { Text } from './Text';
 export interface ScreenProps {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
-  /** Show the soft ember glow behind the Core. */
-  glow?: boolean;
   /** Extra bottom padding so the dock never covers content. */
   withDock?: boolean;
 }
 
-export function Screen({ children, style, glow = false, withDock = true }: ScreenProps): React.ReactElement {
+export function Screen({ children, style, withDock = true }: ScreenProps): React.ReactElement {
   const insets = useSafeAreaInsets();
 
   return (
     <View style={[styles.screen, style]}>
-      <View style={styles.backdropTop} pointerEvents="none" />
-      {glow ? <View style={styles.glow} pointerEvents="none" /> : null}
       <View
         style={[
           styles.content,
@@ -102,17 +98,21 @@ export function Dock({ active, onSelect }: DockProps): React.ReactElement {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const wake = () => {
-    opacity.value = withTiming(1, { duration: 160 });
+    opacity.value = fade(1, 160);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      opacity.value = withTiming(0.3, { duration: 400, easing: Easing.out(Easing.quad) });
+      opacity.value = fade(0.3, 400);
     }, 3000);
   };
 
   useEffect(() => {
     wake();
+    // A touch anywhere in the app brings the dock back. It faded because
+    // the user walked away from it; the user is here now.
+    const stop = onTouch(wake);
     return () => {
       if (timer.current) clearTimeout(timer.current);
+      stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -162,26 +162,7 @@ export function Dock({ active, onSelect }: DockProps): React.ReactElement {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: colors.space,
-  },
-  backdropTop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: '46%',
-    backgroundColor: colors['space-lift'],
-    opacity: 0.9,
-  },
-  glow: {
-    position: 'absolute',
-    top: '18%',
-    alignSelf: 'center',
-    width: 320,
-    height: 320,
-    borderRadius: 160,
-    backgroundColor: colors.ember,
-    opacity: 0.08,
+    backgroundColor: 'transparent',
   },
   content: {
     flex: 1,

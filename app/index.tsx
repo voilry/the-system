@@ -10,11 +10,12 @@ import { router, useIsFocused } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
 import { Button } from '../src/components/Button';
-import { Core, useReduceMotion } from '../src/components/core/Core';
+import { Core } from '../src/components/core/Core';
+import { useReducedMotion } from '../src/hooks/useReducedMotion';
 import { Moment } from '../src/components/Moment';
+import { Rise, RollingText } from '../src/components/motion';
 import { Dock, Screen, routeFor } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
 import {
@@ -29,6 +30,7 @@ import { clearPendingUnlock, markPlanRevealShown } from '../src/engine/world';
 import { useAppLifecycle } from '../src/hooks/useAppLifecycle';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
+import { type as typeScale } from '../src/theme/typography';
 
 /**
  * How long after the day opens the Plan reveal still plays.
@@ -52,7 +54,7 @@ const CARD_DWELL_MS = 45_000;
 export default function SpaceScreen(): React.ReactElement {
   const { state, actions, ready, update } = useStore();
   const { width } = useWindowDimensions();
-  const reducedMotion = useReduceMotion();
+  const reducedMotion = useReducedMotion();
   const [context, setContext] = useState<string | undefined>(undefined);
   // The date the plan was last asked for. One attempt per day.
   const attemptedRef = useRef<string | undefined>(undefined);
@@ -202,7 +204,7 @@ export default function SpaceScreen(): React.ReactElement {
   }, []);
 
   return (
-    <Screen glow={view.coreState !== 'resting'}>
+    <Screen>
       <View style={styles.captionSlot}>
         {view.caption ? (
           <Text variant="caption" color={colors['text-3']}>
@@ -212,11 +214,7 @@ export default function SpaceScreen(): React.ReactElement {
       </View>
 
       <View style={styles.center}>
-        <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(150)} style={styles.lineSlot}>
-          <Text variant="display-l" align="center">
-            {view.line}
-          </Text>
-        </Animated.View>
+        <RollingText text={view.line} style={styles.lineSlot} />
 
         <GestureDetector gesture={swipeUp}>
           <View style={styles.coreSlot}>
@@ -234,22 +232,22 @@ export default function SpaceScreen(): React.ReactElement {
         </GestureDetector>
 
         {context ? (
-          <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)}>
+          <Rise trigger={context}>
             <Text variant="caption" color={colors['text-3']} align="center">
               {context}
             </Text>
-          </Animated.View>
+          </Rise>
         ) : null}
       </View>
 
       <View style={styles.actionSlot}>
         {view.action !== 'none' ? (
-          <Animated.View entering={FadeIn.duration(220)}>
+          <Rise trigger={view.actionLabel}>
             <PrimaryAction
               label={view.actionLabel}
               onPress={primary}
             />
-          </Animated.View>
+          </Rise>
         ) : null}
       </View>
 
@@ -298,6 +296,10 @@ const styles = StyleSheet.create({
   },
   lineSlot: {
     maxWidth: 320,
+    // The line has room for two lines whether it uses one or two, so the
+    // Core never moves when the words change.
+    height: typeScale['display-l'].lineHeight * 2,
+    justifyContent: 'flex-end',
   },
   coreSlot: {
     alignItems: 'center',

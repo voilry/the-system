@@ -87,7 +87,7 @@ Every file, with a one-line purpose.
 | `vitest.config.ts` | Node-environment test runner for the pure engine. |
 | `.gitignore` | Ignores node_modules, the generated `android/`, build output, secrets. |
 | `.gitattributes` | Normalises the line endings to LF so the generated Android project is identical on every machine. |
-| `assets/` | The icon, the splash image and the Android adaptive icons. |
+| `assets/` | The icon, the splash image, the Android adaptive icons and `grain.png`, the generated background grain tile. |
 | `index.ts` | Not used. `expo-router/entry` is the entry point. |
 
 ### `docs/`
@@ -128,6 +128,8 @@ Every file, with a one-line purpose.
 | `src/theme/tokens.ts` | Colour, spacing, radius, component sizes, rarity colours. |
 | `src/theme/springs.ts` | Material 3 Expressive spring tokens and the ratio→damping conversion. |
 | `src/theme/typography.ts` | Font families, files, the type scale. |
+| `src/theme/motion.ts` | The motion rules: the rise distance, the exit length, the stagger cap and the Core's glow. No renderer beside them, so the rules can be tested. |
+| `src/theme/transitions.ts` | The transitions: the fade that plays even under reduced motion, and the exit every screen uses. |
 | `src/theme/index.ts` | Re-exports the theme. |
 
 ### `src/engine/` — the pure, testable brain-side rules
@@ -194,6 +196,7 @@ Every file, with a one-line purpose.
 | `src/services/signals.ts` | Reads the usage and health digests when the day closes. The usage window is the day itself. |
 | `src/services/interrupts.ts` | Delivers an interrupt: native overlay, then route, with the notification beside the route and never in front of it. |
 | `src/services/navigation.ts` | The one way out of a screen: back when there is history, the Space when there is not. |
+| `src/services/touch.ts` | The touch bus: every touch in the app, so the dock can hear the user come back to the screen. |
 
 ### `src/components/` — the design system
 
@@ -205,7 +208,10 @@ Every file, with a one-line purpose.
 | `src/components/Forms.tsx` | Input and bottom sheet. The sheet carries its own gesture root. The field carries its own accessible name; the floating label is a picture of it. |
 | `src/components/Ranking.tsx` | The ranking answer: 56-pixel pills, drag to reorder, the handle only while dragging. |
 | `src/components/SliderAnswer.tsx` | The slider answer: a thick pill track, a bone thumb, drag to set the value. |
-| `src/components/Shell.tsx` | The screen shell and the floating dock. The dock owns the route map. |
+| `src/components/Shell.tsx` | The screen shell and the floating dock. The dock owns the route map and listens to the touch bus. |
+| `src/components/Background.tsx` | The background: one Skia canvas with the gradient and the tiled grain, drifting slowly and pausing when the app goes away. |
+| `src/components/Glow.tsx` | The soft ember glow behind the Core: a radial gradient, not a disc. |
+| `src/components/motion.tsx` | The shared entrances: the rise every screen uses, and the System line that rolls when it changes. |
 | `src/components/Glyph.tsx` | Solid filled SVG glyphs. |
 | `src/components/Moment.tsx` | The three-beat moment choreography. It ends once: the callbacks are read through refs, and a skip takes the timers back. It owns the haptic of the moment, so no screen plays one of its own. |
 | `src/components/core/Core.tsx` | The Core: Skia morph, breathing, liquid fill, interaction. A button on the Space, a picture of the System everywhere else. |
@@ -220,6 +226,7 @@ Every file, with a one-line purpose.
 | `src/domain/lines.ts` | The System's own lines: the interrupt line, written by the plan or derived from the condition. |
 | `src/domain/currency.ts` | The amounts in plain text, for the overlay and the notification: "40 xp · 20 gold · 1 key". |
 | `src/hooks/useCountUp.ts` | The count-up used by the ceremony numerals. Takes a delay so the rewards line up one after another. |
+| `src/hooks/useReducedMotion.ts` | The one reader of the system's reduce-motion setting. The Core, the moment and the background all answer it here. |
 | `src/hooks/useAppLifecycle.ts` | Notifications, auto-run, expiry, missed days, interrupt delivery, the wake triggers. |
 | `src/hooks/useSignalSync.ts` | Reads the system permissions when the app comes back to the foreground. |
 | `src/native/index.ts` | The typed bridge to the Kotlin `SystemNative` module. |
@@ -270,6 +277,14 @@ Every file, with a one-line purpose.
 | `tests/persistence.test.ts` | What survives on the device: the provider settings, the key, and a secure store that cannot be reached. |
 | `tests/planner.test.ts` | The nightly call: which plan belongs to which day, what the retry prompt carries, and what a thrown-away attempt leaves behind. |
 | `tests/prompts.test.ts` | The seam between the prompts and the schemas: every contingency effect, every card type, every bound the code enforces is taught, and the number in the prompt is the number in the engine. |
+| `tests/motion.test.ts` | The motion rules: the stagger stops after six items, the exit is quicker than the entrance, and the Core carries the glow its state asks for. |
+| `tests/touch.test.ts` | The touch bus: every listener hears, a listener that walked away stops hearing, and one broken listener does not silence the others. |
+
+### `scripts/`
+
+| Path | Purpose |
+|---|---|
+| `scripts/generate-grain.mjs` | Writes the background grain tile. A fixed seed, a hand-rolled PNG encoder, so the file is the same on every build and can be regenerated at any time. |
 
 ### CI
 
@@ -351,16 +366,16 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 1. Design intent | done | One living thing per screen, motion with weight, restraint. |
 | 2. References taken | done | Warm near-black, bone, solid soft shapes, one accent, big type. |
 | 3. The laws | done | No borders, no all caps, one focal point, 40% empty, fills not frames, dark only, springs everywhere. |
-| 4. Colour | done | The exact palette in `tokens.ts`; clay only for stakes. |
+| 4. Colour | done | The exact palette in `tokens.ts`; clay only for stakes. The background is the design's background: a vertical gradient from space-lift to space, a faint film grain at 3.5%, and a soft ember radial glow behind the Core at 6 to 12%. |
 | 5. Typography | done | Bricolage Grotesque and Figtree, the exact scale, sentence case. |
 | 6. Shape and surfaces | done | Pebble, pill, arch, circle; the radius scale; tone-based elevation. |
 | 7. Space and layout | done | Base unit 4, 24dp margins, edge-to-edge, 48/56dp targets. |
-| 8. Motion | done | The spring token table, press scale, entrances, exits, reduced motion. |
+| 8. Motion | done | The spring token table, press scale, entrances, exits, reduced motion. Every entrance is drawn by the app, so it rises while it fades and a reduced-motion user gets a fade instead of a cut. The progress fill and the switch track move on springs. The ambient motion — the Core's breathing and the background's drift — stops when the app is backgrounded or the system asks for less motion. |
 | 9. Haptics and sound | done | Haptics on by default with the documented mapping, all routed through `src/services/haptics.ts` so the Settings switch works. The table is followed line by line now: one player per event (the moment owns the haptic of the moment), a heavy impact then a success for a rank up, a cleared boss and a rare-or-better reveal, a ticking hold at the Gate, a warning only when an interrupt is actually waiting. Sound is optional in v1: the app ships silent and offers no toggle. **Deviation** — logged in section 5. |
-| 10. The Core | done | Skia morph by interpolated points, liquid fill, breathing, rank forms, tap and hold. The Core is a button only on the Space, where it is the primary action; everywhere else it is a picture of the System that says what it is and does not pretend to be pressable. |
-| 11. The Space | done | Core, one line, one action, the dock, one optional caption. |
+| 10. The Core | done | Skia morph by interpolated points, liquid fill, breathing, rank forms, tap and hold. The Core is a button only on the Space, where it is the primary action; everywhere else it is a picture of the System that says what it is and does not pretend to be pressable. It carries its own glow — 6% while it idles, 12% on a boss day, none when the user is resting — and it breathes only while it is in front of the user. |
+| 11. The Space | done | Core, one line, one action, the dock, one optional caption. The line rolls when it changes, and the dock comes back on any touch in the app, not only on a touch of the dock itself. |
 | 12. Navigation | done | Four destinations in a floating dock; details open as sheets or takeovers. |
-| 13. Components | done | Button, chip, shape card, sheet, input, question chips, numeral, progress, notice, switch. The ranking and the slider answers are their own components: 56-pixel pills, a dragged thumb on a thick track. |
+| 13. Components | done | Button, chip, shape card, sheet, input, question chips, numeral, progress, notice, switch. A pressed button scales and darkens one tone. The progress fill is sprung. The switch track changes colour as the thumb travels. The field is 56 tall and its label is the placeholder, shrinking upward on focus. The sheet rises into place on the spatial-default spring. The notice rises in, holds two and a half seconds and leaves. The ranking and the slider answers are their own components: 56-pixel pills, a dragged thumb on a thick track, and a fill that moves with the thumb. |
 | 14. Iconography | done | Solid filled glyphs, 24dp grid, no emoji. |
 | 15.1 Space | done | `app/index.tsx`. One line, one action, one quiet extra. The action is always the one that matters: a running quest, an accepted one, an offered one, the close of a day that is ready — and the close of a day the user left open, which is the only way out when the new day's plan is waiting. Before the wake time, with the plan written and held for the morning, the Space says it is waiting for the morning instead of saying that nothing is scheduled. |
 | 15.2 Today | done | `app/today.tsx`. The floors, the sealed quests that were revealed, an honest line when the day runs on pre-written content, and a line when the day was rewritten mid-flight. A floor's screen-reader label carries its state. The empty state names the state it is in: a plan waiting for the morning, a day still open, or no plan at all. The biggest floor is the one the engine will clear the chain on — the screen asks the engine, so the two cannot disagree. |
@@ -654,6 +669,21 @@ Choices the documents did not specify, or where a lean was needed.
 | 260 | The days are repaired like the plans are. | The plans had a reader that filled in what a newer version added; the days did not, so a week written before the need tags came back with no need in it. `migrateDigest` reads a stored day back. |
 | 261 | A debounced save is a promise the platform does not always keep. | The world was written 400 ms after the last change, and the timer was still waiting when the user swiped the app away. The world is now written down when the app goes to the background. |
 | 262 | A refused write is said out loud. | The write used to fail in silence, so a device with a full storage looked like a normal day and lost the work. The write answers now, and Settings says what the answer is. |
+| 263 | The dock listens to the whole app. | design.md 11.4 says the dock returns on touch. The dock could only hear a touch on itself, which is the one thing the user cannot do once the dock has faded. A touch bus carries every touch in the app, and the root layout reports them. |
+| 264 | The Core breathes only in front of the user. | design.md 8.4 pauses the ambient motion when the app is backgrounded or the screen is not focused. The breathing loop was started once and never stopped, so the battery paid for motion nobody could see. |
+| 265 | A press darkens the fill, not the label. | design.md 13.1 asks for a press that scales to 0.96 and darkens one tone. A veil over the fill darkens every tone by the same amount and leaves the shape, the label and the caret exactly where they were. |
+| 266 | The progress fill is sprung, and it is the calm spring. | design.md 8 asks for spring physics, not tweened curves. A bar that overshoots its own value is lying about the value, so the fill moves on the non-bouncy spring. |
+| 267 | The switch's track is interpolated, not switched. | The colour was read out of the animated value with a comparison, which is a step: the track blinked halfway through the thumb's travel. The colour now travels with the thumb. |
+| 268 | The background is one Skia canvas. | design.md 4.4 asks for a gradient and a grain; design.md 17 asks for one canvas for the ambient layers. A plain view cannot hold a gradient, and the old background was a flat rectangle with a hard-edged rectangle on top of it. |
+| 269 | The grain tile is generated, not drawn. | A noise texture cannot be drawn by hand and cannot be checked by eye. `scripts/generate-grain.mjs` writes it from a fixed seed with a hand-rolled PNG encoder, so the file is reproducible, small and the same on every build. |
+| 270 | The background drifts. | design.md 8.4 says the grain drifts over twelve to twenty seconds. The canvas is a little larger than the screen and moves across it; the gradient moves with it, which nobody can see. The drift stops when the app goes to the background or the system asks for less motion. |
+| 271 | One entrance, drawn by the app. | design.md 8.3 asks for elements that rise while they fade in. The platform's layout animations need a builder that hardcodes its own spring, and under reduced motion they cut instead of fading. The app draws its own entrance, so the theme's spring tokens are the ones that move it and a reduced-motion user gets a fade. |
+| 272 | The stagger stops after six items. | design.md 8.3 caps the stagger at six items and the whole entrance under six hundred milliseconds. A list of twenty floors must not take four seconds to arrive. |
+| 273 | The field is 56 tall and the label is its placeholder. | design.md 13.5 says the label is the placeholder text and shrinks upward on focus. The field borrowed the secondary button's height and laid the label above the text as a heading. The label now lives inside the field; the letter field keeps its heading, because a letter's label is not a placeholder. |
+| 274 | The sheet is drawn by the app, not by the platform. | design.md 13.4 asks for a sheet that opens with spatial-default. The platform's `animationType="fade"` faded the card in flat. The modal is silent now and the sheet rises into place on the spring. |
+| 275 | The fill and the thumb are one value. | The slider's fill was drawn from the React value and the thumb from the animated one, so the bar and the thumb could disagree for a moment. Both read the same shared value. |
+| 276 | The fades are exempt from the reduced-motion setting. | design.md 8.6 replaces motion with 200ms fades. Reanimated's global reduced-motion mode jumps every animation to its end value, the fades included, which is why the fades carry `reduceMotion: ReduceMotion.Never` and the movements do not. |
+| 277 | The reduce-motion setting is read in one place. | The Core, the moment and the background all have to answer it the same way, so `src/hooks/useReducedMotion.ts` is the one reader. |
 
 ---
 
@@ -696,7 +726,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 579 tests, 27 files, all passing. |
+| Engine | `npm test` | 593 tests, 29 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -717,8 +747,9 @@ Choices the documents did not specify, or where a lean was needed.
 | 26 | The memory layer and the prompts: `src/memory/journal.ts`, `src/memory/compact.ts`, `src/ai/prompts/*` — does every prompt still teach every shape the schema accepts? | **Done.** B-335…B-352. The answer was "not always": two contingency effects the engine never runs, a missing bound, an override that was a prompt and not a rule, a safety floor that did not reach the sealed quests, a fallback that could fail its own validator, and a review that could add a wall of stats. |
 | 27 | The final conformance sweep: `docs/plan.md` §-by-§ and `docs/design.md` §16/§21 against the code, and the requirement tracker closed out. | **Done.** B-353…B-359. The answer was "not entirely": the dungeon escaped the anti-repetition, the Gate opened a set before the last one was finished, the profile, the needs map and the stats were seeded and never written, the stats never reached the prompt, the digest carried no need, a contingency rule could fire an interrupt during quiet hours, and the world bible held neither the sets nor the lore. |
 | 28 | The data-integrity pass: what the app writes to the device, what it reads back, and what it loses when the device says no. | **Done.** B-360…B-364. The answer was "more than expected": a day written before the need tags came back with no need, one broken field cost the whole world, the debounced save was dropped when the app went away, a refused write was swallowed in silence, and a memory file without a body took the map with it. |
+| 29 | The feel pass: design.md §4.4, §8, §9, §10, §11 and §13 — the background, the motion, the components and the dock, read against what the code actually draws. | **Done.** B-365…B-376. The answer was "not at all": the notice never left, the dock could only be woken by itself, the Core breathed behind the user's back, a pressed button did not darken, the progress bar was tweened, the switch blinked, the background was not the design's background, the entrances faded and never rose, the field was 52 tall, the sheet opened with a hard fade, the slider's fill jumped, and reduced motion took the fades with it. |
 
-After pass 27 the code is as audited as static reading can make it. What
+After pass 29 the code is as audited as static reading can make it. What
 remains is not another pass: the Kotlin compile, the on-device pass and the
 live-model runs are all blocked on hardware and tooling.
 
@@ -733,6 +764,11 @@ it reads back, and what it loses when the device says no. The world is the
 user's history; it is written down and read back as JSON, and both halves of
 that round trip are now repaired rather than trusted.
 
+**Pass 29 is the feel pass.** The background, the motion, the components and
+the dock, read against what the code actually draws. Nothing here changes what
+the app does; everything here changes how it feels to use. The rules live in
+the theme and are tested there, and the views use them.
+
 ### The list
 
 1. **The APK build is on hold at the user's request.** The current issues are
@@ -744,11 +780,12 @@ that round trip are now repaired rather than trusted.
    build. The next step is one dispatch with `target: debug`.
 2. **The audit pass is finished.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 364 findings so far. The static pass
-   against design.md §16 and §21 is done screen by screen, and pass 27 closed
-   the conformance sweep against `docs/plan.md` §-by-§. What is left is the
-   on-device pass: the drag gestures, the morning flow, 130% font scale and
-   reduced motion.
+   `docs/bugs.md` holds the full list, 376 findings so far. The static pass
+   against design.md §16 and §21 is done screen by screen, pass 27 closed the
+   conformance sweep against `docs/plan.md` §-by-§, and pass 29 read the
+   background, the motion and the components against design.md §4.4, §8, §10,
+   §11 and §13. What is left is the on-device pass: the drag gestures, the
+   morning flow, 130% font scale and reduced motion.
 3. **The mid-day rewrite is written but never exercised against a real
    model.** The engine, the budget, the merge and the prompt are tested with
    fakes. The first live run will show whether the rewrite prompt keeps the
@@ -995,3 +1032,23 @@ that round trip are now repaired rather than trusted.
     at once: the quest is still cleared when the app comes back. Fill the
     device's storage, or turn the storage off, and check that Settings says
     the app is not writing down.
+75. The background is the design's background now. Look at the Space: the top
+    of the screen is a shade lighter than the bottom, there is a grain over
+    it that you can only see if you look for it, and nothing else decorates
+    it. Leave the app open for half a minute: the grain drifts, and the Core
+    breathes with it.
+76. The motion is right now. Press a button: it shrinks and darkens. Open a
+    sheet: it rises into place. Switch a setting: the track changes colour
+    as the thumb travels. Drag the slider: the fill moves with the thumb.
+77. The dock is alive now. Leave the app alone for three seconds: the dock
+    fades. Touch anything at all — the screen, not the dock — and the dock
+    comes back.
+78. Reduced motion is honest now. Turn the system's reduce-motion setting on
+    and open the app: the elements fade in without rising, the Core stops
+    breathing, the background stops drifting, and the moment shows its words
+    without the burst.
+79. The field is right now. Tap into a field in Settings: the label shrinks
+    upward, the field lightens, the caret turns ember, and the field is the
+    height of one line and no more.
+80. The notice leaves now. Buy something in the Market: the confirmation
+    rises at the top, holds for two and a half seconds and goes.

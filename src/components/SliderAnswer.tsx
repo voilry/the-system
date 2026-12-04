@@ -151,6 +151,17 @@ export function SliderAnswer({
     transform: [{ translateX: position.value * Math.max(0, width) - THUMB / 2 }],
   }));
 
+  /**
+   * The fill moves with the thumb.
+   *
+   * The fill is the same value the thumb is showing. A fill that snaps to
+   * the new value while the thumb is still travelling is a bar that says
+   * one thing and a thumb that says another.
+   */
+  const fillStyle = useAnimatedStyle(() => ({
+    width: `${Math.max(0, Math.min(1, position.value)) * 100}%`,
+  }));
+
   const handleLayout = (event: LayoutChangeEvent) => {
     setWidth(event.nativeEvent.layout.width);
   };
@@ -172,7 +183,7 @@ export function SliderAnswer({
           }}
         >
           <View style={styles.track}>
-            <View style={[styles.fill, { width: `${Math.max(0, Math.min(1, percent)) * 100}%` }]} />
+            <Animated.View style={[styles.fill, fillStyle]} />
           </View>
           <Animated.View style={[styles.thumb, thumbStyle]} pointerEvents="none" />
         </View>

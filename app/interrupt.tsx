@@ -12,7 +12,6 @@ import React, { useCallback, useEffect, useMemo } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
   Easing,
-  FadeIn,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -20,6 +19,7 @@ import Animated, {
 
 import { Button } from '../src/components/Button';
 import { Core } from '../src/components/core/Core';
+import { Rise } from '../src/components/motion';
 import { CurrencyChip } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { planForSealedEvent } from '../src/domain/selectors';
@@ -132,14 +132,14 @@ export default function InterruptScreen(): React.ReactElement {
       <Animated.View style={[styles.ripple, rippleStyle]} pointerEvents="none" />
 
       <View style={styles.body}>
-        <Animated.View entering={FadeIn.duration(420)} style={styles.coreSlot}>
+        <Rise speed="spatial-slow" style={styles.coreSlot}>
           <Core
             state="interrupt"
             rank={state.economy.rank}
             size={Math.round(width * 0.42)}
             accessibilityLabel="Interrupt"
           />
-        </Animated.View>
+        </Rise>
 
         <Text variant="display-l" align="center">
           {systemLine}
@@ -188,7 +188,7 @@ export default function InterruptScreen(): React.ReactElement {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: colors.space,
+    backgroundColor: 'transparent',
     paddingHorizontal: spacing.x6,
     paddingTop: spacing.x16,
     paddingBottom: spacing.x12,

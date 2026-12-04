@@ -8,18 +8,19 @@
  * Fills, not frames. No borders anywhere.
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
+  interpolateColor,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
-  withTiming,
 } from 'react-native-reanimated';
 
 import { haptics } from '../services/haptics';
+import { fade } from '../theme/transitions';
 import { pressScale, spring } from '../theme/springs';
-import { colors, radii, sizes, spacing } from '../theme/tokens';
+import { colors, durations, radii, sizes, spacing } from '../theme/tokens';
 import { Glyph, type GlyphName } from './Glyph';
 import { Text } from './Text';
 
@@ -226,6 +227,17 @@ export function Numeral({
  * Progress (a thick pill track, never a hairline)
  * ------------------------------------------------------------------ */
 
+/**
+ * Progress is a fill, not a line.
+ *
+ * design.md 13.8 — "Progress is shown as the fill level of a shape ... or
+ * as a thick pill track at least 12dp tall. Never a hairline bar."
+ *
+ * The fill moves with a spring. design.md 8 — "The approach follows
+ * Material 3 Expressive: spring physics, not tweened curves" — and the
+ * spring that is used is the calm one, because a bar that overshoots its
+ * own value is lying about the value.
+ */
 export interface ProgressProps {
   /** 0..1 */
   value: number;
@@ -244,7 +256,7 @@ export function Progress({
   const width = useSharedValue(clamped);
 
   useEffect(() => {
-    width.value = withTiming(clamped, { duration: 220 });
+    width.value = withSpring(clamped, spring('spatial-calm'));
   }, [clamped, width]);
 
   const animatedStyle = useAnimatedStyle(() => ({
@@ -272,6 +284,17 @@ export interface SwitchProps {
   accessibilityLabel?: string;
 }
 
+/**
+ * The switch.
+ *
+ * design.md 13.10 — "Large pill switch (52 by 32), bone thumb, ember track
+ * when on."
+ *
+ * The track changes colour with the same spring that moves the thumb. A
+ * track that flips from one colour to the other halfway through the move
+ * is a switch that blinks; a track that changes as it travels is a switch
+ * that turns.
+ */
 export function Switch({ value, onChange, accessibilityLabel }: SwitchProps): React.ReactElement {
   const progress = useSharedValue(value ? 1 : 0);
 
@@ -280,7 +303,11 @@ export function Switch({ value, onChange, accessibilityLabel }: SwitchProps): Re
   }, [value, progress]);
 
   const trackStyle = useAnimatedStyle(() => ({
-    backgroundColor: progress.value > 0.5 ? colors.ember : colors['surface-3'],
+    backgroundColor: interpolateColor(
+      progress.value,
+      [0, 1],
+      [colors['surface-3'], colors.ember],
+    ),
   }));
 
   const thumbStyle = useAnimatedStyle(() => ({
@@ -314,33 +341,87 @@ export interface NoticeProps {
   message: string;
   tone?: 'reward' | 'stakes' | 'neutral';
   visible: boolean;
+  /** Called once the notice has left. */
+  onGone?: () => void;
 }
 
-export function Notice({ message, tone = 'reward', visible }: NoticeProps): React.ReactElement | null {
+/**
+ * A small floating pill at the top.
+ *
+ * design.md 13.9 — "A small floating pill at the top that rises in, holds
+ * 2.5 seconds and leaves. It never blocks input."
+ *
+ * The notice leaves on its own. It is not a line of text that stays on the
+ * screen until something else happens: it rises in, it holds, and it goes.
+ * The leave is a fade, not a cut — the old code took the notice off the
+ * screen the moment the parent said so, and the user never saw it go.
+ */
+export function Notice({
+  message,
+  tone = 'reward',
+  visible,
+  onGone,
+}: NoticeProps): React.ReactElement | null {
   const opacity = useSharedValue(0);
   const translate = useSharedValue(-12);
+  const [mounted, setMounted] = useState(false);
+  const timers = useRef<{
+    hold?: ReturnType<typeof setTimeout>;
+    leave?: ReturnType<typeof setTimeout>;
+  }>({});
+  const onGoneRef = useRef(onGone);
+  onGoneRef.current = onGone;
+  // Whether the notice was ever on the screen. A notice that was never
+  // shown has nothing to report when it leaves.
+  const shownRef = useRef(false);
+  // Whether the notice is on the screen right now. The ref is what the
+  // effect reads: the state is what the screen draws, and reading the
+  // state here would run the effect again every time the notice moved.
+  const mountedRef = useRef(false);
 
   useEffect(() => {
-    if (visible) {
-      opacity.value = withSpring(1, spring('effects-fast'));
-      translate.value = withSpring(0, spring('spatial-default'));
-      const timer = setTimeout(() => {
-        opacity.value = withTiming(0, { duration: 200 });
-        translate.value = withTiming(-12, { duration: 200 });
-      }, 2500);
-      return () => clearTimeout(timer);
+    const clear = () => {
+      clearTimeout(timers.current.hold);
+      clearTimeout(timers.current.leave);
+      timers.current = {};
+    };
+
+    const leave = () => {
+      opacity.value = fade(0, durations.reducedMotionMs);
+      translate.value = fade(-12, durations.reducedMotionMs);
+      timers.current.leave = setTimeout(() => {
+        mountedRef.current = false;
+        setMounted(false);
+        if (shownRef.current) onGoneRef.current?.();
+      }, durations.reducedMotionMs + 40);
+    };
+
+    if (!visible) {
+      // The notice leaves: it fades and slides away, and then it is gone.
+      clear();
+      if (mountedRef.current) leave();
+      return clear;
     }
-    opacity.value = withTiming(0, { duration: 200 });
-    translate.value = withTiming(-12, { duration: 200 });
-    return undefined;
-  }, [visible, opacity, translate]);
+
+    clear();
+    mountedRef.current = true;
+    setMounted(true);
+    shownRef.current = true;
+    opacity.value = withSpring(1, spring('effects-fast'));
+    translate.value = withSpring(0, spring('spatial-default'));
+
+    // It holds, and then it goes.
+    timers.current.hold = setTimeout(leave, durations.noticeHoldMs);
+
+    return clear;
+  }, [visible, message, opacity, translate]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,
     transform: [{ translateY: translate.value }],
   }));
 
-  if (!visible) return null;
+  if (!mounted) return null;
 
   const background =
     tone === 'reward' ? colors['ember-container'] : tone === 'stakes' ? colors['clay-container'] : colors['surface-2'];

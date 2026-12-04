@@ -12,14 +12,16 @@
 
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Glyph, type GlyphName } from '../src/components/Glyph';
 import { Sheet } from '../src/components/Forms';
+import { Rise } from '../src/components/motion';
 import { Text } from '../src/components/Text';
 import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
+import { staggerDelay } from '../src/theme/motion';
+import { leave } from '../src/theme/transitions';
 import type { Rarity } from '../src/engine/types';
 
 /** One cell of the grid: a pool item or an entry the user already won. */
@@ -99,7 +101,12 @@ export default function CodexScreen(): React.ReactElement {
           </View>
         ) : null}
         {sets.map(([setId, items], setIndex) => (
-          <Animated.View key={setId} entering={FadeIn.duration(220).delay(setIndex * 60)} style={styles.set}>
+          <Rise
+            key={setId}
+            delayMs={staggerDelay(setIndex, 60)}
+            exiting={leave()}
+            style={styles.set}
+          >
             <Text variant="title">{setName(setId, state.codexSets)}</Text>
             <View style={styles.grid}>
               {items.map((item) => {
@@ -134,7 +141,7 @@ export default function CodexScreen(): React.ReactElement {
                 );
               })}
             </View>
-          </Animated.View>
+          </Rise>
         ))}
       </ScrollView>
 
@@ -174,7 +181,7 @@ function glyphFor(item: { glyph: string }): GlyphName {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: colors.space,
+    backgroundColor: 'transparent',
     paddingTop: spacing.x12,
     paddingHorizontal: spacing.x6,
   },

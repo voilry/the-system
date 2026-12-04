@@ -9,12 +9,12 @@
 import { useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Button } from '../src/components/Button';
 import { Core } from '../src/components/core/Core';
 import { Glyph } from '../src/components/Glyph';
 import { Moment } from '../src/components/Moment';
+import { Rise } from '../src/components/motion';
 import { CurrencyChip, Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { currentPlan, isBossQuest } from '../src/domain/selectors';
@@ -220,7 +220,7 @@ export default function QuestScreen(): React.ReactElement {
         </Text>
       </View>
 
-      <Animated.View entering={FadeIn.duration(260)} style={styles.body}>
+      <Rise style={styles.body}>
         <Text variant="display-m" align="center">
           {title}
         </Text>
@@ -270,7 +270,7 @@ export default function QuestScreen(): React.ReactElement {
           ) : null}
           {stakes ? <CurrencyChip amounts={stakes} tone="stakes" /> : null}
         </View>
-      </Animated.View>
+      </Rise>
 
       <View style={styles.actions}>
         {locked && !running && !done ? (
@@ -369,7 +369,7 @@ export default function QuestScreen(): React.ReactElement {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: colors.space,
+    backgroundColor: 'transparent',
     paddingTop: spacing.x12,
     paddingBottom: spacing.x12,
     paddingHorizontal: spacing.x6,

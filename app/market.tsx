@@ -9,11 +9,12 @@
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Button } from '../src/components/Button';
 import { Glyph, type GlyphName } from '../src/components/Glyph';
 import { Sheet } from '../src/components/Forms';
+import { Rise } from '../src/components/motion';
+import { Notice } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import type { MarketStockItem, Plan } from '../src/engine/types';
 import { formatDayKey } from '../src/engine/timers';
@@ -21,6 +22,8 @@ import { findQuest, marketItemSupported } from '../src/engine/world';
 import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, sizes, spacing } from '../src/theme/tokens';
+import { staggerDelay } from '../src/theme/motion';
+import { leave } from '../src/theme/transitions';
 
 /**
  * The shape that stands for each item.
@@ -141,15 +144,17 @@ export default function MarketScreen(): React.ReactElement {
         <Tab label="Shop" selected={tab === 'shop'} onPress={() => setTab('shop')} />
       </View>
 
-      {notice ? (
-        <Text
-          variant="caption"
-          color={notice.failed ? colors.clay : colors['text-2']}
-          style={styles.notice}
-        >
-          {notice.text}
-        </Text>
-      ) : null}
+      {/*
+        design.md 13.9 — the notice is a small floating pill at the top: it
+        rises in, holds for two and a half seconds and leaves. It never
+        blocks the shelf.
+      */}
+      <Notice
+        message={notice?.text ?? ''}
+        tone={notice?.failed ? 'stakes' : 'reward'}
+        visible={Boolean(notice)}
+        onGone={() => setNotice(undefined)}
+      />
 
       {tab === 'shop' && stock.length === 0 ? (
         <Text variant="body" color={colors['text-2']} style={styles.notice}>
@@ -171,7 +176,12 @@ export default function MarketScreen(): React.ReactElement {
         ) : (
           <View style={styles.grid}>
             {stock.map((item, index) => (
-              <Animated.View key={item.id} entering={FadeIn.duration(200).delay(index * 40)} style={styles.item}>
+              <Rise
+                key={item.id}
+                delayMs={staggerDelay(index, 40)}
+                exiting={leave()}
+                style={styles.item}
+              >
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`${item.name}, ${item.price} ${currencyWord(item.currency)}`}
@@ -193,7 +203,7 @@ export default function MarketScreen(): React.ReactElement {
                     </Text>
                   </View>
                 </Pressable>
-              </Animated.View>
+              </Rise>
             ))}
           </View>
         )}
@@ -294,7 +304,7 @@ function Tab({
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: colors.space,
+    backgroundColor: 'transparent',
     paddingTop: spacing.x12,
     paddingHorizontal: spacing.x6,
   },

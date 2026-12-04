@@ -90,6 +90,8 @@ export const sizes = {
   touchMin: 48,
   primaryHeight: 60,
   secondaryHeight: 52,
+  /** 13.5 — the input is 56 tall and grows with the text. */
+  inputHeight: 56,
   dockHeight: 64,
   switchWidth: 52,
   switchHeight: 32,
@@ -104,4 +106,8 @@ export const durations = {
   defaultMs: 220,
   reducedMotionMs: 200,
   entranceStaggerMs: 50,
+  /** 13.9 — the notice holds for two and a half seconds and then leaves. */
+  noticeHoldMs: 2500,
+  /** 8.3 — at most six items are staggered, so the wait stays short. */
+  maxStaggeredItems: 6,
 } as const;

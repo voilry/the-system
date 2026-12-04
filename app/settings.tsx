@@ -583,7 +583,7 @@ function ToggleRow({
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: colors.space,
+    backgroundColor: 'transparent',
     paddingTop: spacing.x12,
     paddingHorizontal: spacing.x6,
   },

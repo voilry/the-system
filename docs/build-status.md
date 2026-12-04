@@ -63,13 +63,19 @@ source of release-day failures.
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries `--noUnusedLocals --noUnusedParameters`, so CI and the local machine ask the same question. |
-| Engine | `npm test` | 579 tests, 27 files, all passing. |
+| Engine | `npm test` | 593 tests, 29 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. **Not re-run on the current machine** — a Metro bundle is memory-hungry and this box has four gigabytes; the check belongs on GitHub. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
 | CI, TypeScript | GitHub Actions, `checks` job | **Passing** when it last ran. It now runs only on a dispatch. |
 | CI, Gradle | GitHub Actions, `apk` job | **Failing.** See section 4. |
 | On-device | Manual | Not yet run. No APK has ever installed. |
+
+**The background is a Skia canvas and a generated PNG tile.**
+`assets/grain.png` is written by `scripts/generate-grain.mjs` and bundled by
+Metro as an ordinary asset. Nothing native changed for it, so the prebuild
+and the Gradle build are unaffected; the bundle check is the one that has to
+carry it, and the tile has to survive the packaging as a PNG.
 
 ---
 

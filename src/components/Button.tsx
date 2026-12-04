@@ -2,8 +2,8 @@
  * THE SYSTEM — buttons.
  *
  * Source of truth: docs/design.md 13.1 (Button). One primary per screen.
- * Pressed scales to 0.96 with the spatial-fast spring plus a light haptic.
- * Disabled is 40% opacity and never scales.
+ * Pressed scales to 0.96 with the spatial-fast spring plus a light haptic,
+ * and darkens one tone. Disabled is 40% opacity and never scales.
  */
 
 import React from 'react';
@@ -40,9 +40,18 @@ export function Button({
   haptics = true,
 }: ButtonProps): React.ReactElement {
   const scale = useSharedValue(1);
+  // How dark the button is while it is held down. The button darkens one
+  // tone on the press, the way a surface does.
+  const shade = useSharedValue(0);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
+  }));
+
+  const shadeStyle = useAnimatedStyle(() => ({
+    // One tone down: the veil takes a fraction of the fill away, the way
+    // a surface darkens when it is held.
+    opacity: shade.value * 0.14,
   }));
 
   const handlePress = () => {
@@ -64,9 +73,11 @@ export function Button({
       disabled={disabled}
       onPressIn={() => {
         scale.value = withSpring(pressScale, spring('spatial-fast'));
+        shade.value = withSpring(1, spring('effects-fast'));
       }}
       onPressOut={() => {
         scale.value = withSpring(1, spring('spatial-fast'));
+        shade.value = withSpring(0, spring('effects-fast'));
       }}
       onPress={handlePress}
     >
@@ -94,6 +105,12 @@ export function Button({
             </Text>
           </View>
         )}
+        {variant === 'quiet' ? null : (
+          // The darkening is a veil over the fill, so every tone darkens
+          // the same amount: the bone pill, the ember pill and the quiet
+          // surface alike.
+          <Animated.View style={[styles.shade, shadeStyle]} pointerEvents="none" />
+        )}
       </Animated.View>
     </Pressable>
   );
@@ -120,6 +137,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.x6,
+    overflow: 'hidden',
   },
   fullWidth: {
     width: '100%',
@@ -143,5 +161,13 @@ const styles = StyleSheet.create({
   labelWrap: {
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  shade: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: colors.shadow,
   },
 });

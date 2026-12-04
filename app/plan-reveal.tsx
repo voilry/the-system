@@ -9,11 +9,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
-import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 
 import { Button } from '../src/components/Button';
 import { Core } from '../src/components/core/Core';
 import { Glyph } from '../src/components/Glyph';
+import { Rise } from '../src/components/motion';
 import { Text } from '../src/components/Text';
 import { isLivePlan, revealPlan } from '../src/domain/selectors';
 import { markPlanRevealShown } from '../src/engine/world';
@@ -86,14 +86,14 @@ export default function PlanRevealScreen(): React.ReactElement {
     return (
       <View style={styles.screen}>
         <View style={styles.body}>
-          <Animated.View entering={FadeIn.duration(400)}>
+          <Rise speed="spatial-slow">
             <Core
               state="idle"
               rank={state.economy.rank}
               size={Math.round(width * 0.38)}
               accessibilityLabel="No plan"
             />
-          </Animated.View>
+          </Rise>
           <Text variant="display-l" align="center">
             No plan yet.
           </Text>
@@ -121,16 +121,16 @@ export default function PlanRevealScreen(): React.ReactElement {
       </Pressable>
 
       <View style={styles.body}>
-        <Animated.View entering={FadeIn.duration(400)}>
+        <Rise speed="spatial-slow">
           <Core
             state="close"
             rank={state.economy.rank}
             size={Math.round(width * 0.38)}
             accessibilityLabel="The plan is ready"
           />
-        </Animated.View>
+        </Rise>
 
-        <Animated.View entering={FadeInDown.duration(320)} style={styles.copy}>
+        <Rise style={styles.copy}>
           <Text variant="display-l" align="center">
             {title}
           </Text>
@@ -142,7 +142,7 @@ export default function PlanRevealScreen(): React.ReactElement {
           <Text variant="caption" color={colors['text-3']} align="center">
             {countLabel}
           </Text>
-        </Animated.View>
+        </Rise>
       </View>
 
       <View style={styles.actions}>
@@ -155,7 +155,7 @@ export default function PlanRevealScreen(): React.ReactElement {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: colors.space,
+    backgroundColor: 'transparent',
     paddingHorizontal: spacing.x6,
     paddingTop: spacing.x12,
     paddingBottom: spacing.x12,

@@ -25,6 +25,8 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ReduceMotion, ReducedMotionConfig } from 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { Background } from '../src/components/Background';
+import { notifyTouch } from '../src/services/touch';
 import { StoreProvider } from '../src/state/store';
 import { colors } from '../src/theme/tokens';
 
@@ -58,17 +60,33 @@ export default function RootLayout(): React.ReactElement {
   if (!ready) return <View style={styles.holder} onLayout={onLayout} />;
 
   return (
-    <GestureHandlerRootView style={styles.root}>
+    <GestureHandlerRootView
+      style={styles.root}
+      // Every touch in the app is a touch on the app.
+      //
+      // design.md 11.4 — the dock "fades to 30% after 3 seconds of no touch
+      // and returns on touch". The dock has to hear a touch that happened
+      // anywhere, not only one that landed on the dock itself, so the whole
+      // app reports its touches here.
+      onTouchStart={notifyTouch}
+    >
       <SafeAreaProvider>
         <StoreProvider>
           {/* Every animation in the app respects the system setting for
               reduced motion (docs/design.md 8). */}
           <ReducedMotionConfig mode={ReduceMotion.System} />
+          {/*
+            design.md 4.4 — "The background is a vertical gradient from
+            space-lift (top) to space (bottom) ... and a faint film grain at
+            3 to 4% opacity." The background belongs to the app, not to a
+            screen, so it is drawn once behind every route.
+          */}
+          <Background />
           <StatusBar style="light" />
           <Stack
             screenOptions={{
               headerShown: false,
-              contentStyle: { backgroundColor: colors.space },
+              contentStyle: { backgroundColor: 'transparent' },
               animation: 'fade',
             }}
           >

@@ -378,6 +378,18 @@ the history survives context loss.*
 | B-362 | state/persistence, state/store | The debounced save was dropped when the app went away | Fixed |
 | B-363 | state/persistence, state/store, app/settings | A refused write was swallowed in silence | Fixed |
 | B-364 | memory/files | A memory file without a body took the map with it | Fixed |
+| B-365 | components/Surfaces, app/market | The notice never left | Fixed |
+| B-366 | components/Shell, services/touch | The dock only came back when the dock was touched | Fixed |
+| B-367 | components/core/Core | The Core breathed behind the user's back | Fixed |
+| B-368 | components/Button | A pressed button scaled but never darkened | Fixed |
+| B-369 | components/Surfaces | The progress fill was tweened, not sprung | Fixed |
+| B-370 | components/Surfaces | The switch track blinked instead of turning | Fixed |
+| B-371 | components/Background, components/Glow | The background was not the design's background | Fixed |
+| B-372 | components/motion, theme/motion | The entrances faded and never rose | Fixed |
+| B-373 | components/Forms, theme/tokens | The field was 52 tall and its label never shrank | Fixed |
+| B-374 | components/Forms | The sheet opened with a hard fade | Fixed |
+| B-375 | components/SliderAnswer | The slider's fill jumped while the thumb travelled | Fixed |
+| B-376 | theme/transitions, components/motion | Reduced motion took the fades with it | Fixed |
 
 ---
 
@@ -9111,3 +9123,309 @@ sections the code writes to.
 **Verification.** `tests/persistence.test.ts` — a file without a body keeps
 its path and gets its sections, and a file without a path is dropped without
 taking the rest of the memory with it.
+---
+
+## B-365 — The notice never left
+
+**File:** `src/components/Surfaces.tsx`, `app/market.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md 13.9 — "A small floating pill at the top that rises
+in, holds 2.5 seconds and leaves. It never blocks input." The notice faded
+and slid away after two and a half seconds, but it did not go: the
+component was still mounted, waiting for the parent to take it away. The
+Market never used it at all. It printed the purchase confirmation as a
+caption line in the middle of the screen, where it stayed until the next
+purchase and never rose and never left.
+
+**Root cause.** The notice was written as an animation, not as a thing with
+a lifetime. The leave was the parent's job, and the one caller had no
+leave.
+
+**Fix.** The notice owns its lifetime. It rises in, holds for two and a
+half seconds, fades out and unmounts itself, and it tells the caller when
+it has gone so the caller can let go of the message. The Market uses it
+now: the confirmation is a floating pill at the top, and the shelf is never
+covered by it.
+
+**Verification.** The leave path is in the component and the Market hands
+the notice back when it goes. The repository's suites cover the engine and
+the state, not the views, so this one needs a device to see.
+
+---
+
+## B-366 — The dock only came back when the dock was touched
+
+**File:** `src/components/Shell.tsx`, `src/services/touch.ts`, `app/_layout.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md 11.4 — "The dock ... fades to 30% after 3 seconds of
+no touch and returns on touch." The dock faded after three seconds and
+stayed faded. Touching the screen — the thing the user actually does — did
+nothing. The only way to bring the dock back was to touch the dock itself,
+which is the one thing the user cannot do once the dock has faded.
+
+**Root cause.** The dock listened to itself. There was no way for the rest
+of the app to say "the user is here".
+
+**Fix.** A touch bus. `src/services/touch.ts` carries every touch in the
+app; the root layout reports them and the dock listens. A listener that
+throws does not silence the others, because the touch still happened.
+
+**Verification.** `tests/touch.test.ts` — the bus tells every listener,
+stops telling a listener that walked away, and keeps going when one
+listener throws.
+
+---
+
+## B-367 — The Core breathed behind the user's back
+
+**File:** `src/components/core/Core.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md 8.4 — "Ambient motion pauses when the app is
+backgrounded or the screen is not focused." The Core breathed forever: on
+another route, in the background, with the screen off. The battery paid for
+motion that nobody could see.
+
+**Root cause.** The breathing loop was started once and never stopped. The
+effect that ran it had no way to know whether the Core was in front of the
+user.
+
+**Fix.** The Core asks the router whether it is focused and the platform
+whether the app is in front. The breathing runs only when both are true;
+otherwise the form holds still where it is. The morph and the liquid fill
+are state changes, not ambient motion, and they still play.
+
+**Verification.** The pause is in the component and needs a device to see.
+The behaviour it replaced — a loop that never stopped — is gone from the
+file.
+
+---
+
+## B-368 — A pressed button scaled but never darkened
+
+**File:** `src/components/Button.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md 13.1 — "Pressed: scale 0.96 and darken one tone."
+The button shrank and sprang back, and it never darkened. A held bone pill
+looked exactly like a button that was not being held.
+
+**Root cause.** Only the scale was animated. The darkening was never
+written, so the press had half the meaning the design asks for.
+
+**Fix.** A veil over the fill. The press brings the veil up and the release
+takes it away, both on the effects-fast spring, so the button darkens by
+the same amount whatever tone it is. The veil sits inside the pill, so the
+shape never changes and the text never moves.
+
+**Verification.** The press path is in the component and needs a device to
+see.
+
+---
+
+## B-369 — The progress fill was tweened, not sprung
+
+**File:** `src/components/Surfaces.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md 8 — "The approach follows Material 3 Expressive:
+spring physics, not tweened curves." The progress fill moved with a timing
+animation. The bar was the one thing on the screen that moved on a curve.
+
+**Root cause.** The fill was written with `withTiming` because a timing
+animation is the easy one to write.
+
+**Fix.** The fill moves on the spatial-calm spring: a standard, non-bouncy
+movement, because a bar that overshoots its own value is lying about the
+value it is showing.
+
+**Verification.** The fill is sprung in the component and needs a device to
+see.
+
+---
+
+## B-370 — The switch track blinked instead of turning
+
+**File:** `src/components/Surfaces.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md 13.10 — "Large pill switch (52 by 32), bone thumb,
+ember track when on." The track changed colour at the halfway point of the
+thumb's travel, so the switch blinked from one colour to the other while
+the thumb was still moving.
+
+**Root cause.** The track's colour was read out of the animated value with
+a comparison (`progress > 0.5`). A comparison is a step, not a movement.
+
+**Fix.** The track's colour is interpolated over the same spring that
+moves the thumb. The switch turns.
+
+**Verification.** The interpolation is in the component and needs a device
+to see.
+
+---
+
+## B-371 — The background was not the design's background
+
+**File:** `src/components/Background.tsx`, `src/components/Glow.tsx`, `scripts/generate-grain.mjs`, `assets/grain.png`, `app/_layout.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md 4.4 — "The background is a vertical gradient from
+space-lift (top) to space (bottom), with an optional very soft ember radial
+glow behind the Core at 6 to 12% opacity, and a faint film grain at 3 to 4%
+opacity." The background was a flat rectangle of `space` with a hard-edged
+rectangle of `space-lift` over the top 46% of the screen, and no grain at
+all. The Core's glow was a flat disc with a visible edge.
+
+**Root cause.** The background was painted with plain views, because a plain
+view is easy and a gradient needs a renderer. The glow was a view with a
+round border radius, which is a disc and not a glow.
+
+**Fix.** One Skia canvas behind every route: a vertical gradient from
+space-lift to space, and a tiled noise image at 3.5%. The grain tile is
+generated by `scripts/generate-grain.mjs`, so it is the same on every
+build and can be regenerated at any time. The Core's glow is a radial
+gradient now — a gradient has a falloff, and that is what "very soft"
+means. The canvas is a little larger than the screen and drifts across it
+(design.md 8.4), and the drift stops when the app goes to the background or
+when the system asks for less motion.
+
+**Verification.** The generated tile is checked by a script: the PNG
+signature, the header, the image data and the end marker are all read back.
+The gradient and the drift need a device to see.
+
+---
+
+## B-372 — The entrances faded and never rose
+
+**File:** `src/components/motion.tsx`, `src/theme/motion.ts`, `src/theme/transitions.ts`, the screens in `app/`
+**Status:** Fixed
+
+**Symptom.** design.md 8.3 — "Elements rise 16 to 24dp while fading in.
+Stagger by 40 to 60ms, max 6 staggered items, total under 600ms." Every
+entrance in the app was a fade. The elements appeared in place, from
+nothing, without rising. The rise distance and the stagger delay were
+defined in the theme and used nowhere.
+
+**Root cause.** The screens used the platform's layout animations
+(`FadeIn`, `FadeInDown`) with a duration. The platform's fade does not
+rise on its own, and the tokens in the theme were written for an entrance
+that was never built.
+
+**Fix.** One entrance, in `src/components/motion.tsx`: the element comes up
+from twenty dp below and fades in as it settles, on the spatial-default
+spring, with the stagger capped at six items so a long list arrives
+together instead of the last item arriving a second after the rest. Every
+screen uses it, and the theme's rise and stagger tokens are the ones it
+uses.
+
+**Verification.** `tests/motion.test.ts` — the stagger waits between the
+items, stops after the sixth, and keeps the whole entrance inside six
+hundred milliseconds. The movement itself needs a device to see.
+
+---
+
+## B-373 — The field was 52 tall and its label never shrank
+
+**File:** `src/components/Forms.tsx`, `src/theme/tokens.ts`
+**Status:** Fixed
+
+**Symptom.** design.md 13.5 — "Filled surface-2, r-md, 56 tall (multi-line
+grows). No border. Focus lightens to surface-3 and the caret turns ember.
+The label is the placeholder text and shrinks upward on focus." The
+ordinary field was 52 tall — the secondary button's height — and 88 tall
+all told, because the label sat above the text as a heading. On focus the
+label moved up by fourteen pixels and did not shrink. It was not a
+placeholder at all.
+
+**Root cause.** The field borrowed the secondary button's size, and the
+label was laid out above the text instead of inside the field.
+
+**Fix.** The field is 56 tall and the label lives inside it. At rest the
+label stands where the text will stand, which is what a placeholder is; on
+focus it shrinks to eighty percent and moves up to the top edge, and the
+text takes the middle. The label's colour travels with it, from the
+placeholder tone to the field's own tone. The letter field is different on
+purpose: its label is a heading, not a placeholder, and it stays where it
+is.
+
+**Verification.** The field is in the component and needs a device to see.
+
+---
+
+## B-374 — The sheet opened with a hard fade
+
+**File:** `src/components/Forms.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md 13.4 — "Opens with spatial-default." The sheet was
+a platform modal with `animationType="fade"`, so the whole card faded in
+over the screen, flat, from nothing. The design asks for the sheet to rise
+into place on the spatial spring.
+
+**Root cause.** The modal was left to the platform, and the platform's
+fade is the platform's fade.
+
+**Fix.** The modal is transparent and silent now, and the sheet itself
+rises into place on the spatial-default spring with the scrim behind it. It
+leaves by the same road, quicker and without a bounce, and the modal is
+only taken off the screen once the sheet has gone — so the leave is seen
+too.
+
+**Verification.** The open and the leave are in the component and need a
+device to see.
+
+---
+
+## B-375 — The slider's fill jumped while the thumb travelled
+
+**File:** `src/components/SliderAnswer.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md 13.6 — "Slider answers use a thick pill track with a
+bone thumb and an ember fill." The thumb sprang to its new place while the
+fill jumped to the new width at once. For a moment the bar said one thing
+and the thumb said another.
+
+**Root cause.** The fill was drawn from the React value and the thumb from
+the animated value. Two values, one control.
+
+**Fix.** Both are drawn from the same animated value. The fill is the
+thumb's position, so they cannot disagree.
+
+**Verification.** The two styles read the same shared value in the
+component and need a device to see.
+
+---
+
+## B-376 — Reduced motion took the fades with it
+
+**File:** `src/theme/transitions.ts`, `src/components/motion.tsx`, `src/components/Moment.tsx`, `src/components/Surfaces.tsx`, `src/components/Shell.tsx`, `src/hooks/useReducedMotion.ts`
+**Status:** Fixed
+
+**Symptom.** design.md 8.6 — "When the system reduce-motion setting is on:
+no overshoot, no ambient loops, no bursts. Replace motion with 200ms fades
+and a static glow." The app turned on Reanimated's global reduced-motion
+mode, which makes every animation jump straight to its end value. Every
+fade went with it: the notice, the rolling System line, the moment, the
+dock. Under the setting the app did not replace the motion with fades. It
+replaced it with cuts, and the design says the fades are the replacement.
+
+**Root cause.** The global setting governs the springs, which is what it is
+for, but it governs the fades too, and the fades are not movement — they
+are the thing that takes the movement's place.
+
+**Fix.** `src/theme/transitions.ts` has one `fade` helper that plays even
+when the system asks for less motion, and every appearance that is not a
+movement uses it. The entrances are drawn by the app rather than by the
+platform's layout animations, so they fade instead of jumping. The moment
+has a reduced-motion branch of its own: the words and a fade, no burst, no
+overshoot. The ambient loops — the Core's breathing and the background's
+drift — stop when the setting is on. The setting is read in one place
+(`src/hooks/useReducedMotion.ts`) so the whole app answers it the same
+way.
+
+**Verification.** `tests/motion.test.ts` covers the rules the helpers
+carry. The setting itself needs a device with reduced motion turned on.

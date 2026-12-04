@@ -11,7 +11,8 @@
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet } from 'react-native';
+import { AppState, Pressable, StyleSheet, View } from 'react-native';
+import { useIsFocused } from 'expo-router';
 import {
   Canvas,
   Fill,
@@ -36,8 +37,10 @@ import Animated, {
 
 import type { Rank } from '../../engine/types';
 import { haptics } from '../../services/haptics';
+import { coreGlowIntensity, type CoreLook } from '../../theme/motion';
 import { pressScale, spring } from '../../theme/springs';
 import { colors } from '../../theme/tokens';
+import { Glow } from '../Glow';
 import {
   currentPoints,
   sampleShape,
@@ -45,15 +48,7 @@ import {
   type CoreShape,
 } from './geometry';
 
-export type CoreState =
-  | 'idle'
-  | 'quest'
-  | 'boss'
-  | 'close'
-  | 'closing'
-  | 'interrupt'
-  | 'resting'
-  | 'planning';
+export type CoreState = CoreLook;
 
 export interface CoreProps {
   state: CoreState;
@@ -118,8 +113,7 @@ export function Core({
   onLongPress,
   accessibilityLabel,
   reducedMotion = false,
-}: CoreProps): React.ReactElement {
-  const shape = useMemo<CoreShape>(() => {
+}: CoreProps): React.ReactElement {  const shape = useMemo<CoreShape>(() => {
     if (state === 'close') return 'arch';
     return shapeForRank(rank);
   }, [state, rank]);
@@ -137,6 +131,27 @@ export function Core({
   const previousShape = useRef(shape);
   const previousMorph = useRef(1);
 
+  /**
+   * Whether the Core is in front of the user.
+   *
+   * design.md 8.4 — "Ambient motion pauses when the app is backgrounded or
+   * the screen is not focused." design.md 10 — "Pause when not focused."
+   *
+   * A Core that keeps breathing behind another screen, or behind the home
+   * screen of the phone, is motion nobody can see and the battery pays for.
+   */
+  const focused = useIsFocused();
+  const [foreground, setForeground] = useState(() => AppState.currentState === 'active');
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (status) => {
+      setForeground(status === 'active');
+    });
+    return () => subscription.remove();
+  }, []);
+
+  const awake = focused && foreground;
+
   // Morph by interpolating sampled outlines, never by crossfading.
   useEffect(() => {
     if (previousShape.current === shape) return;
@@ -152,7 +167,9 @@ export function Core({
 
   // Breathing. The Core breathes with a scale change of 3% or less.
   useEffect(() => {
-    if (reducedMotion || state === 'resting') {
+    if (reducedMotion || state === 'resting' || !awake) {
+      // The breathing stops where the user cannot see it. The form holds
+      // still instead of moving behind another screen.
       breathe.value = withTiming(1, { duration: 200 });
       return undefined;
     }
@@ -173,7 +190,7 @@ export function Core({
       false,
     );
     return undefined;
-  }, [breathe, state, reducedMotion]);
+  }, [awake, breathe, state, reducedMotion]);
 
   // The liquid fill is a state change too. It rises instantly when the
   // motion is reduced.
@@ -230,6 +247,23 @@ export function Core({
     transform: [{ scale: breathe.value * squash.value }],
   }));
 
+  /**
+   * The glow behind the Core.
+   *
+   * design.md 4.4 — "an optional very soft ember radial glow behind the
+   * Core at 6 to 12% opacity". The Core knows its own state, so the Core
+   * knows how much glow it carries: about 6% while it idles, about 12% on
+   * a boss day, and none when the user is resting.
+   */
+  const glowSize = Math.round(size * 2.2);
+  const glow = (
+    <Glow
+      intensity={coreGlowIntensity(state)}
+      size={glowSize}
+      offset={-Math.round((glowSize - size) / 2)}
+    />
+  );
+
   const canvas = (
     <Canvas style={StyleSheet.absoluteFill}>
       <Path path={path} color={colors.bone} />
@@ -255,14 +289,17 @@ export function Core({
   // not answer a press either, so it does not pretend to be pressable.
   if (!onPress) {
     return (
-      <Animated.View
-        accessible
-        accessibilityRole="image"
-        accessibilityLabel={accessibilityLabel}
-        style={[styles.wrap, { width: size, height: size }, breatheStyle]}
-      >
-        {canvas}
-      </Animated.View>
+      <View style={[styles.wrap, { width: size, height: size }]}>
+        {glow}
+        <Animated.View
+          accessible
+          accessibilityRole="image"
+          accessibilityLabel={accessibilityLabel}
+          style={[styles.wrap, { width: size, height: size }, breatheStyle]}
+        >
+          {canvas}
+        </Animated.View>
+      </View>
     );
   }
 
@@ -281,33 +318,18 @@ export function Core({
       }}
       delayLongPress={420}
     >
-      <Animated.View style={[styles.wrap, { width: size, height: size }, breatheStyle]}>
-        {canvas}
-      </Animated.View>
+      <View style={[styles.wrap, { width: size, height: size }]}>
+        {glow}
+        <Animated.View style={[styles.wrap, { width: size, height: size }, breatheStyle]}>
+          {canvas}
+        </Animated.View>
+      </View>
     </Pressable>
   );
 }
 
 /** A hook that reports the system's reduce-motion setting. */
-export function useReduceMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-
-  useEffect(() => {
-    let mounted = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      if (mounted) setReduced(enabled);
-    });
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
-      setReduced(enabled);
-    });
-    return () => {
-      mounted = false;
-      subscription.remove();
-    };
-  }, []);
-
-  return reduced;
-}
+export { useReducedMotion } from '../../hooks/useReducedMotion';
 
 export type { SharedValue };
 

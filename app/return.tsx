@@ -9,9 +9,9 @@
 import { router } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Button } from '../src/components/Button';
+import { Rise } from '../src/components/motion';
 import { Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { markMissedDays } from '../src/engine/world';
@@ -72,18 +72,18 @@ export default function ReturnScreen(): React.ReactElement {
     <View style={styles.screen}>
       <View style={styles.body}>
         {ready ? (
-          <Animated.View entering={FadeIn.duration(260)} style={styles.headline}>
+          <Rise style={styles.headline}>
             <Text variant="display-l" align="center">
               {planning ? 'Planning.' : hasMissed ? `${missedCount} days missed.` : 'The next day.'}
             </Text>
-          </Animated.View>
+          </Rise>
         ) : null}
 
         {ready && hasMissed ? (
-          <Animated.View entering={FadeIn.delay(120).duration(260)} style={styles.cost}>
+          <Rise style={styles.cost}>
             <Numeral value={tally?.xpLost ?? 0} unit="xp lost" tone="stakes" size="display-l" glyph="xp" />
             <Numeral value={tally?.goldLost ?? 0} unit="gold lost" tone="stakes" size="display-l" glyph="gold" />
-          </Animated.View>
+          </Rise>
         ) : null}
 
         {ready && hasMissed ? (
@@ -117,7 +117,7 @@ export default function ReturnScreen(): React.ReactElement {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: colors.space,
+    backgroundColor: 'transparent',
     paddingHorizontal: spacing.x6,
     paddingTop: spacing.x16,
     paddingBottom: spacing.x12,

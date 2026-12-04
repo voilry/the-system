@@ -8,10 +8,10 @@
 import { router } from 'expo-router';
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Button } from '../src/components/Button';
 import { Glyph } from '../src/components/Glyph';
+import { Rise } from '../src/components/motion';
 import { Dock, Screen, routeFor } from '../src/components/Shell';
 import { Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
@@ -25,7 +25,7 @@ export default function VaultScreen(): React.ReactElement {
   return (
     <Screen>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-        <Animated.View entering={FadeIn.duration(240)} style={styles.gateCard}>
+        <Rise style={styles.gateCard}>
           <Text variant="title" color={colors.ink}>
             Gate
           </Text>
@@ -48,7 +48,7 @@ export default function VaultScreen(): React.ReactElement {
             variant="system"
             disabled={!canOpen}
           />
-        </Animated.View>
+        </Rise>
 
         <Pressable
           accessibilityRole="button"

@@ -9,10 +9,10 @@
 import { router } from 'expo-router';
 import React, { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Core } from '../src/components/core/Core';
 import { Glyph } from '../src/components/Glyph';
+import { Rise } from '../src/components/motion';
 import { Dock, Screen, routeFor } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
 import { levelProgress } from '../src/engine/economy';
@@ -34,7 +34,7 @@ export default function YouScreen(): React.ReactElement {
   return (
     <Screen>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-        <Animated.View entering={FadeIn.duration(240)} style={styles.header}>
+        <Rise style={styles.header}>
           <Core
             state="idle"
             rank={state.economy.rank}
@@ -55,7 +55,7 @@ export default function YouScreen(): React.ReactElement {
               {progress.into} of {progress.needed} xp
             </Text>
           </View>
-        </Animated.View>
+        </Rise>
 
         {state.stats.length > 0 ? (
           <View style={styles.stats}>

@@ -5,7 +5,7 @@
  * Filled surfaces, no borders, a caret that turns ember on focus.
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -14,19 +14,35 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
+  useWindowDimensions,
   View,
   type StyleProp,
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, {
+  interpolateColor,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 
+import { exitMs } from '../theme/motion';
 import { spring } from '../theme/springs';
 import { colors, radii, sizes, spacing } from '../theme/tokens';
 import { type as typeScale } from '../theme/typography';
 import { Glyph } from './Glyph';
 import { Text } from './Text';
+
+/**
+ * How far the label travels when it leaves the placeholder's place.
+ *
+ * The field is 56 tall and the label ends up against the top edge, small,
+ * with the text below it in the middle.
+ */
+const LABEL_LIFT = 18;
 
 export interface InputProps extends Omit<TextInputProps, 'style'> {
   label: string;
@@ -43,6 +59,23 @@ export interface InputProps extends Omit<TextInputProps, 'style'> {
   inputStyle?: StyleProp<ViewStyle>;
 }
 
+/**
+ * The field.
+ *
+ * design.md 13.5 — "Filled surface-2, r-md, 56 tall (multi-line grows). No
+ * border. Focus lightens to surface-3 and the caret turns ember. The label
+ * is the placeholder text and shrinks upward on focus. The letter field is
+ * a large bone surface with ink text and no ruled lines."
+ *
+ * The field is 56 tall and the label lives inside it. At rest the label
+ * stands where the text will stand, which is what a placeholder is; on
+ * focus it shrinks and moves up to the top edge and the text takes the
+ * middle. The label is the placeholder, so the field is never nameless and
+ * never says what it is twice.
+ *
+ * The letter field is different on purpose: its label is a heading, not a
+ * placeholder, and it stays where it is.
+ */
 export function Input({
   label,
   variant = 'standard',
@@ -54,14 +87,23 @@ export function Input({
   // Whether the field holds something. A controlled field is read from its
   // value; an uncontrolled one is remembered as it is typed.
   const [edited, setEdited] = useState(false);
-  const lift = useSharedValue(0);
 
   const controlled = typeof rest.value === 'string' ? rest.value.length > 0 : Boolean(rest.value);
   const hasValue = controlled || edited;
 
+  const isLetter = variant === 'letter';
+  const isLetterPage = variant === 'letter-page';
+  // Both letter shapes are ink on bone. The page has no card around it; the
+  // card is a bone panel on a dark surface.
+  const onBone = isLetter || isLetterPage;
+  // The letter's label is a heading. Only the ordinary field floats.
+  const floating = !onBone;
+
+  const lift = useSharedValue(floating && hasValue ? 1 : 0);
+
   const animatedLabel = useAnimatedStyle(() => ({
-    transform: [{ translateY: -lift.value * 14 }],
-    opacity: 1 - lift.value * 0.25,
+    transform: [{ translateY: -lift.value * LABEL_LIFT }, { scale: 1 - lift.value * 0.2 }],
+    color: interpolateColor(lift.value, [0, 1], [colors['text-3'], colors['text-2']]),
   }));
 
   const handleFocus = () => {
@@ -82,16 +124,11 @@ export function Input({
     rest.onChangeText?.(text);
   };
 
-  const isLetter = variant === 'letter';
-  const isLetterPage = variant === 'letter-page';
-  // Both letter shapes are ink on bone. The page has no card around it; the
-  // card is a bone panel on a dark surface.
-  const onBone = isLetter || isLetterPage;
-
   return (
     <View
       style={[
         styles.inputWrap,
+        floating ? styles.inputWrapFloating : styles.inputWrapLetter,
         {
           backgroundColor: isLetterPage
             ? 'transparent'
@@ -102,22 +139,29 @@ export function Input({
                 : colors['surface-2'],
           borderRadius: isLetterPage ? 0 : isLetter ? radii['r-lg'] : radii['r-md'],
           paddingHorizontal: isLetterPage ? 0 : spacing.x4,
-          paddingTop: isLetterPage ? 0 : spacing.x4,
+          paddingTop: isLetterPage ? 0 : isLetter ? spacing.x4 : 0,
         },
         style,
       ]}
     >
-      <Animated.View
-        style={[styles.inputLabel, animatedLabel]}
-        // The floating label is a picture of the label. The field itself
-        // carries the name, so a screen reader reads it once.
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-      >
-        <Text variant="caption" color={onBone ? colors.ink : colors['text-2']}>
-          {label}
-        </Text>
-      </Animated.View>
+      {floating ? (
+        <Animated.View
+          style={styles.floatingLabel}
+          pointerEvents="none"
+          // The floating label is a picture of the label. The field itself
+          // carries the name, so a screen reader reads it once.
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <Animated.Text style={[styles.floatingLabelText, animatedLabel]}>{label}</Animated.Text>
+        </Animated.View>
+      ) : (
+        <View style={styles.inputLabel}>
+          <Text variant="caption" color={onBone ? colors.ink : colors['text-2']}>
+            {label}
+          </Text>
+        </View>
+      )}
       <TextInput
         {...rest}
         // The field has to say what it is. A field with no name is a field
@@ -140,7 +184,9 @@ export function Input({
             fontSize: onBone ? typeScale['body-l'].fontSize : typeScale.body.fontSize,
             lineHeight: onBone ? typeScale['body-l'].lineHeight : typeScale.body.lineHeight,
             color: onBone ? colors.ink : colors['text-1'],
-            minHeight: isLetter ? 180 : isLetterPage ? 220 : sizes.secondaryHeight,
+            // design.md 13.5 — the field is 56 tall and grows when it holds
+            // more than one line.
+            minHeight: isLetter ? 180 : isLetterPage ? 220 : sizes.inputHeight,
             textAlignVertical: onBone ? 'top' : 'center',
           },
           inputStyle,
@@ -172,20 +218,63 @@ export interface SheetProps {
   scroll?: boolean;
 }
 
+/**
+ * The sheet.
+ *
+ * design.md 13.4 — "Bottom sheet, surface-1, top corners r-xl, a soft
+ * shadow. Drag handle only if the sheet is draggable. Opens with
+ * spatial-default. Dismiss by drag down or an explicit action."
+ *
+ * The sheet opens by rising into place on the spatial-default spring, and
+ * it leaves by the same road, quicker and without a bounce. The old code
+ * let the platform fade the whole modal in: a hard fade of a card that is
+ * supposed to rise.
+ */
 export function Sheet({ visible, onClose, children, onBack, title, scroll }: SheetProps): React.ReactElement {
+  // The modal is only taken off the screen once the sheet has left it.
+  const [shown, setShown] = useState(visible);
+  const lift = useSharedValue(visible ? 0 : 1);
+  const scrim = useSharedValue(visible ? 1 : 0);
+  const { height } = useWindowDimensions();
+
+  useEffect(() => {
+    if (visible) {
+      setShown(true);
+      lift.value = 1;
+      scrim.value = 0;
+      lift.value = withSpring(0, spring('spatial-default'));
+      scrim.value = withSpring(1, spring('effects-default'));
+      return undefined;
+    }
+    // The sheet leaves: it goes down and the scrim goes with it.
+    lift.value = withTiming(1, { duration: exitMs });
+    scrim.value = withTiming(0, { duration: exitMs });
+    const timer = setTimeout(() => setShown(false), exitMs);
+    return () => clearTimeout(timer);
+  }, [visible, lift, scrim]);
+
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: lift.value * Math.min(height * 0.3, 320) }],
+  }));
+
+  const scrimStyle = useAnimatedStyle(() => ({
+    opacity: scrim.value,
+  }));
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={shown} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
       {/* The gesture root lives inside the modal as well. A sheet that
           holds a drag needs its own root, or the gesture never sees the
           touch. */}
       <GestureHandlerRootView style={styles.backdrop}>
+        <Animated.View style={[styles.scrim, scrimStyle]} pointerEvents="none" />
         <Pressable style={styles.backdropFill} onPress={onClose} accessibilityLabel="Close" />
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.sheetWrapper}
           pointerEvents="box-none"
         >
-          <View style={styles.sheet}>
+          <Animated.View style={[styles.sheet, sheetStyle]}>
             <View style={styles.sheetHeader}>
               {onBack ? (
                 <Pressable
@@ -226,7 +315,7 @@ export function Sheet({ visible, onClose, children, onBack, title, scroll }: She
             ) : (
               children
             )}
-          </View>
+          </Animated.View>
         </KeyboardAvoidingView>
       </GestureHandlerRootView>
     </Modal>
@@ -235,14 +324,32 @@ export function Sheet({ visible, onClose, children, onBack, title, scroll }: She
 
 const styles = StyleSheet.create({
   inputWrap: {
-    paddingHorizontal: spacing.x4,
-    paddingTop: spacing.x4,
     justifyContent: 'center',
   },
-  inputLabel: {
+  inputWrapFloating: {
+    // design.md 13.5 — the field is 56 tall and the label lives inside it.
+    minHeight: sizes.inputHeight,
+  },
+  inputWrapLetter: {
+    paddingHorizontal: spacing.x4,
+    paddingTop: spacing.x4,
+  },
+  floatingLabel: {
     position: 'absolute',
-    top: spacing.x4,
+    top: 0,
+    bottom: 0,
     left: spacing.x4,
+    right: spacing.x4,
+    justifyContent: 'center',
+  },
+  floatingLabelText: {
+    fontFamily: typeScale.caption.fontFamily,
+    fontSize: typeScale.caption.fontSize,
+    lineHeight: typeScale.caption.lineHeight,
+    letterSpacing: typeScale.caption.letterSpacing,
+  },
+  inputLabel: {
+    marginBottom: spacing.x2,
   },
   input: {
     // design.md 5 — the field is set in the body size, the same size the
@@ -250,12 +357,18 @@ const styles = StyleSheet.create({
     fontFamily: typeScale.body.fontFamily,
     fontSize: typeScale.body.fontSize,
     lineHeight: typeScale.body.lineHeight,
-    paddingTop: spacing.x2,
-    paddingBottom: spacing.x3,
+    paddingVertical: 0,
   },
   backdrop: {
     flex: 1,
     justifyContent: 'flex-end',
+  },
+  scrim: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     backgroundColor: colors.scrim,
   },
   backdropFill: {

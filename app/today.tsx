@@ -12,11 +12,11 @@
 import { router } from 'expo-router';
 import React, { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { providerReady } from '../src/ai/client';
 import { Button } from '../src/components/Button';
 import { Glyph } from '../src/components/Glyph';
+import { Rise } from '../src/components/motion';
 import { Dock, Screen, routeFor } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
 import { beforeWakeTime, currentPlan, lastOpenDate } from '../src/domain/selectors';
@@ -24,6 +24,8 @@ import { dateKey, formatTimeOfDay, questTimerLabel } from '../src/engine/timers'
 import { chainBroken, isFloorLocked, bossFloorId } from '../src/engine/world';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
+import { staggerDelay } from '../src/theme/motion';
+import { leave } from '../src/theme/transitions';
 import type { Quest } from '../src/engine/types';
 
 export default function TodayScreen(): React.ReactElement {
@@ -226,7 +228,7 @@ function Floor({
             : `${quest.title}, ${questTimerLabel(quest)}`;
 
   return (
-    <Animated.View entering={FadeIn.duration(220).delay(index * 50)}>
+    <Rise delayMs={staggerDelay(index)} exiting={leave()}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={spoken}
@@ -273,7 +275,7 @@ function Floor({
           )}
         </View>
       </Pressable>
-    </Animated.View>
+    </Rise>
   );
 }
 

@@ -18,7 +18,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { Core, useReduceMotion } from '../src/components/core/Core';
+import { Core } from '../src/components/core/Core';
+import { useReducedMotion } from '../src/hooks/useReducedMotion';
 import { Glyph } from '../src/components/Glyph';
 import { Moment } from '../src/components/Moment';
 import { Text } from '../src/components/Text';
@@ -38,7 +39,7 @@ const HOLD_TICK_MS = 160;
 export default function GateScreen(): React.ReactElement {
   const { state, actions } = useStore();
   const { width } = useWindowDimensions();
-  const reducedMotion = useReduceMotion();
+  const reducedMotion = useReducedMotion();
   const [revealed, setRevealed] = useState(false);
   const [showOdds, setShowOdds] = useState(false);
   const [holding, setHolding] = useState(false);
@@ -297,7 +298,7 @@ export default function GateScreen(): React.ReactElement {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: colors.space,
+    backgroundColor: 'transparent',
     paddingTop: spacing.x12,
     paddingHorizontal: spacing.x6,
     paddingBottom: spacing.x12,

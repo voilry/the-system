@@ -18,9 +18,11 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { haptics } from '../services/haptics';
+import { fade } from '../theme/transitions';
 import { spring } from '../theme/springs';
-import { colors, radii, spacing } from '../theme/tokens';
+import { colors, durations, radii, spacing } from '../theme/tokens';
 import { Glyph } from './Glyph';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 
 export type MomentImportance = 'small' | 'medium' | 'large';
 
@@ -45,10 +47,18 @@ export interface MomentProps {
   onSkip?: () => void;
 }
 
+/**
+ * The three beats.
+ *
+ * design.md 8.5 — "Anticipation (0.5 to 1.2s)... Burst... Settle" and
+ * "quest complete (small, 400ms total)". The small moment is a short beat
+ * and the big ones are long, but no moment runs past two and a half
+ * seconds: the user is never held.
+ */
 const TIMING: Record<MomentImportance, { anticipation: number; burst: number; settle: number }> = {
-  small: { anticipation: 400, burst: 220, settle: 420 },
-  medium: { anticipation: 700, burst: 320, settle: 600 },
-  large: { anticipation: 1100, burst: 450, settle: 900 },
+  small: { anticipation: 150, burst: 100, settle: 150 },
+  medium: { anticipation: 400, burst: 220, settle: 400 },
+  large: { anticipation: 900, burst: 450, settle: 900 },
 };
 
 export function Moment({
@@ -66,6 +76,7 @@ export function Moment({
   const bloomScale = useSharedValue(0);
   const settle = useSharedValue(0);
   const timing = TIMING[importance];
+  const reducedMotion = useReducedMotion();
 
   /**
    * The callbacks are read through refs.
@@ -112,6 +123,34 @@ export function Moment({
       return undefined;
     }
 
+    /**
+     * The reduced-motion moment.
+     *
+     * design.md 8.6 — "no overshoot, no ambient loops, no bursts. Replace
+     * motion with 200ms fades and a static glow." A burst is a flash of
+     * colour and a jump of the scene; with the motion reduced, the moment
+     * is the words and a fade, and it is over quickly.
+     */
+    if (reducedMotion) {
+      setPhase('settle');
+      dim.value = fade(0.42);
+      contract.value = 1;
+      bloomScale.value = 0;
+      settle.value = fade(1);
+      const kind = hapticRef.current;
+      if (kind === 'heavy-success') haptics.heavySuccess();
+      else if (kind !== 'none') haptics.notification(kind);
+      const doneTimer = setTimeout(() => {
+        setPhase('done');
+        onDoneRef.current?.();
+      }, durations.reducedMotionMs * 2);
+      timers.current.done = doneTimer;
+      return () => {
+        clearTimeout(doneTimer);
+        timers.current = {};
+      };
+    }
+
     setPhase('anticipation');
     dim.value = withTiming(0.42, { duration: timing.anticipation, easing: Easing.inOut(Easing.quad) });
     contract.value = withSpring(0.9, spring('spatial-default'));
@@ -146,7 +185,7 @@ export function Moment({
       timers.current = {};
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, importance]);
+  }, [visible, importance, reducedMotion]);
 
   const dimStyle = useAnimatedStyle(() => ({ opacity: dim.value }));
   const contractStyle = useAnimatedStyle(() => ({ transform: [{ scale: contract.value }] }));

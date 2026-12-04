@@ -14,11 +14,11 @@
 import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 
 import { Button } from '../src/components/Button';
 import { Core } from '../src/components/core/Core';
 import { Input } from '../src/components/Forms';
+import { Rise } from '../src/components/motion';
 import { SelectableShape } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import type { IntensityMode, PersonaId } from '../src/engine/types';
@@ -169,18 +169,18 @@ export default function AwakeningScreen(): React.ReactElement {
         {header}
 
         {scene === 'opening' ? (
-          <Animated.View entering={FadeIn.duration(320)} style={styles.pane}>
+          <Rise style={styles.pane}>
             <Text variant="display-l" align="center">
               Wake up.
             </Text>
             <Text variant="body-l" color={colors['text-2']} align="center">
               I will run your days. First I need to know you.
             </Text>
-          </Animated.View>
+          </Rise>
         ) : null}
 
         {scene === 'assessment' ? (
-          <Animated.View entering={FadeInDown.duration(280)} style={styles.pane}>
+          <Rise style={styles.pane}>
             <Text variant="display-m">Four questions.</Text>
             <Input
               label="What are you trying to change?"
@@ -206,11 +206,11 @@ export default function AwakeningScreen(): React.ReactElement {
               onChangeText={setFailures}
               style={styles.field}
             />
-          </Animated.View>
+          </Rise>
         ) : null}
 
         {scene === 'mode' ? (
-          <Animated.View entering={FadeInDown.duration(280)} style={styles.pane}>
+          <Rise style={styles.pane}>
             <Text variant="display-m">How hard do I push?</Text>
             {MODES.map((option) => (
               <SelectableShape
@@ -221,11 +221,11 @@ export default function AwakeningScreen(): React.ReactElement {
                 onPress={() => setMode(option.id)}
               />
             ))}
-          </Animated.View>
+          </Rise>
         ) : null}
 
         {scene === 'persona' ? (
-          <Animated.View entering={FadeInDown.duration(280)} style={styles.pane}>
+          <Rise style={styles.pane}>
             <Text variant="display-m">Whose voice?</Text>
             {PERSONAS.map((option) => (
               <SelectableShape
@@ -236,11 +236,11 @@ export default function AwakeningScreen(): React.ReactElement {
                 onPress={() => setPersona(option.id)}
               />
             ))}
-          </Animated.View>
+          </Rise>
         ) : null}
 
         {scene === 'permissions' ? (
-          <Animated.View entering={FadeInDown.duration(280)} style={styles.pane}>
+          <Rise style={styles.pane}>
             <Text variant="display-m">I can see more.</Text>
             <Unlock
               title="Sight"
@@ -266,11 +266,11 @@ export default function AwakeningScreen(): React.ReactElement {
             <Text variant="caption" color={colors['text-3']}>
               Both are optional. Nothing is shared without you.
             </Text>
-          </Animated.View>
+          </Rise>
         ) : null}
 
         {scene === 'close-time' ? (
-          <Animated.View entering={FadeInDown.duration(280)} style={styles.pane}>
+          <Rise style={styles.pane}>
             <Text variant="display-m">How the day runs.</Text>
             <Text variant="body" color={colors['text-2']}>
               When does the day end?
@@ -317,7 +317,7 @@ export default function AwakeningScreen(): React.ReactElement {
                 onPress={() => setAutoRun(false)}
               />
             </View>
-          </Animated.View>
+          </Rise>
         ) : null}
       </ScrollView>
 
@@ -374,7 +374,7 @@ function PressableCard({
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: colors.space,
+    backgroundColor: 'transparent',
   },
   scroll: {
     flexGrow: 1,
