@@ -9,7 +9,8 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { isLocalEndpoint, providerReady } from '../src/ai/client';
+import { isLocalEndpoint, providerReady, type ProviderSettings } from '../src/ai/client';
+import { isUsableBaseUrl } from '../src/ai/providerCompat';
 import { Button } from '../src/components/Button';
 import { Glyph } from '../src/components/Glyph';
 import { Input, Sheet } from '../src/components/Forms';
@@ -76,6 +77,11 @@ export default function SettingsScreen(): React.ReactElement {
   // pressed before the load finished would write an empty key over a real
   // one, and the key would be gone.
   const [providerLoaded, setProviderLoaded] = useState(false);
+
+  // What the user has typed. The line under the fields reports this, not the
+  // saved settings: a form that reports yesterday's answer is a form the
+  // user cannot trust.
+  const pendingProvider: ProviderSettings = { ...provider, baseUrl, model, apiKey };
 
   React.useEffect(() => {
     if (!ready || providerLoaded) return;
@@ -306,14 +312,23 @@ export default function SettingsScreen(): React.ReactElement {
               A model on this machine needs no key.
             </Text>
           ) : null}
+          {baseUrl.trim().length > 0 && !isUsableBaseUrl(baseUrl) ? (
+            // The endpoint is not an address. Saying so here is better than
+            // saying it at six in the morning, when the plan does not come.
+            <Text variant="caption" color={colors['text-3']}>
+              That is not an address the app can call.
+            </Text>
+          ) : null}
           <Text variant="caption" color={colors['text-3']}>
-            {providerReady(provider)
-              ? `${provider.model} writes the day.`
+            {/* What the user has typed, not what was saved: the line must
+                answer the form in front of them. */}
+            {providerReady(pendingProvider)
+              ? `${pendingProvider.model} writes the day.`
               : 'No model yet. A starter day runs until one is set.'}
           </Text>
           <Button
             label="Save"
-            onPress={() => setProvider({ ...provider, baseUrl, model, apiKey })}
+            onPress={() => setProvider(pendingProvider)}
             variant="secondary"
           />
         </View>

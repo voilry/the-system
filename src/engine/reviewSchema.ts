@@ -81,16 +81,36 @@ export const CodexSetSchema = z.object({
 });
 
 /** What the weekly review hands back (plan.md 10.6). */
-export const WeeklyReviewSchema = z.object({
-  summary: z.string().max(1200).optional(),
-  patterns: z.array(LineSchema).max(24).optional(),
-  needsMap: z.array(NeedsAreaSchema).max(PLAN_LIMITS.maxStats).optional(),
-  stats: z.array(StatSchema).max(PLAN_LIMITS.maxStats).optional(),
-  titles: z.array(TitleSchema).max(4).optional(),
-  sets: z.array(CodexSetSchema).max(4).optional(),
-  class: ClassSchema.optional(),
-  handoff: z.string().max(1200).optional(),
-});
+export const WeeklyReviewSchema = z
+  .object({
+    summary: z.string().max(1200).optional(),
+    patterns: z.array(LineSchema).max(24).optional(),
+    needsMap: z.array(NeedsAreaSchema).max(PLAN_LIMITS.maxStats).optional(),
+    stats: z.array(StatSchema).max(PLAN_LIMITS.maxStats).optional(),
+    titles: z.array(TitleSchema).max(4).optional(),
+    sets: z.array(CodexSetSchema).max(4).optional(),
+    class: ClassSchema.optional(),
+    handoff: z.string().max(1200).optional(),
+  })
+  /**
+   * A review has to carry something.
+   *
+   * Every field is optional, so an empty answer was a valid review: the
+   * week was spent and the world learned nothing. A model that answered
+   * with nothing has not run the review.
+   */
+  .refine(
+    (value) =>
+      (value.summary !== undefined && value.summary.trim().length > 0) ||
+      (value.patterns !== undefined && value.patterns.length > 0) ||
+      (value.needsMap !== undefined && value.needsMap.length > 0) ||
+      (value.stats !== undefined && value.stats.length > 0) ||
+      (value.titles !== undefined && value.titles.length > 0) ||
+      (value.sets !== undefined && value.sets.length > 0) ||
+      value.class !== undefined ||
+      (value.handoff !== undefined && value.handoff.trim().length > 0),
+    { message: 'the review must carry at least one thing' },
+  );
 
 /** What the Awakening hands back (plan.md 10.1). */
 export const AwakeningSchema = z.object({

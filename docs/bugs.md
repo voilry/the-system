@@ -390,6 +390,20 @@ the history survives context loss.*
 | B-374 | components/Forms | The sheet opened with a hard fade | Fixed |
 | B-375 | components/SliderAnswer | The slider's fill jumped while the thumb travelled | Fixed |
 | B-376 | theme/transitions, components/motion | Reduced motion took the fades with it | Fixed |
+| B-377 | ai/client, ai/providerCompat | The newest models refuse the field the app sends | Fixed |
+| B-378 | ai/client, ai/providerCompat | The structured-output mode was not optional | Fixed |
+| B-379 | ai/client, ai/providerCompat | The reasoning models refuse the temperature | Fixed |
+| B-380 | ai/planner | One dropped connection sent the user to yesterday's day | Fixed |
+| B-381 | ai/client, ai/planner, state/store | A cancelled call was reported as a broken provider | Fixed |
+| B-382 | ai/client, ai/providerCompat | A pasted endpoint was appended to itself | Fixed |
+| B-383 | ai/client, ai/providerCompat, app/settings | An address that is not an address was ready | Fixed |
+| B-384 | ai/planner, state/store | A review that never reached the model consumed the week | Fixed |
+| B-385 | native/system-native | The sleep was read with a method the oldest phones do not have | Fixed |
+| B-386 | native/system-native | A night of sleep was counted on both days | Fixed |
+| B-387 | native/system-native | The app that was in the foreground lost its minutes | Fixed |
+| B-388 | native/system-native | The native decline pill was a frame | Fixed |
+| B-389 | app/settings | The Planner section reported yesterday's answer | Fixed |
+| B-390 | engine/reviewSchema | A review that carried nothing was a review | Fixed |
 
 ---
 
@@ -9429,3 +9443,314 @@ way.
 
 **Verification.** `tests/motion.test.ts` covers the rules the helpers
 carry. The setting itself needs a device with reduced motion turned on.
+---
+
+## B-377 — The newest models refuse the field the app sends
+
+**File:** `src/ai/client.ts`, `src/ai/providerCompat.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md 16.2 — the provider is a swappable setting. The app sent
+the token limit in `max_tokens`, and the newest strong models refuse that
+field: the request comes back 400 with "Unsupported parameter: 'max_tokens'
+is not supported with this model. Use 'max_completion_tokens' instead." The
+night ends there. The model was never wrong; the request was shaped for an
+older provider.
+
+**Root cause.** The request body was written once, for one provider. The
+provider is a setting, so the shape of the request cannot be.
+
+**Fix.** The client reads the refusal. A refusal that names
+`max_completion_tokens` is an answer, and the app asks again in the other
+shape — inside the same deadline, so the night does not get longer. What the
+provider wants is remembered for the session, so the second night does not
+pay for the first night's discovery.
+
+**Verification.** `tests/providerShapes.test.ts` — the field moves when the
+provider names it, and a refusal that is not about a shape is not retried.
+`tests/providerCompat.test.ts` — the lesson is kept per endpoint.
+
+---
+
+## B-378 — The structured-output mode was not optional
+
+**File:** `src/ai/client.ts`, `src/ai/providerCompat.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md 16.2 — "Structured output or JSON-schema mode **where
+the provider supports it**". The app always sent `response_format: { type:
+'json_schema' }`. A provider that has never heard of it answers 400, and the
+night ends on a provider that would otherwise have written a fine plan.
+
+**Root cause.** The mode was sent unconditionally, and the schema was the
+only shape the app knew how to ask for.
+
+**Fix.** A refusal that names `response_format` or `json_schema` turns the
+mode off for that provider and the app asks again without it. The prompt
+already asks for JSON and the answer is read out of the prose around it, so
+the night still lands. The mode is remembered for the session.
+
+**Verification.** `tests/providerShapes.test.ts` — the mode goes away after
+the refusal and is not asked for again on the next call.
+
+---
+
+## B-379 — The reasoning models refuse the temperature
+
+**File:** `src/ai/client.ts`, `src/ai/providerCompat.ts`
+**Status:** Fixed
+
+**Symptom.** The reasoning models take the default temperature and nothing
+else, and they say so: "Unsupported value: 'temperature' does not support 0.7
+with this model. Only the default (1) is supported." The app sent 0.8 and
+the night ended on a refusal about a number that does not shape the plan.
+
+**Root cause.** The same as the other two: one fixed body for every
+provider.
+
+**Fix.** A refusal that names the temperature drops it from the request. The
+plan is written by the prompt, not by the temperature, so the day is the
+same without it.
+
+**Verification.** `tests/providerShapes.test.ts`.
+
+---
+
+## B-380 — One dropped connection sent the user to yesterday's day
+
+**File:** `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md 18 — "Planning call fails or returns garbage: retry with
+specific validation errors a limited number of times, then run a scaled-down
+version of the previous plan." A dropped connection ended the retry loop at
+once: the app ran yesterday's day, made lighter, and the user never knew why
+the day was different.
+
+**Root cause.** The retry loop was written for answers that came back wrong.
+A call that never arrived was treated as a final answer.
+
+**Fix.** A failure that comes and go is worth another call: a busy provider,
+a broken gateway, a timeout, a dropped connection. A refusal is not: a wrong
+key and a model that does not exist are the same answer twice, and those end
+the loop at once. A call that never arrived is tried once more and then the
+night falls back — the user is waiting, and three dead calls are three dead
+minutes. The budget is otherwise unchanged: the night never makes more calls
+than it was allowed to.
+
+**Verification.** `tests/planner.test.ts` — the connection is tried again
+and the plan is accepted; a refused request is tried once.
+
+---
+
+## B-381 — A cancelled call was reported as a broken provider
+
+**File:** `src/ai/client.ts`, `src/ai/planner.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The client took an abort signal and then dropped it: a cancelled
+call threw the platform's own abort error, which is not an `AIError`. The
+planner caught it as a failed plan, ran yesterday's day as the fallback, and
+the store wrote the starter plan over the day the user was living.
+
+**Root cause.** The cancellation and the failure were the same thing in the
+code, because the abort error was never turned into one of the app's own.
+
+**Fix.** A cancelled call is now an `AIError` with `cancelled` set. The
+planner returns it as a cancellation: no fallback, no starter plan. The day is
+left exactly as it is.
+
+**Verification.** `tests/provider.test.ts` — the cancelled call says so.
+`tests/planner.test.ts` — the day is left alone.
+
+---
+
+## B-382 — A pasted endpoint was appended to itself
+
+**File:** `src/ai/client.ts`, `src/ai/providerCompat.ts`
+**Status:** Fixed
+
+**Symptom.** People paste the whole endpoint from the provider's own page:
+`https://api.example.com/v1/chat/completions`. The app asked for
+`.../chat/completions/chat/completions` and the provider answered 404 for a
+request that was perfectly formed.
+
+**Root cause.** The path was always appended.
+
+**Fix.** The endpoint is read as it is: if it already ends in
+`/chat/completions`, it is used as it stands. The scheme is filled in as
+well — `api.example.com` becomes `https://api.example.com`, and a local
+model becomes plain http.
+
+**Verification.** `tests/providerCompat.test.ts` — the endpoint is asked for
+once.
+
+---
+
+## B-383 — An address that is not an address was "ready"
+
+**File:** `src/ai/client.ts`, `src/ai/providerCompat.ts`, `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** "Is there a model to talk to?" was answered by "is the endpoint
+field empty?". A model name typed into the endpoint field was a ready
+provider, and the night failed with the platform's words.
+
+**Root cause.** The check was emptiness, not address.
+
+**Fix.** The endpoint has to be an address the app can call: http or https,
+and a host. A host that was written without a scheme has to look like one — a
+name with a dot in it, or the local machine — because a single word is a
+model name in the wrong field. Settings says so next to the field.
+
+**Verification.** `tests/providerCompat.test.ts`.
+
+---
+
+## B-384 — A review that never reached the model consumed the week
+
+**File:** `src/ai/planner.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The weekly review is due once a week. When the call failed, the
+app stamped the review as done anyway, so one dropped connection cost the
+user a week of review — the stats, the needs map and the title all wait
+another seven days.
+
+**Root cause.** "The call ran" and "the call reached the model" were the same
+thing.
+
+**Fix.** The review says whether the model answered. An answer that did not
+fit the shape is a review that ran: the week is spent, and the bad answer is
+not retried. A call that never reached the model is not a review: the review
+stays due, and the app tries again the next time it opens.
+
+**Verification.** `tests/planner.test.ts` — both answers are told apart.
+
+---
+
+## B-385 — The sleep was read with a method the oldest phones do not have
+
+**File:** `native/system-native/SystemNativeModule.kt`
+**Status:** Fixed
+
+**Symptom.** The sleep minutes were worked out with `Duration.toMinutes()`.
+That method arrived in Java 9, and Android only has it from API 29 — the app
+supports API 26. On an Android 8 or 9 phone the call threw, the bridge
+caught it, and the health summary came back empty. The sleep was silently
+gone on the oldest devices the app runs on.
+
+**Root cause.** The method was chosen for how it reads, not for what the app
+supports.
+
+**Fix.** The minutes are worked out in milliseconds, which every supported
+phone has: `toMillis() / 60_000`.
+
+**Verification.** None here: the Kotlin is compiled by CI, not by this
+machine. The line is in `native/system-native/SystemNativeModule.kt` and the
+API level is written down next to it.
+
+---
+
+## B-386 — A night of sleep was counted on both days
+
+**File:** `native/system-native/SystemNativeModule.kt`
+**Status:** Fixed
+
+**Symptom.** Health Connect answers with the records that touch the window,
+whole. A night from ten to six touched both days, and both days counted all
+eight hours: the day said the user slept eight hours when they slept two,
+and the night was counted twice in the world.
+
+**Root cause.** The window was applied to the query and not to the records.
+
+**Fix.** Every record is clipped to the window before it is counted. The
+steps are shared out by the part that falls inside, and the sleep is measured
+the same way.
+
+**Verification.** None here: the Kotlin is compiled by CI. The clipping is in
+`overlapMillis` in the same file.
+
+---
+
+## B-387 — The app that was in the foreground lost its minutes
+
+**File:** `native/system-native/SystemNativeModule.kt`
+**Status:** Fixed
+
+**Symptom.** The usage digest counted an app's minutes from the moment it
+came to the foreground to the moment it went to the background. When one app
+took the screen from another without a background event — the screen was
+locked, or the events were folded — the first app's time was measured from a
+stale timestamp and came out as zero. The app the user actually spent the day
+in was missing from the digest.
+
+**Root cause.** The first app's time was measured from the last background
+event, which is not the same moment.
+
+**Fix.** The app that was in the foreground is credited until the moment the
+next one took the screen. There was no idle gap in between either, so none is
+counted.
+
+**Verification.** None here: the Kotlin is compiled by CI.
+
+---
+
+## B-388 — The native decline pill was a frame
+
+**File:** `native/system-native/InterruptOverlay.kt`
+**Status:** Fixed
+
+**Symptom.** design.md 3 — fills, not frames; no borders. The takeover's
+second choice was an outline around nothing: a transparent pill with a
+one-pixel stroke. Every other surface in the app is a fill, and the in-app
+secondary button is a surface.
+
+**Root cause.** The native overlay drew its own version of the pill.
+
+**Fix.** The second choice is the same surface the in-app secondary button
+is, and the stroke is gone.
+
+**Verification.** None here: the Kotlin is compiled by CI, and the takeover
+needs a device to see.
+
+---
+
+## B-389 — The Planner section reported yesterday's answer
+
+**File:** `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The line under the endpoint and the model said what was
+*saved*. The user typed a new endpoint, saw "gpt-4.1 writes the day", and
+pressed Save — and the line had been talking about the old model all along.
+An endpoint that is not an address was accepted in silence.
+
+**Root cause.** The line read the saved settings instead of the form in front
+of the user.
+
+**Fix.** The line reports what has been typed. An address the app cannot
+call says so under the field.
+
+**Verification.** None here: the screen needs a device. The rule it uses is
+in `src/ai/providerCompat.ts` and is tested there.
+
+---
+
+## B-390 — A review that carried nothing was a review
+
+**File:** `src/engine/reviewSchema.ts`
+**Status:** Fixed
+
+**Symptom.** Every field of the weekly review's shape is optional, so an
+empty answer was a valid review. The model could answer `{}`, the app would
+spend the week on it, and the world would learn nothing.
+
+**Root cause.** The shape said what each field must look like and never said
+that there has to be one.
+
+**Fix.** A review has to carry at least one thing: a summary, a pattern, a
+need, a stat, a title, a set, a class or a handoff. An answer with nothing
+in it is a failed call.
+
+**Verification.** `tests/reviewSchema.test.ts` — an empty review is refused.

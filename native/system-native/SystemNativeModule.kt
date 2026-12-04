@@ -291,7 +291,22 @@ class SystemNativeModule(private val reactContext: ReactApplicationContext) :
                                         timeRangeFilter = filter,
                                     ),
                                 )
-                            steps = records.records.sumOf { it.count }
+                            // A record that reaches over the edge of the
+                            // window belongs partly to the day before. The
+                            // steps are shared out by the part that is
+                            // inside.
+                            steps =
+                                records.records.sumOf {
+                                    val total = Duration.between(it.startTime, it.endTime).toMillis()
+                                    val inside = overlapMillis(it.startTime, it.endTime, start, end)
+                                    if (total <= 0L || inside <= 0L) {
+                                        0L
+                                    } else {
+                                        Math.round(
+                                            it.count.toDouble() * inside.toDouble() / total.toDouble(),
+                                        )
+                                    }
+                                }
                         }
 
                         if (HealthPermission.getReadPermission(SleepSessionRecord::class) in granted) {
@@ -302,9 +317,12 @@ class SystemNativeModule(private val reactContext: ReactApplicationContext) :
                                         timeRangeFilter = filter,
                                     ),
                                 )
+                            // A night of sleep belongs half to one day and
+                            // half to the next. Counting the whole session
+                            // on both days would count it twice.
                             sleepMinutes =
                                 records.records.sumOf {
-                                    Duration.between(it.startTime, it.endTime).toMinutes()
+                                    overlapMillis(it.startTime, it.endTime, start, end) / 60_000L
                                 }
                         }
 
@@ -322,6 +340,31 @@ class SystemNativeModule(private val reactContext: ReactApplicationContext) :
     }
 
     // --------------------------------------------------------------- helpers
+
+    /**
+     * How much of a record falls inside the window.
+     *
+     * Health Connect answers with the records that touch the window, whole.
+     * A night of sleep starts at ten and ends at six, so it belongs to both
+     * days: without this, each day counts the whole night and the sleep is
+     * counted twice.
+     *
+     * The minutes are worked out in milliseconds on purpose. `Duration`
+     * gained `toMinutes()` in Java 9, and Android only has it from API 29 —
+     * the app runs from API 26, so the call would crash on the oldest
+     * devices it supports.
+     */
+    private fun overlapMillis(
+        recordStart: Instant,
+        recordEnd: Instant,
+        windowStart: Instant,
+        windowEnd: Instant,
+    ): Long {
+        val from = if (recordStart.isAfter(windowStart)) recordStart else windowStart
+        val to = if (recordEnd.isBefore(windowEnd)) recordEnd else windowEnd
+        if (!to.isAfter(from)) return 0L
+        return Duration.between(from, to).toMillis()
+    }
 
     private fun hasUsageAccess(): Boolean {
         val appOps =
@@ -431,9 +474,13 @@ class SystemNativeModule(private val reactContext: ReactApplicationContext) :
                         currentStart = event.timeStamp
                         sawForeground = true
                     } else if (pkg != active) {
+                        // The app was in the foreground until this moment:
+                        // there was no idle gap, and the time it held is the
+                        // time between the two events. The old code measured
+                        // it from the last background event, which dropped
+                        // the app's minutes altogether.
                         perPackage[active] =
-                            (perPackage[active] ?: 0L) + max(0L, lastForegroundEnd - currentStart)
-                        longestIdle = max(longestIdle, event.timeStamp - lastForegroundEnd)
+                            (perPackage[active] ?: 0L) + max(0L, event.timeStamp - currentStart)
                         currentPackage = pkg
                         currentStart = event.timeStamp
                     }

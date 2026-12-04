@@ -162,9 +162,11 @@ describe('the deadline', () => {
     const controller = new AbortController();
     controller.abort();
     try {
+      // A cancelled call is its own thing: it is not a provider that failed,
+      // and the day is left alone rather than replaced by a fallback.
       await expect(
         complete(settings(), { system: 'the prompt', messages: [] }, controller.signal),
-      ).rejects.toThrow('aborted');
+      ).rejects.toThrow('cancelled');
     } finally {
       globalThis.fetch = original;
     }

@@ -1,7 +1,6 @@
 package com.thesystem.app
 
 import android.content.Context
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -178,8 +177,10 @@ class InterruptOverlay(
                 GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(28).toFloat()
-                    setColor(if (filled) COLOR_EMBER else Color.TRANSPARENT)
-                    if (!filled) setStroke(dp(1), COLOR_SURFACE_3)
+                    // design.md 3 — fills, not frames. The second choice is a
+                    // surface, the same surface the in-app secondary button
+                    // is, and not an outline around nothing.
+                    setColor(if (filled) COLOR_EMBER else COLOR_SURFACE_2)
                 }
             isClickable = true
             isFocusable = true
@@ -192,7 +193,7 @@ class InterruptOverlay(
     companion object {
         // docs/design.md 4.1 — the core palette.
         private const val COLOR_SPACE = 0xFF100D0C.toInt()
-        private const val COLOR_SURFACE_3 = 0xFF322C29.toInt()
+        private const val COLOR_SURFACE_2 = 0xFF262120.toInt()
         private const val COLOR_BONE = 0xFFF1EBDD.toInt()
         private const val COLOR_TEXT_2 = 0xFFB0A79A.toInt()
         private const val COLOR_EMBER = 0xFFF5A524.toInt()

@@ -162,7 +162,8 @@ Every file, with a one-line purpose.
 | Path | Purpose |
 |---|---|
 | `src/ai/personas.ts` | The three persona style guides. |
-| `src/ai/client.ts` | OpenAI-compatible client, JSON-schema mode, JSON extraction, and the rule for when there is a model to talk to. The deadline covers the whole exchange, and a call that was cancelled before it started does not start. |
+| `src/ai/client.ts` | OpenAI-compatible client, JSON extraction, and the rule for when there is a model to talk to. The deadline covers the whole exchange, and a call that was cancelled before it started does not start. The request is sent in the shape the provider takes: a refusal that names a parameter buys one more shape, inside the same deadline. |
+| `src/ai/providerCompat.ts` | What a provider will accept, away from the network: the endpoint as the user typed it, the refusal it sent back, and what the app learned about it. The rules are pure, so they are tested without a server. |
 | `src/ai/planner.ts` | The nightly planning flow: pre-digest, prompt, validate, retry, fallback. The prompt is a pure function of its parts, so it can be read in a test. The two-day plan set. The mid-day rewrite, which carries the reason it happened. The weekly review. The on-device tags, including the mood the user tapped. The override is applied to the day it was set on: a plan for tomorrow is written without it. The prompt carries the stats the System invented, and the dungeon that ran recently, so the day is written from the progress that came before it. |
 | `src/ai/awakening.ts` | The awakening distillation: one call that reads the letter and writes down the profile, the needs map and the first stats. |
 | `src/ai/prompts/frozen.ts` | The frozen system prompt and the safety floor block. |
@@ -277,6 +278,8 @@ Every file, with a one-line purpose.
 | `tests/persistence.test.ts` | What survives on the device: the provider settings, the key, and a secure store that cannot be reached. |
 | `tests/planner.test.ts` | The nightly call: which plan belongs to which day, what the retry prompt carries, and what a thrown-away attempt leaves behind. |
 | `tests/prompts.test.ts` | The seam between the prompts and the schemas: every contingency effect, every card type, every bound the code enforces is taught, and the number in the prompt is the number in the engine. |
+| `tests/providerCompat.test.ts` | The provider rules: the endpoint as the user typed it, the local model, the refusal that names a parameter, and what the app remembers between calls. |
+| `tests/providerShapes.test.ts` | The shapes a request can be sent in: the token limit moves, the structured-output mode goes away, the temperature goes away, and a refusal that is not about a shape is not retried. |
 | `tests/motion.test.ts` | The motion rules: the stagger stops after six items, the exit is quicker than the entrance, and the Core carries the glow its state asks for. |
 | `tests/touch.test.ts` | The touch bus: every listener hears, a listener that walked away stops hearing, and one broken listener does not silence the others. |
 
@@ -336,7 +339,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 10.3 What it writes down | done | The `user/`, `world/` and `ops/` folders with per-file budgets. The closed day is written down by `src/memory/journal.ts`, so the next plan reads the history back. The profile carries the goals, the constraints, what works, what fails and what to avoid. The codex is written down as well, so the collection the user is building is in the memory the next plan reads. The profile, the needs map and the stats are written down too: the world owns the truth about the user, and a page under a description that is empty is a lie the planner reads. |
 | 10.4 The needs map | done | Weighted areas with confidence and evidence, written by the awakening distillation and rewritten by the weekly review. The days carry the need they served, so the review can check the balance of the needs instead of asserting it. |
 | 10.5 Prediction versus actual | done | Per-quest and per-day predictions are scored in the digest, and the closed days are scored against the mode's target in `src/engine/calibration.ts`. The nightly plan and the weekly review both get the verdict. The verdict is written from the last fourteen days: a month of failing days and a fortnight of holding the target score the fortnight, because the verdict is about the current form. |
-| 10.6 The weekly review | done | `runWeeklyReview` in `src/ai/planner.ts`, wired into the store: it runs once a week, `applyWeeklyReview` owns the limits and `journalReview` writes the result down. The review is given the week's digests and the memory files, because "reviews which quest types and timings worked" needs the evidence. The review's own record is written the way the day's is written: the log makes room first, and the patterns are merged and cut down rather than dropped when they do not fit. |
+| 10.6 The weekly review | done | `runWeeklyReview` in `src/ai/planner.ts`, wired into the store: it runs once a week, `applyWeeklyReview` owns the limits and `journalReview` writes the result down. The review is given the week's digests and the memory files, because "reviews which quest types and timings worked" needs the evidence. The review's own record is written the way the day's is written: the log makes room first, and the patterns are merged and cut down rather than dropped when they do not fit. A review that never reached the model does not consume the week, and a review that carries nothing is a failed call rather than a week spent on an empty answer. |
 | 10.7 World phases | done | `phaseForDays` and the taper multipliers in `src/engine/taper.ts`. The phase is written into the profile when a day goes live, when a day closes and when a day is missed. |
 | 11. The self-improvement foundation | done | Goals plus feedback, self-monitoring, cues, two-minute versions, identity votes, calibrated difficulty. |
 | 12. The brain: memory and files | done | Folders, file budgets, MAP, section reads, patch writes, handoff notes, read-before-write, read-only `core/`. A patch replaces the whole section, so what is written can be read back, and the logs roll over instead of filling up and dropping a closed day — every log the app writes on its own is trimmed so the newest line always goes in, the pattern file included. `src/memory/compact.ts` merges near-duplicate observations and trims the logs. A path that walks out of the memory is refused at the tool level, so the model cannot write outside the folders the brain is made of. The world bible is written: the stats, the sets, the classes and titles, and the lore are on their pages, and the migration adds a section a later version introduced to a file that already exists. |
@@ -346,12 +349,12 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 14.3 Budgets | done | Nudges, interrupts, questions, mid-day wakes, quiet hours, rest cadence. The day keeps a ledger of what it has spent (`WorldState.budget`), and the caps live in one place, `DAY_BUDGET_LIMITS`. A budget that is spent stays spent, whatever the plan asked for. |
 | 14.4 Tool permission tiers | done | Free, validated, gated and forbidden, enforced in `src/memory/tools.ts`. The gated tier spends the live day's ledger, so the tool layer and the stage cannot disagree about what the day has left. The free tier can search the memory by meaning and answers with snippets; a hit counts as a read. The validated tier writes the file it names and only after that file was read. |
 | 15. The prompts | done | Frozen prompt plus the three task prompts. Every shape the schema accepts is taught, and every bound in a prompt is read from the engine's own table, so the text and the code cannot drift apart. `tests/prompts.test.ts` holds the seam. |
-| 16.1 Android only | done | Usage Access, overlay, exact alarms, Health Connect, battery exemption, offline-first. A tapped notice is followed only while the interrupt it points at is still waiting for an answer, and a notice is acted on once: the stored response is cleared when it is used. The world is read back through a migration that repairs the plans inside it, so a day written by an older build opens instead of crashing. The world and the memory are read on their own: one broken note file does not cost the user their levels, their days and their money — and neither does one broken field inside the world. The world is written down when the app goes to the background, so the last change of a session is not lost to a debounce the platform cancelled. |
-| 16.2 The AI stack | done | OpenAI-compatible endpoint, JSON-schema mode, caching of the frozen prompt, one call per day. A model on the user's own machine needs no key, so "is there a model" and "is there an API key" are two questions. The call has a deadline that covers the whole exchange, headers and body alike: a provider that answers and then goes quiet is given up on at ninety seconds. A call that was cancelled before it started does not start. A mid-day rewrite carries the reason it happened, so the model writes the day around what changed instead of guessing. |
+| 16.1 Android only | done | Usage Access, overlay, exact alarms, Health Connect, battery exemption, offline-first. A tapped notice is followed only while the interrupt it points at is still waiting for an answer, and a notice is acted on once: the stored response is cleared when it is used. The world is read back through a migration that repairs the plans inside it, so a day written by an older build opens instead of crashing. The world and the memory are read on their own: one broken note file does not cost the user their levels, their days and their money — and neither does one broken field inside the world. The world is written down when the app goes to the background, so the last change of a session is not lost to a debounce the platform cancelled. The bridge runs on the phones the app supports: the sleep is measured in milliseconds, because the minutes method arrived in Java 9 and the app runs from API 26. A record that reaches over the edge of the day is clipped to the day, so a night of sleep is not counted twice, and the app that was in the foreground keeps its minutes. |
+| 16.2 The AI stack | done | OpenAI-compatible endpoint, JSON-schema mode, caching of the frozen prompt, one call per day. A model on the user's own machine needs no key, so "is there a model" and "is there an API key" are two questions. The call has a deadline that covers the whole exchange, headers and body alike: a provider that answers and then goes quiet is given up on at ninety seconds. A call that was cancelled before it started does not start. A mid-day rewrite carries the reason it happened, so the model writes the day around what changed instead of guessing. The mode is used where the provider supports it: a refusal that names the token field, the structured-output mode or the temperature buys one more shape, inside the same deadline, and the lesson is kept for the session. The endpoint is read as the user wrote it, scheme and all. |
 | 16.3 Small on-device models as stagehands | deviated | The pre-digest uses a deterministic local hashing embedder, not a learned small model. It is offline and free, but it is not a MiniLM. Logged in section 5. |
 | 16.4 Privacy | done | Digests only, on-device usage summaries, explicit signal toggles. The usage digest is read when the app comes back to the foreground and only when the user shared the signal; nothing is collected in the background, and no app list ever crosses the bridge. Turning the signal off takes the numbers the app already read with it. |
 | 17. Embeddings | deviated | The full embedding pipeline exists (index, cosine search, rebuildable sidecar) but ships a hashed bag-of-words model instead of a downloaded ONNX MiniLM. The search works off it: the index is per line, the fingerprint is a hash of the body, and a hit has to share a word with the question. Logged in section 5. The anti-repetition this section describes is complete: the quest and the dungeon are both embedded, and code rejects a new one that is too close to a recent one. |
-| 18. Failure handling | done | Retry, fallback, tool rejection, missed days, unreachable model, killed auto-run, map drift. |
+| 18. Failure handling | done | Retry, fallback, tool rejection, missed days, unreachable model, killed auto-run, map drift. A failure that comes and go is tried again inside the budget the night already had; a refusal is not, because it is the same refusal twice. A call the app cancelled is not a failure: the day is left as it is, with no fallback over it. A weekly review that never reached the model stays due. |
 | 19. Risks | done | Addressed by the corresponding implementation. |
 | 20. Screens and UI grammar | done | Every listed window exists and renders from the fixed component set. The title-unlock window opens on the Space when the weekly review earns a title, and the title waits in the state until the user has seen it. |
 | 21. Parked and out of scope | done | Nothing from the parked list was built. |
@@ -365,7 +368,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 |---|---|---|
 | 1. Design intent | done | One living thing per screen, motion with weight, restraint. |
 | 2. References taken | done | Warm near-black, bone, solid soft shapes, one accent, big type. |
-| 3. The laws | done | No borders, no all caps, one focal point, 40% empty, fills not frames, dark only, springs everywhere. |
+| 3. The laws | done | No borders, no all caps, one focal point, 40% empty, fills not frames, dark only, springs everywhere. The native takeover obeys them too: its second choice is a surface, not an outline. |
 | 4. Colour | done | The exact palette in `tokens.ts`; clay only for stakes. The background is the design's background: a vertical gradient from space-lift to space, a faint film grain at 3.5%, and a soft ember radial glow behind the Core at 6 to 12%. |
 | 5. Typography | done | Bricolage Grotesque and Figtree, the exact scale, sentence case. |
 | 6. Shape and surfaces | done | Pebble, pill, arch, circle; the radius scale; tone-based elevation. |
@@ -684,6 +687,19 @@ Choices the documents did not specify, or where a lean was needed.
 | 275 | The fill and the thumb are one value. | The slider's fill was drawn from the React value and the thumb from the animated one, so the bar and the thumb could disagree for a moment. Both read the same shared value. |
 | 276 | The fades are exempt from the reduced-motion setting. | design.md 8.6 replaces motion with 200ms fades. Reanimated's global reduced-motion mode jumps every animation to its end value, the fades included, which is why the fades carry `reduceMotion: ReduceMotion.Never` and the movements do not. |
 | 277 | The reduce-motion setting is read in one place. | The Core, the moment and the background all have to answer it the same way, so `src/hooks/useReducedMotion.ts` is the one reader. |
+| 278 | The request is shaped by what the provider answers. | plan.md 16.2 makes the provider a setting, so the shape of the request cannot be fixed. A refusal that names the token field, the structured-output mode or the temperature is an answer, and the app asks again in the shape the provider asked for — inside the same deadline, so the night does not get longer. |
+| 279 | What the provider taught is kept for the session. | A provider that refused a shape once will refuse it again. The second night should not pay for the first night's discovery. |
+| 280 | The endpoint is read as the user wrote it. | People paste the whole endpoint, and they paste the host without a scheme. The path is not appended to itself, the scheme is filled in, and a local model gets plain http. |
+| 281 | "Is there a model" asks for an address. | The old check asked whether the field was empty, so a model name typed into the endpoint field was a ready provider. A host written without a scheme has to look like one: a name with a dot in it, or the local machine. |
+| 282 | A failure that comes and go is tried again. | plan.md 18 asks for a limited number of retries. A dropped connection, a busy provider and a timeout are the failures that come back; a wrong key and a model that does not exist are the same answer twice. A call that never arrived is tried once more and then the night falls back: the user is waiting, and three dead calls are three dead minutes. |
+| 283 | A cancelled call is not a failed plan. | The client took an abort signal and dropped it, so a cancellation was caught as a failure and the day was replaced by yesterday's. A cancellation is now its own answer, and the day is left exactly as it is. |
+| 284 | A review that never reached the model stays due. | The review is once a week. One dropped connection used to cost the user a week of review. An answer the model gave — even a bad one — spends the week; a call that never arrived does not. |
+| 285 | A review has to carry something. | Every field of the review's shape is optional, so an empty answer was a valid review: the week was spent and the world learned nothing. |
+| 286 | The bridge runs on the phones the app supports. | The sleep was measured with a method Android only has from API 29, and the app runs from API 26. The minutes are worked out in milliseconds, which every supported phone has. |
+| 287 | A record is clipped to the day. | Health Connect answers with the records that touch the window, whole. A night from ten to six touched both days and was counted twice. The steps are shared out by the part that falls inside, and the sleep is measured the same way. |
+| 288 | The app in the foreground keeps its minutes. | When one app took the screen from another without a background event, the first app's time was measured from a stale timestamp and came out as zero — the app the user actually spent the day in went missing from the digest. |
+| 289 | The takeover's second choice is a surface. | design.md 3 says fills, not frames. The native decline pill was an outline around nothing; it is now the same surface the in-app secondary button is. |
+| 290 | The Planner section reports the form, not the last save. | The line under the fields talked about the saved provider while the user was typing a new one, and an endpoint that is not an address was accepted in silence. |
 
 ---
 
@@ -726,7 +742,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 593 tests, 29 files, all passing. |
+| Engine | `npm test` | 624 tests, 31 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -748,8 +764,9 @@ Choices the documents did not specify, or where a lean was needed.
 | 27 | The final conformance sweep: `docs/plan.md` §-by-§ and `docs/design.md` §16/§21 against the code, and the requirement tracker closed out. | **Done.** B-353…B-359. The answer was "not entirely": the dungeon escaped the anti-repetition, the Gate opened a set before the last one was finished, the profile, the needs map and the stats were seeded and never written, the stats never reached the prompt, the digest carried no need, a contingency rule could fire an interrupt during quiet hours, and the world bible held neither the sets nor the lore. |
 | 28 | The data-integrity pass: what the app writes to the device, what it reads back, and what it loses when the device says no. | **Done.** B-360…B-364. The answer was "more than expected": a day written before the need tags came back with no need, one broken field cost the whole world, the debounced save was dropped when the app went away, a refused write was swallowed in silence, and a memory file without a body took the map with it. |
 | 29 | The feel pass: design.md §4.4, §8, §9, §10, §11 and §13 — the background, the motion, the components and the dock, read against what the code actually draws. | **Done.** B-365…B-376. The answer was "not at all": the notice never left, the dock could only be woken by itself, the Core breathed behind the user's back, a pressed button did not darken, the progress bar was tweened, the switch blinked, the background was not the design's background, the entrances faded and never rose, the field was 52 tall, the sheet opened with a hard fade, the slider's fill jumped, and reduced motion took the fades with it. |
+| 30 | The IO boundary pass: everything that reaches outside the engine — the model call, the background worker, the notices, the signals and the Kotlin bridge. | **Done.** B-377…B-390. The answer was "not quite": the newest models refuse the field the app sends, the structured-output mode was not optional, a dropped connection sent the user to yesterday's day, a cancelled call was written over the day, a pasted endpoint was appended to itself, a review that never reached the model consumed the week, the sleep was read with a method the oldest phones do not have, a night of sleep was counted on both days, and the app in the foreground lost its minutes. |
 
-After pass 29 the code is as audited as static reading can make it. What
+After pass 30 the code is as audited as static reading can make it. What
 remains is not another pass: the Kotlin compile, the on-device pass and the
 live-model runs are all blocked on hardware and tooling.
 
@@ -769,6 +786,14 @@ the dock, read against what the code actually draws. Nothing here changes what
 the app does; everything here changes how it feels to use. The rules live in
 the theme and are tested there, and the views use them.
 
+**Pass 30 is the IO boundary pass.** The model call, the background worker,
+the notices, the signals and the Kotlin bridge — everything that reaches
+outside the engine. The theme changed the feel of the app; this pass changed
+what happens when the world on the other side of the bridge is not what the
+app expected: a provider that refuses a parameter, a connection that drops,
+a record that reaches over the edge of the day, a phone that is older than
+the method the code called.
+
 ### The list
 
 1. **The APK build is on hold at the user's request.** The current issues are
@@ -780,11 +805,13 @@ the theme and are tested there, and the views use them.
    build. The next step is one dispatch with `target: debug`.
 2. **The audit pass is finished.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 376 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 390 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen, pass 27 closed the
-   conformance sweep against `docs/plan.md` §-by-§, and pass 29 read the
+   conformance sweep against `docs/plan.md` §-by-§, pass 29 read the
    background, the motion and the components against design.md §4.4, §8, §10,
-   §11 and §13. What is left is the on-device pass: the drag gestures, the
+   §11 and §13, and pass 30 read everything that reaches outside the engine:
+   the model call, the background worker, the notices, the signals and the
+   Kotlin bridge. What is left is the on-device pass: the drag gestures, the
    morning flow, 130% font scale and reduced motion.
 3. **The mid-day rewrite is written but never exercised against a real
    model.** The engine, the budget, the merge and the prompt are tested with
@@ -1052,3 +1079,14 @@ the theme and are tested there, and the views use them.
     height of one line and no more.
 80. The notice leaves now. Buy something in the Market: the confirmation
     rises at the top, holds for two and a half seconds and goes.
+81. The night survives a provider that is not the one the app was written
+    for. Point the endpoint at a provider that refuses `max_tokens` or the
+    structured-output mode: the call answers the refusal and asks again, and
+    the day is written all the same. Paste the whole endpoint instead of the
+    base: it is not asked for twice.
+82. The night survives a bad connection. Turn the network off for a moment
+    when the plan is written: the call is tried again, and the day is not
+    yesterday's day made lighter.
+83. The sleep is right. Check the health summary on an Android 8 phone and
+    on a night that runs across midnight: the hours belong to the days they
+    were slept in, and they are there at all.

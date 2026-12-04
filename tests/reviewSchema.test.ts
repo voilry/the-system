@@ -91,6 +91,17 @@ describe('the weekly review shape', () => {
     });
     expect(result.success).toBe(false);
   });
+
+  it('rejects a review that carries nothing', () => {
+    // Every field is optional, so an empty answer used to pass: the week was
+    // spent and the world learned nothing.
+    expect(WeeklyReviewSchema.safeParse({}).success).toBe(false);
+    expect(WeeklyReviewSchema.safeParse({ summary: '   ' }).success).toBe(false);
+    expect(WeeklyReviewSchema.safeParse({ stats: [], titles: [] }).success).toBe(false);
+    // An answer the model wrote with a field the app does not know is still
+    // an empty answer.
+    expect(WeeklyReviewSchema.safeParse({ nonsense: true }).success).toBe(false);
+  });
 });
 
 describe('the awakening shape', () => {

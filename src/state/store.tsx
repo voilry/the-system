@@ -26,7 +26,7 @@ import React, {
 import { AppState } from 'react-native';
 
 import type { ProviderSettings } from '../ai/client';
-import { providerReady } from '../ai/client';
+import { AIError, providerReady } from '../ai/client';
 import { planNextDay, runWeeklyReview, type PlannerResult } from '../ai/planner';
 import type { DebriefInput, Plan, Rank, WeeklyReviewOutput } from '../engine/types';
 import type { Rng } from '../engine/economy';
@@ -522,9 +522,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           );
           return;
         }
-        update((previous) => ({ ...previous, lastReviewAt: today }));
+        // The review ran. The model answered, even if the answer did not fit
+        // the shape, so the week is spent and the next review is a week
+        // away.
+        //
+        // A call that never reached the model is not a review: the review
+        // stays due, and the app tries again the next time it opens. One
+        // dropped connection must not cost the user a week of review.
+        if (result.reached) {
+          update((previous) => ({ ...previous, lastReviewAt: today }));
+        }
       } catch {
-        update((previous) => ({ ...previous, lastReviewAt: today }));
+        // The call threw before it could answer. The review stays due.
       } finally {
         reviewingRef.current = false;
       }
@@ -645,6 +654,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           });
           setLastPlanResult(result);
 
+          // A cancelled call is not a failed plan. The day is left exactly as
+          // it is: no starter plan, no fallback, nothing written over what
+          // the user already has.
+          if (result.cancelled) return;
+
           // The model wrote some of the days and not all of them. The days
           // it did not write are filled in by the starter plan, so the book
           // holds every day the request asked for. The background worker
@@ -701,7 +715,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           if (current.settings.revealPlanAt === 'morning' && result.plan) {
             void notifyPlanReady(result.plan.focus).catch(() => undefined);
           }
-        } catch {
+        } catch (error) {
+          // A cancelled call is not a failed plan either. The day stays as
+          // it is.
+          if (error instanceof AIError && error.cancelled) return;
           // The provider threw. The starter plan keeps the day running.
           const current = stateRef.current;
           const dates = planWindow(current, date);

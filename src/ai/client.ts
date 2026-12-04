@@ -10,6 +10,18 @@
  */
 
 import { PlanSchema, PlanSetSchema } from '../engine/planSchema';
+import {
+  chatEndpoint,
+  compat,
+  isLocalEndpoint,
+  isUsableBaseUrl,
+  maxTokensRejection,
+  responseFormatRejection,
+  temperatureRejection,
+  type MaxTokensField,
+} from './providerCompat';
+
+export { isLocalEndpoint };
 
 export interface ProviderSettings {
   /** Base URL of an OpenAI-compatible endpoint. */
@@ -52,11 +64,18 @@ export interface CompletionResult {
 export class AIError extends Error {
   readonly status?: number;
   readonly body?: string;
-  constructor(message: string, status?: number, body?: string) {
+  /**
+   * The call was cancelled by the app, not refused by the provider.
+   *
+   * A cancelled call is not a failed plan: the day stays as it is.
+   */
+  readonly cancelled?: boolean;
+  constructor(message: string, status?: number, body?: string, cancelled = false) {
     super(message);
     this.name = 'AIError';
     this.status = status;
     this.body = body;
+    this.cancelled = cancelled;
   }
 }
 
@@ -67,28 +86,20 @@ export class AIError extends Error {
  * answer without a bearer token. The app used to refuse to talk to them at
  * all, because "is a provider set up" was the same question as "is there an
  * API key". The two are not the same question.
+ *
+ * The rule lives in `providerCompat.ts`, next to the rest of the rules about
+ * what a provider accepts.
  */
-export function isLocalEndpoint(baseUrl: string): boolean {
-  const trimmed = baseUrl.trim();
-  if (trimmed.length === 0) return false;
-  const host = trimmed.replace(/^[a-z]+:\/\//i, '').split(/[/:?#]/)[0]?.toLowerCase() ?? '';
-  if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0') {
-    return true;
-  }
-  // 10.0.2.2 is the host machine as seen from the Android emulator.
-  if (host === '10.0.2.2') return true;
-  // A .local hostname is a machine on the same network.
-  return host.endsWith('.local');
-}
 
 /**
  * Is there a model to talk to?
  *
- * The endpoint and the model name have to be there. The key is only needed
- * when the endpoint is somewhere else.
+ * The endpoint and the model name have to be there, and the endpoint has to
+ * be one the app can call. The key is only needed when the endpoint is
+ * somewhere else.
  */
 export function providerReady(settings: ProviderSettings): boolean {
-  if (settings.baseUrl.trim().length === 0) return false;
+  if (!isUsableBaseUrl(settings.baseUrl)) return false;
   if (settings.model.trim().length === 0) return false;
   if (settings.apiKey.trim().length > 0) return true;
   return isLocalEndpoint(settings.baseUrl);
@@ -115,6 +126,17 @@ const PLAN_SET_JSON_SCHEMA = (): { name: string; schema: Record<string, unknown>
 export const COMPLETION_TIMEOUT_MS = 90_000;
 
 /**
+ * How many shapes one call may be sent in.
+ *
+ * The first shape is the one the app wants. Each refusal that names a
+ * parameter buys one more shape: the token limit in the other field, the
+ * structured-output mode dropped, the temperature dropped. Four is one more
+ * than the three refusals that can happen, so the last attempt is always
+ * the plain one.
+ */
+const MAX_SHAPES = 4;
+
+/**
  * One completion against an OpenAI-compatible endpoint.
  * The frozen system prompt is sent unchanged on every call so the provider
  * can cache it.
@@ -122,33 +144,19 @@ export const COMPLETION_TIMEOUT_MS = 90_000;
  * The request always has a deadline. A provider that accepts the connection
  * and then goes quiet would otherwise leave the planning call pending
  * forever, and the day would never start.
+ *
+ * The deadline covers the whole call, not one attempt of it: a provider
+ * that refuses a shape and a provider that answers both live inside the
+ * same ninety seconds.
  */
 export async function complete(
   settings: ProviderSettings,
   request: CompletionRequest,
   signal?: AbortSignal,
 ): Promise<CompletionResult> {
-  const endpoint = `${settings.baseUrl.replace(/\/$/, '')}/chat/completions`;
-
-  const body: Record<string, unknown> = {
-    model: settings.model,
-    messages: [
-      { role: 'system', content: request.system },
-      ...request.messages.map((message) => ({ role: message.role, content: message.content })),
-    ],
-    max_tokens: request.maxTokens ?? settings.maxTokens,
-    temperature: request.temperature ?? settings.temperature,
-  };
-
-  if (request.jsonSchema) {
-    body.response_format = {
-      type: 'json_schema',
-      json_schema: {
-        name: request.jsonSchema.name,
-        schema: request.jsonSchema.schema,
-        strict: request.jsonSchema.strict ?? false,
-      },
-    };
+  const endpoint = chatEndpoint(settings.baseUrl);
+  if (endpoint.length === 0) {
+    throw new AIError('No endpoint is set');
   }
 
   const controller = new AbortController();
@@ -167,8 +175,18 @@ export async function complete(
     headers.Authorization = `Bearer ${settings.apiKey}`;
   }
 
-  let response: Response;
-  let payload: {
+  /**
+   * What the app asks for.
+   *
+   * The shape is remembered between calls: a provider that refused a field
+   * once will refuse it again, and the second night should not pay for the
+   * first night's discovery.
+   */
+  let maxTokensField: MaxTokensField = compat.maxTokensField(settings.baseUrl);
+  let sendSchema = request.jsonSchema !== undefined && compat.jsonSchemaEnabled(settings.baseUrl);
+  let sendTemperature = true;
+
+  type Payload = {
     choices?: Array<{ message?: { content?: string } }>;
     usage?: {
       prompt_tokens?: number;
@@ -177,31 +195,81 @@ export async function complete(
       prompt_tokens_details?: { cached_tokens?: number };
     };
   };
+
+  let payload: Payload | undefined;
+
   try {
-    response = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
+    for (let shape = 0; shape < MAX_SHAPES; shape += 1) {
+      const body: Record<string, unknown> = {
+        model: settings.model,
+        messages: [
+          { role: 'system', content: request.system },
+          ...request.messages.map((message) => ({ role: message.role, content: message.content })),
+        ],
+        [maxTokensField]: request.maxTokens ?? settings.maxTokens,
+      };
+      if (sendTemperature) body.temperature = request.temperature ?? settings.temperature;
+      if (sendSchema && request.jsonSchema) {
+        body.response_format = {
+          type: 'json_schema',
+          json_schema: {
+            name: request.jsonSchema.name,
+            schema: request.jsonSchema.schema,
+            strict: request.jsonSchema.strict ?? false,
+          },
+        };
+      }
 
-    if (!response.ok) {
-      const text = await response.text();
-      throw new AIError(`Planner request failed with ${response.status}`, response.status, text);
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        const text = await response.text();
+        // A refusal that names a parameter is an answer, and the app can ask
+        // again in the shape the provider asked for.
+        if (maxTokensRejection(response.status, text) && maxTokensField === 'max_tokens') {
+          maxTokensField = 'max_completion_tokens';
+          compat.rememberMaxTokensField(settings.baseUrl, maxTokensField);
+          continue;
+        }
+        if (responseFormatRejection(response.status, text) && sendSchema) {
+          sendSchema = false;
+          compat.disableJsonSchema(settings.baseUrl);
+          continue;
+        }
+        if (temperatureRejection(response.status, text) && sendTemperature) {
+          sendTemperature = false;
+          continue;
+        }
+        throw new AIError(`Planner request failed with ${response.status}`, response.status, text);
+      }
+
+      // The body is read inside the deadline. A provider that sends the
+      // headers and then goes quiet would otherwise hold the call open with
+      // nothing left to wait for.
+      payload = (await response.json()) as Payload;
+      break;
     }
-
-    // The body is read inside the deadline. A provider that sends the
-    // headers and then goes quiet would otherwise hold the call open with
-    // nothing left to wait for.
-    payload = (await response.json()) as typeof payload;
   } catch (error) {
-    if (controller.signal.aborted && !signal?.aborted) {
+    if (controller.signal.aborted) {
+      // The app cancelled the call: the day is not failed, it is left alone.
+      if (signal?.aborted) {
+        throw new AIError('The planner call was cancelled', undefined, undefined, true);
+      }
       throw new AIError('The planner did not answer in time');
     }
     throw error;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', forwardAbort);
+  }
+
+  if (!payload) {
+    throw new AIError('The provider refused every shape of the request');
   }
 
   const text = payload.choices?.[0]?.message?.content ?? '';

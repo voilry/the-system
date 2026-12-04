@@ -22,7 +22,8 @@ vi.mock('../src/ai/client', async () => {
   return { ...actual, completePlan: client.completePlan };
 });
 
-import { candidateDate, moodTag, planNextDay, preDigest } from '../src/ai/planner';
+import { AIError } from '../src/ai/client';
+import { candidateDate, moodTag, planNextDay, preDigest, runWeeklyReview } from '../src/ai/planner';
 import { createWorld } from '../src/engine/world';
 import type { DayDigest } from '../src/engine/types';
 import { validPlan } from './fixtures';
@@ -340,5 +341,119 @@ describe('planNextDay', () => {
 
     expect(result.ok).toBe(true);
     expect(result.usedFallback).toBe(true);
+  });
+
+  it('tries again when the connection failed', async () => {
+    // plan.md 18 — "Planning call fails... retry with specific validation
+    // errors a limited number of times". A dropped connection is the most
+    // likely failure and the most recoverable one: the night used to give up
+    // on the first one and run yesterday's day.
+    client.completePlan
+      .mockRejectedValueOnce(new Error('the connection dropped'))
+      .mockResolvedValueOnce(answer(JSON.stringify({ plans: [planFor('2026-01-01', 'First day.')] })));
+
+    const result = await planNextDay({
+      state: createWorld(Date.UTC(2026, 0, 1, 7, 0)),
+      settings,
+      date: '2026-01-01',
+      dates: ['2026-01-01'],
+      daysMissed: 0,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.attempts).toBe(2);
+    expect(result.usedFallback).toBe(false);
+  });
+
+  it('does not try again when the provider refused the request', async () => {
+    // A refused key is the same refusal twice. The night should not spend
+    // three waits to learn that.
+    client.completePlan.mockRejectedValue(new AIError('Planner request failed with 401', 401, '{}'));
+
+    const result = await planNextDay({
+      state: createWorld(Date.UTC(2026, 0, 1, 7, 0)),
+      settings,
+      date: '2026-01-01',
+      dates: ['2026-01-01'],
+      daysMissed: 0,
+    });
+
+    expect(result.attempts).toBe(1);
+  });
+
+  it('gives up on a connection that stays dead', async () => {
+    // The user is waiting. One more try, and then the previous day runs:
+    // three dead calls are three dead minutes.
+    client.completePlan.mockRejectedValue(new Error('the connection dropped'));
+
+    const result = await planNextDay({
+      state: createWorld(Date.UTC(2026, 0, 1, 7, 0)),
+      settings,
+      date: '2026-01-01',
+      dates: ['2026-01-01'],
+      daysMissed: 0,
+    });
+
+    expect(result.attempts).toBe(2);
+  });
+
+  it('leaves the day alone when the call was cancelled', async () => {
+    // A cancelled call is not a failed plan. The day stays as it is: no
+    // fallback, no starter plan.
+    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    world.lastPlan = planFor('2025-12-31', 'Yesterday.');
+
+    client.completePlan.mockRejectedValue(
+      new AIError('The planner call was cancelled', undefined, undefined, true),
+    );
+
+    const result = await planNextDay({
+      state: world,
+      settings,
+      date: '2026-01-01',
+      dates: ['2026-01-01'],
+      daysMissed: 0,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.cancelled).toBe(true);
+    expect(result.usedFallback).toBe(false);
+    expect(result.plan).toBeUndefined();
+  });
+});
+
+describe('the weekly review', () => {
+  beforeEach(() => {
+    client.completePlan.mockReset();
+  });
+
+  it('says the model answered when the answer did not fit', async () => {
+    // The model was reached. The review ran; the answer was wrong. The week
+    // is spent.
+    client.completePlan.mockResolvedValue(answer(JSON.stringify({ nonsense: true })));
+
+    const result = await runWeeklyReview({
+      state: createWorld(Date.UTC(2026, 0, 8, 7, 0)),
+      settings,
+      daysSinceReview: 7,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.reached).toBe(true);
+  });
+
+  it('says the model was never reached when the call failed', async () => {
+    // A dropped connection is not a review. The review stays due, so one bad
+    // night does not cost the user a week of review.
+    client.completePlan.mockRejectedValue(new Error('the connection dropped'));
+
+    const result = await runWeeklyReview({
+      state: createWorld(Date.UTC(2026, 0, 8, 7, 0)),
+      settings,
+      daysSinceReview: 7,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.reached).toBeUndefined();
   });
 });

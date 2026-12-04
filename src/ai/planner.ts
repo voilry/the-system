@@ -21,12 +21,21 @@ import { dateKey } from '../engine/timers';
 import { HashedEmbeddingModel, EmbeddingIndex } from '../memory/embeddings';
 import { generateMap, renderSnapshot } from '../memory/map';
 import { recentAnswers } from '../engine/questions';
-import { completePlan, extractJson, type CompletionResult, type ProviderSettings } from './client';
+import { AIError, completePlan, extractJson, type CompletionResult, type ProviderSettings } from './client';
+import { isTransientStatus } from './providerCompat';
 import { personaGuide } from './personas';
 import { FROZEN_SYSTEM_PROMPT } from './prompts/frozen';
 import { nightlyPlanningPrompt, weeklyReviewPrompt } from './prompts/tasks';
 
 export const MAX_PLAN_RETRIES = 2;
+
+/**
+ * How many times a call that never arrived is tried.
+ *
+ * A dropped connection is worth one more try, not three: the user is
+ * waiting, and three dead calls are three dead minutes.
+ */
+const MAX_TRANSPORT_ATTEMPTS = 2;
 
 /**
  * How many codex entries the prompt carries.
@@ -95,8 +104,39 @@ export interface PlannerResult {
   notes?: string[];
   error?: string;
   usedFallback: boolean;
+  /**
+   * The call was cancelled by the app.
+   *
+   * A cancelled call is not a failed plan. The day stays as it is: no
+   * fallback, no starter plan, nothing written over what the user already
+   * has.
+   */
+  cancelled?: boolean;
   usage?: CompletionResult['usage'];
   attempts: number;
+}
+
+/**
+ * Is this failure worth another call?
+ *
+ * plan.md 18 — "Planning call fails or returns garbage: retry with specific
+ * validation errors a limited number of times, then run a scaled-down
+ * version of the previous plan."
+ *
+ * A busy provider, a broken gateway and a dropped connection are worth
+ * another call: they are the failures that come and go. A refused key and a
+ * model that does not exist are the same answer twice, and the night should
+ * not spend three waits to learn that.
+ */
+function isWorthRetrying(error: unknown): boolean {
+  if (error instanceof AIError) {
+    // A timeout has no status: the provider never answered, and the next
+    // call may find it awake.
+    if (error.status === undefined) return true;
+    return isTransientStatus(error.status);
+  }
+  // A network error that is not an AIError: the connection failed.
+  return true;
 }
 
 /**
@@ -487,6 +527,9 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
   // attempt: the errors before it were about a plan that no longer exists,
   // and asking the model to fix something it already fixed is noise.
   let carriedIssues: string[] = [];
+  // How many calls have not arrived. The answer that never came is tried
+  // again once, and then the night falls back to the previous day.
+  let transportAttempts = 0;
 
   while (attempts <= MAX_PLAN_RETRIES) {
     attempts += 1;
@@ -525,7 +568,26 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
       );
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);
-      break;
+      // A cancelled call is not a failed plan. The day is left exactly as it
+      // is: no fallback, no starter plan.
+      if (error instanceof AIError && error.cancelled) {
+        return {
+          ok: false,
+          issues,
+          error: lastError,
+          usedFallback: false,
+          cancelled: true,
+          attempts,
+        };
+      }
+      // A refusal is the same refusal twice. A blip may not be.
+      if (!isWorthRetrying(error)) break;
+      transportAttempts += 1;
+      if (transportAttempts >= MAX_TRANSPORT_ATTEMPTS) break;
+      // The attempt is spent. The next one is the same call again, and the
+      // budget is the same budget: the night never makes more calls than it
+      // was allowed to.
+      continue;
     }
 
     let parsed: unknown;
@@ -670,6 +732,14 @@ export interface WeeklyReviewResult {
   ok: boolean;
   output?: Record<string, unknown>;
   error?: string;
+  /**
+   * The model answered.
+   *
+   * A review the model answered is a review that ran, even if the answer
+   * did not fit the shape. A review the model never heard of is a call that
+   * failed, and a failed call must not consume the review.
+   */
+  reached?: boolean;
 }
 
 /** Run the weekly review. A longer session that rewrites memory. */
@@ -715,10 +785,14 @@ export async function runWeeklyReview(input: {
           .slice(0, 3)
           .map((issue) => `${issue.path.join('.') || 'output'}: ${issue.message}`)
           .join('; ')}`,
+        // The model answered. The review ran; the answer was wrong.
+        reached: true,
       };
     }
-    return { ok: true, output: checked.data as unknown as Record<string, unknown> };
+    return { ok: true, output: checked.data as unknown as Record<string, unknown>, reached: true };
   } catch (error) {
+    // The model was never reached, or it refused the request. The review is
+    // still due.
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
 }
