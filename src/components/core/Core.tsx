@@ -28,16 +28,15 @@ import Animated, {
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
-  withRepeat,
-  withSequence,
   withSpring,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 
 import type { Rank } from '../../engine/types';
+import { useAmbientPhase } from '../../hooks/useAmbientPhase';
 import { haptics } from '../../services/haptics';
-import { coreGlowIntensity, type CoreLook } from '../../theme/motion';
+import { ambientWave, coreGlowIntensity, type CoreLook } from '../../theme/motion';
 import { pressScale, spring } from '../../theme/springs';
 import { colors } from '../../theme/tokens';
 import { Glow } from '../Glow';
@@ -113,7 +112,8 @@ export function Core({
   onLongPress,
   accessibilityLabel,
   reducedMotion = false,
-}: CoreProps): React.ReactElement {  const shape = useMemo<CoreShape>(() => {
+}: CoreProps): React.ReactElement {
+  const shape = useMemo<CoreShape>(() => {
     if (state === 'close') return 'arch';
     return shapeForRank(rank);
   }, [state, rank]);
@@ -124,7 +124,6 @@ export function Core({
   const to = useSharedValue<number[]>(initialPoints);
   const morph = useSharedValue(1);
 
-  const breathe = useSharedValue(1);
   const squash = useSharedValue(1);
   const liquid = useSharedValue(progress);
 
@@ -152,6 +151,50 @@ export function Core({
 
   const awake = focused && foreground;
 
+  // Breathing. The Core breathes with a scale change of 3% or less.
+  //
+  // design.md 10 — a boss day breathes slower and wider, a planning Core
+  // pulses faster, and a resting Core does not breathe at all.
+  const breatheCycleMs = state === 'boss' ? 9000 : state === 'planning' ? 4200 : 7600;
+
+  /**
+   * Whether the Core breathes.
+   *
+   * The breathing stops where the user cannot see it: behind another
+   * screen, behind the home screen of the phone, and under the system's
+   * reduced-motion setting. The form holds still instead of moving where
+   * nobody is looking.
+   */
+  const breathing = awake && !reducedMotion && state !== 'resting' && state !== 'closing';
+
+  // design.md 17 — the ambient layer moves at thirty frames a second, not at
+  // whatever the display runs at. The Core shares the clock with the
+  // background grain.
+  const breathePhase = useAmbientPhase({ cycleMs: breatheCycleMs, active: breathing });
+
+  /**
+   * How much the Core is drawn in.
+   *
+   * design.md 15.5 — "The Core contracts, the scene dims." The day is
+   * ending: the Core draws in and holds. It does not breathe, because a
+   * breathing Core is a day that is still running.
+   */
+  const restScale = useSharedValue(1);
+
+  /**
+   * How much of the breath is in.
+   *
+   * It fades in and out over a fifth of a second, so the Core swells and
+   * settles instead of snapping between sizes.
+   */
+  const breathAmount = useSharedValue(0);
+
+  const breathe = useDerivedValue(() => {
+    'worklet';
+    const wave = ambientWave(breathePhase.value);
+    return restScale.value * (1 + 0.03 * wave * breathAmount.value);
+  });
+
   // Morph by interpolating sampled outlines, never by crossfading.
   useEffect(() => {
     if (previousShape.current === shape) return;
@@ -165,32 +208,21 @@ export function Core({
     morph.value = reducedMotion ? 1 : withSpring(1, spring('spatial-default'));
   }, [shape, from, to, morph, reducedMotion]);
 
-  // Breathing. The Core breathes with a scale change of 3% or less.
   useEffect(() => {
-    if (reducedMotion || state === 'resting' || !awake) {
-      // The breathing stops where the user cannot see it. The form holds
-      // still instead of moving behind another screen.
-      breathe.value = withTiming(1, { duration: 200 });
-      return undefined;
-    }
-    // design.md 15.5 — "The Core contracts, the scene dims." The day is
-    // ending: the Core draws in and holds. It does not breathe, because a
-    // breathing Core is a day that is still running.
-    if (state === 'closing') {
-      breathe.value = withSpring(0.9, spring('spatial-default'));
-      return undefined;
-    }
-    const cycle = state === 'boss' ? 9000 : state === 'planning' ? 4200 : 7600;
-    breathe.value = withRepeat(
-      withSequence(
-        withTiming(1.03, { duration: cycle / 2 }),
-        withTiming(1, { duration: cycle / 2 }),
-      ),
-      -1,
-      false,
-    );
-    return undefined;
-  }, [awake, breathe, state, reducedMotion]);
+    // The day is ending: the Core draws in and holds. It comes back out the
+    // same way it went in.
+    restScale.value =
+      state === 'closing'
+        ? withSpring(0.9, spring('spatial-default'))
+        : withSpring(1, spring('spatial-default'));
+  }, [restScale, state]);
+
+  useEffect(() => {
+    // The breath comes in and goes out softly. It starts at the bottom of
+    // its cycle, so the Core swells from where it was rather than jumping.
+    if (breathing) breathePhase.value = 0;
+    breathAmount.value = withTiming(breathing ? 1 : 0, { duration: 200 });
+  }, [breathing, breathePhase, breathAmount]);
 
   // The liquid fill is a state change too. It rises instantly when the
   // motion is reduced.

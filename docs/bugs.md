@@ -430,6 +430,13 @@ the history survives context loss.*
 | B-414 | app/_layout | The splash was held forever when a font failed | Fixed |
 | B-415 | theme/typography, components/Text | The font fallback was a token nothing used | Fixed |
 | B-416 | native/system-native | The overlay was decoration to the screen reader | Fixed |
+| B-417 | components/Background | The grain's drift shrank every time the app came back | Fixed |
+| B-418 | theme/motion, hooks/useAmbientPhase | The ambient layers moved at the display's refresh rate | Fixed |
+| B-419 | components/Ranking | The ranking asked for a layout on every frame of the drag | Fixed |
+| B-420 | components/SliderAnswer | The slider's fill asked for a layout on every frame | Fixed |
+| B-421 | components/Shell | The dock restarted its fade on every touch | Fixed |
+| B-422 | engine/timers, app/quest | The quest's countdown was a clock with a frozen second | Fixed |
+| B-423 | app/quest | The quest screen ticked every second of its whole life | Fixed |
 
 ---
 
@@ -10278,3 +10285,167 @@ reading, so a screen reader could walk straight past the takeover.
 **Fix.** The rule is not important for accessibility, and the window is.
 
 **Verification.** The overlay needs a device.
+
+---
+
+## B-417 — The grain's drift shrank every time the app came back
+
+**File:** `src/components/Background.tsx`
+**Status:** Fixed
+
+**Symptom.** The background grain drifts out and comes back over sixteen
+seconds. Leave the app, come back, and the drift was smaller: it moved
+between two points a few pixels apart instead of the full thirty-two. Leave
+and come back a few more times and it stopped moving at all.
+
+**Root cause.** The drift was a repeating animation that ran from its
+current value to one and back. When the app went to the background the
+animation was dropped where it stood, and the next one started from there
+rather than from the beginning, so the range it covered was only what was
+left of the old one.
+
+**Fix.** The drift runs on a phase that wraps: 0 to 1 over the cycle and
+back again. A phase is never reset, so a paused layer picks up the drift it
+left, and the movement covers the whole range however many times the app
+has been away.
+
+**Verification.** `tests/motion.test.ts` — the phase wraps, never leaves the
+space between zero and one, and the wave is the same at the wrap as it is at
+the start. The screen needs a device.
+
+---
+
+## B-418 — The ambient layers moved at the display's refresh rate
+
+**File:** `src/theme/motion.ts`, `src/hooks/useAmbientPhase.ts`
+**Status:** Fixed
+
+**Symptom.** design.md 17 says "Cap ambient layers at 30fps if needed." The
+background and the Core are ambient layers: they move on their own, all the
+time, and nobody asked them to. On a phone that draws at 120 hertz, the app
+asked the compositor to move a full-screen texture 120 times a second, and
+the Core to swell 120 times a second, for a movement of four pixels a
+second.
+
+**Root cause.** The ambient motion was written as repeating animations, and
+a repeating animation runs at whatever rate the display runs at. There was
+no clock and no cap.
+
+**Fix.** Both ambient layers now share one clock. It is a frame callback on
+the UI thread that advances a phase in capped steps, thirty times a second,
+and it stops when the app is backgrounded, when the screen is not focused,
+or when the system asks for less motion. The rule lives in
+`src/theme/motion.ts` and the clock in `src/hooks/useAmbientPhase.ts`.
+
+**Verification.** `tests/motion.test.ts` — thirty frames a second, a whole
+cycle in the time the cycle asks for, and a step that is capped so a layer
+does not jump when the app was away. The frame rate itself needs a device.
+
+---
+
+## B-419 — The ranking asked for a layout on every frame of the drag
+
+**File:** `src/components/Ranking.tsx`
+**Status:** Fixed
+
+**Symptom.** A ranking row's place was animated by moving its `top`. The
+rows are absolutely placed, so every frame of the movement asked Android to
+lay the list out again — the one thing design.md 17 says not to do: "Animate
+transforms and opacity on the UI thread. No layout-thrashing animations."
+
+**Root cause.** The row's place and the drag were two different properties,
+so the place was a layout and the drag was a transform.
+
+**Fix.** Both are one transform now. The row's place and the finger's
+movement are added together and applied as a single `translateY`, so the
+list is laid out once and moved after that.
+
+**Verification.** The screen needs a device.
+
+---
+
+## B-420 — The slider's fill asked for a layout on every frame
+
+**File:** `src/components/SliderAnswer.tsx`
+**Status:** Fixed
+
+**Symptom.** The slider's fill was resized on every frame of the drag, so
+the track laid itself out again and again while the thumb moved.
+
+**Root cause.** The fill was given a width in percent and the width was
+animated. A width is a layout property.
+
+**Fix.** The fill is scaled from the left instead of resized. The track
+clips it, so the round end the user sees is still the track's, and the drag
+moves a transform rather than a layout.
+
+**Verification.** The screen needs a device.
+
+---
+
+## B-421 — The dock restarted its fade on every touch
+
+**File:** `src/components/Shell.tsx`
+**Status:** Fixed
+
+**Symptom.** Every touch anywhere in the app told the dock to wake, and
+waking started a 160ms fade from one to one. The dock is awake most of the
+time, so nearly every touch in the app started an animation that could not
+change anything.
+
+**Root cause.** The wake did not ask whether the dock was already awake.
+
+**Fix.** The fade only runs when the dock is not already at full strength.
+The three-second timer still resets on every touch, because that is the
+rule: the dock fades when the user walks away from it.
+
+**Verification.** `tests/touch.test.ts` holds the touch bus; the dock itself
+needs a device.
+
+---
+
+## B-422 — The quest's countdown was a clock with a frozen second
+
+**File:** `src/engine/timers.ts`, `app/quest.tsx`
+**Status:** Fixed
+
+**Symptom.** The quest screen shows the time left as a clock. The clock read
+"12:00" for a whole minute, then "11:00", then "10:00". The seconds were
+always zero, because the number it was given was a number of minutes
+rounded up, multiplied by sixty.
+
+**Root cause.** The screen had a minute count and a clock formatter, and it
+fed the minute count to the formatter. The formatter was written for a
+countdown that reads to the second, with a fixed slot so the digits do not
+jitter, and it was never given seconds.
+
+**Fix.** The engine now answers with the seconds that are really left, by
+the same rule the minutes use: a window that pauses during the quiet hours
+pauses in the seconds too. The words around the clock still round up to the
+minute, because "11 minutes left" is what a person says.
+
+**Verification.** `tests/timers.test.ts` — the countdown counts the seconds
+that are left, and it never shows a second it does not have. The screen needs
+a device.
+
+---
+
+## B-423 — The quest screen ticked every second of its whole life
+
+**File:** `app/quest.tsx`
+**Status:** Fixed
+
+**Symptom.** The quest screen set a timer every second from the moment it
+opened, whether or not a quest was on the clock. Every second the whole
+screen was drawn again — the Core's canvas, the numeral, the cue — for a
+countdown that was not running.
+
+**Root cause.** The tick was started once, when the screen opened, and was
+never tied to the thing that needs it.
+
+**Fix.** The clock is the only thing that moves by itself on this screen, so
+the tick belongs to the running quest. It starts when the quest starts,
+stops when the quest is done, and the screen is drawn once more at the
+moment it changes.
+
+**Verification.** The screen needs a device.

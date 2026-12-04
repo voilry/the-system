@@ -157,9 +157,15 @@ export function SliderAnswer({
    * The fill is the same value the thumb is showing. A fill that snaps to
    * the new value while the thumb is still travelling is a bar that says
    * one thing and a thumb that says another.
+   *
+   * design.md 17 — "Animate transforms and opacity on the UI thread. No
+   * layout-thrashing animations." The fill is scaled from the left rather
+   * than resized, so the track does not lay itself out again on every frame
+   * of the drag. The track clips the fill, so the rounded end of the track
+   * is what the user sees.
    */
   const fillStyle = useAnimatedStyle(() => ({
-    width: `${Math.max(0, Math.min(1, position.value)) * 100}%`,
+    transform: [{ scaleX: Math.max(0, Math.min(1, position.value)) }],
   }));
 
   const handleLayout = (event: LayoutChangeEvent) => {
@@ -236,8 +242,11 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   fill: {
+    width: '100%',
     height: '100%',
     backgroundColor: colors.ember,
+    // The fill is scaled from the left, so it has to start at the left.
+    transformOrigin: 'left center',
   },
   thumb: {
     position: 'absolute',

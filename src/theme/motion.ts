@@ -73,4 +73,66 @@ export function staggerDelay(index: number, stepMs: number = durations.entranceS
   return capped * stepMs;
 }
 
+/* ------------------------------------------------------------------ *
+ * Ambient motion
+ * ------------------------------------------------------------------ */
+
+/**
+ * design.md 17 — "Cap ambient layers at 30fps if needed."
+ *
+ * The background and the Core are ambient: they move on their own, all the
+ * time, and nobody asked them to. On a phone that runs at 120 hertz, an
+ * uncapped ambient layer asks the compositor to move a full-screen texture
+ * twice as often as the eye can see. The cap is the rule, and it is here so
+ * both ambient layers answer to the same one.
+ */
+export const AMBIENT_FPS = 30;
+
+/** How long one ambient frame is. */
+export const AMBIENT_FRAME_MS = 1000 / AMBIENT_FPS;
+
+/**
+ * The longest step an ambient layer may take in one frame.
+ *
+ * The clock stops when the app goes to the background, and the first frame
+ * after it comes back can be seconds later. A layer that answered that gap
+ * would jump across the screen; the step is capped so it moves on as if the
+ * app had never left.
+ */
+export const AMBIENT_MAX_STEP_MS = 100;
+
+/**
+ * The ambient clock: one phase, one cycle.
+ *
+ * The phase runs from 0 to 1 over the cycle and wraps around. It is never
+ * reset: a layer that is paused in the middle of its cycle picks up where it
+ * left off when the user comes back, so the grain does not jump and the Core
+ * does not jolt.
+ *
+ * @param phase the phase now, 0..1.
+ * @param deltaMs how much time passed.
+ * @param cycleMs how long one full cycle takes.
+ */
+export function ambientPhase(phase: number, deltaMs: number, cycleMs: number): number {
+  'worklet';
+  if (cycleMs <= 0) return phase;
+  const step = Math.min(Math.max(deltaMs, 0), AMBIENT_MAX_STEP_MS);
+  const next = phase + step / cycleMs;
+  if (next < 1) return next;
+  return next - Math.floor(next);
+}
+
+/**
+ * Where the layer is in its cycle: 0 at the start, 1 in the middle, 0 at
+ * the end.
+ *
+ * A cosine, so the turn is smooth and the value at the wrap is the value at
+ * the start. The grain never jumps when the cycle turns over, and the Core
+ * swells and settles instead of ticking.
+ */
+export function ambientWave(phase: number): number {
+  'worklet';
+  return (1 - Math.cos(phase * 2 * Math.PI)) / 2;
+}
+
 export { entranceRise };

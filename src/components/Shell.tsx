@@ -98,7 +98,11 @@ export function Dock({ active, onSelect }: DockProps): React.ReactElement {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const wake = () => {
-    opacity.value = fade(1, 160);
+    // The dock is already awake most of the time. Starting a fade that goes
+    // from one to one is work for nothing, and a touch bus hears every touch
+    // the app gets (design.md 17 — no work on the JS thread that the screen
+    // does not need).
+    if (opacity.value < 1) opacity.value = fade(1, 160);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       opacity.value = fade(0.3, 400);

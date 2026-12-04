@@ -20,6 +20,7 @@ import {
   questTimerLabel,
   quietOverlapMs,
   remainingMinutes,
+  remainingSeconds,
   weekKey,
 } from '../src/engine/timers';
 import { quest, validPlan } from './fixtures';
@@ -219,6 +220,48 @@ describe('expiry', () => {
     // The ring measures the same window: no awake time has passed yet.
     expect(questProgress(runtime, start, middleOfTheNight)).toBe(0);
     expect(questProgress(runtime, start, new Date(2026, 0, 2, 7, 30).getTime())).toBeCloseTo(0.5);
+  });
+});
+
+describe('the countdown', () => {
+  it('counts the seconds that are really left', () => {
+    // The clock on the quest screen reads to the second. A clock that says
+    // "12:00" for a minute and then "11:00" is not a clock.
+    const runtime = {
+      questId: 'q1',
+      state: 'in-progress' as const,
+      pausedMinutes: 0,
+      acceptedAt: new Date(2026, 0, 1, 12, 0).getTime(),
+      expiresAt: new Date(2026, 0, 1, 12, 45, 30).getTime(),
+    };
+    const now = new Date(2026, 0, 1, 12, 0, 30).getTime();
+    expect(remainingSeconds(runtime, now, 'finish-by')).toBe(45 * 60);
+    // The minutes round up, because that is what a person says.
+    expect(remainingMinutes(runtime, now, 'finish-by')).toBe(45);
+  });
+
+  it('never shows a second it does not have', () => {
+    const runtime = {
+      questId: 'q1',
+      state: 'in-progress' as const,
+      pausedMinutes: 0,
+      acceptedAt: new Date(2026, 0, 1, 12, 0).getTime(),
+      expiresAt: new Date(2026, 0, 1, 12, 45, 30).getTime(),
+    };
+    // Half a second before the end: the clock says zero, not minus one.
+    const now = new Date(2026, 0, 1, 12, 45, 29, 500).getTime();
+    expect(remainingSeconds(runtime, now, 'finish-by')).toBe(0);
+  });
+
+  it('is zero once the quest is over', () => {
+    const runtime = {
+      questId: 'q1',
+      state: 'expired' as const,
+      pausedMinutes: 0,
+      expiresAt: new Date(2026, 0, 1, 12, 45).getTime(),
+    };
+    const now = new Date(2026, 0, 1, 13, 0).getTime();
+    expect(remainingSeconds(runtime, now, 'finish-by')).toBe(0);
   });
 });
 

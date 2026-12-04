@@ -12,6 +12,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  AMBIENT_FPS,
+  AMBIENT_FRAME_MS,
+  AMBIENT_MAX_STEP_MS,
+  ambientPhase,
+  ambientWave,
   coreGlowIntensity,
   exitMs,
   GLOW_BOSS,
@@ -96,5 +101,73 @@ describe('the glow behind the Core', () => {
       expect(glow).toBeGreaterThanOrEqual(0);
       expect(glow).toBeLessThanOrEqual(GLOW_BOSS);
     }
+  });
+});
+
+describe('the ambient clock', () => {
+  it('moves at thirty frames a second', () => {
+    // design.md 17 — "Cap ambient layers at 30fps if needed."
+    expect(AMBIENT_FPS).toBe(30);
+    expect(AMBIENT_FRAME_MS).toBeCloseTo(33.333, 3);
+  });
+
+  it('takes one capped step at a time', () => {
+    const phase = ambientPhase(0, AMBIENT_FRAME_MS, 16_000);
+    expect(phase).toBeGreaterThan(0);
+    expect(phase).toBeLessThan(0.01);
+  });
+
+  it('runs a whole cycle in the time the cycle asks for', () => {
+    // Sixteen seconds of capped frames comes back to where it started.
+    const cycle = 16_000;
+    let phase = 0;
+    for (let elapsed = 0; elapsed < cycle; elapsed += AMBIENT_FRAME_MS) {
+      phase = ambientPhase(phase, AMBIENT_FRAME_MS, cycle);
+    }
+    expect(phase).toBeCloseTo(1, 2);
+  });
+
+  it('never leaves the phase behind one', () => {
+    let phase = 0;
+    for (let step = 0; step < 200; step += 1) {
+      phase = ambientPhase(phase, AMBIENT_FRAME_MS, 4000);
+      expect(phase).toBeGreaterThanOrEqual(0);
+      expect(phase).toBeLessThan(1);
+    }
+  });
+
+  it('does not jump when the app was away', () => {
+    // The first frame after the app comes back can be seconds later. The
+    // layer moves on as if the app had never left.
+    const phase = ambientPhase(0.5, 60_000, 16_000);
+    expect(phase).toBeCloseTo(0.5 + AMBIENT_MAX_STEP_MS / 16_000, 6);
+  });
+
+  it('stands still when the cycle has no length', () => {
+    expect(ambientPhase(0.4, 100, 0)).toBe(0.4);
+  });
+});
+
+describe('the ambient wave', () => {
+  it('starts at the bottom and ends at the bottom', () => {
+    expect(ambientWave(0)).toBeCloseTo(0, 6);
+    expect(ambientWave(1)).toBeCloseTo(0, 6);
+  });
+
+  it('peaks in the middle of the cycle', () => {
+    expect(ambientWave(0.5)).toBeCloseTo(1, 6);
+  });
+
+  it('never leaves the space between the two ends', () => {
+    for (let phase = 0; phase < 1; phase += 0.01) {
+      const wave = ambientWave(phase);
+      expect(wave).toBeGreaterThanOrEqual(0);
+      expect(wave).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('is the same at the wrap as it is at the start', () => {
+    // The grain does not jump when the cycle turns over.
+    expect(ambientWave(0.9999)).toBeCloseTo(ambientWave(0), 6);
   });
 });

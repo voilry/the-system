@@ -281,6 +281,10 @@ export function Progress({
   }, [clamped, width]);
 
   const animatedStyle = useAnimatedStyle(() => ({
+    // The fill is resized rather than scaled, because the design asks for a
+    // pill: a scaled pill would squash its own round end. The bar is twelve
+    // deep and it moves only when the number it shows moves, so the layout
+    // it asks for is the smallest one in the app (design.md 13.8).
     width: `${width.value * 100}%`,
   }));
 

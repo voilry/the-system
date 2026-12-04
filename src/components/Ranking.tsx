@@ -168,8 +168,11 @@ function RankRow({
   );
 
   const animatedStyle = useAnimatedStyle(() => ({
-    top: top.value,
-    transform: [{ translateY: dragging ? dragY.value : 0 }],
+    // design.md 17 — "Animate transforms and opacity on the UI thread. No
+    // layout-thrashing animations." The row's place and the drag are both a
+    // movement, so both are a transform: the row never asks for a layout
+    // while it is being dragged.
+    transform: [{ translateY: top.value + (dragging ? dragY.value : 0) }],
   }));
 
   return (

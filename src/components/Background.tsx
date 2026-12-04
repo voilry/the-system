@@ -21,15 +21,11 @@
 import { Canvas, ImageShader, LinearGradient, Rect, useImage, vec } from '@shopify/react-native-skia';
 import React, { useEffect, useState } from 'react';
 import { AppState, StyleSheet, useWindowDimensions } from 'react-native';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
+import { useAmbientPhase } from '../hooks/useAmbientPhase';
 import { useReducedMotion } from '../hooks/useReducedMotion';
+import { ambientWave } from '../theme/motion';
 import { colors } from '../theme/tokens';
 
 /** The noise tile. A Metro asset, the same way the fonts are loaded. */
@@ -46,7 +42,7 @@ const GRAIN_OPACITY = 0.035;
  * inside the range and the movement is four pixels a second.
  */
 const DRIFT_PX = 32;
-const DRIFT_MS = 8000;
+const DRIFT_CYCLE_MS = 16_000;
 
 /** The canvas is larger than the screen so the drift never shows an edge. */
 const BLEED = 64;
@@ -55,7 +51,6 @@ export function Background(): React.ReactElement {
   const { width, height } = useWindowDimensions();
   const image = useImage(grain);
   const reducedMotion = useReducedMotion();
-  const drift = useSharedValue(0);
 
   // The app has to be in front of the user for the background to move.
   const [foreground, setForeground] = useState(() => AppState.currentState === 'active');
@@ -67,24 +62,25 @@ export function Background(): React.ReactElement {
     return () => subscription.remove();
   }, []);
 
-  useEffect(() => {
-    // 8.6 — "no ambient loops" when the motion is reduced. The grain sits
-    // still and the screen is still a screen.
-    if (reducedMotion || !foreground) {
-      drift.value = withTiming(drift.value, { duration: 0 });
-      return undefined;
-    }
-    drift.value = withRepeat(
-      withTiming(1, { duration: DRIFT_MS, easing: Easing.inOut(Easing.quad) }),
-      -1,
-      true,
-    );
-    return undefined;
-  }, [drift, foreground, reducedMotion]);
+  // 8.6 — "no ambient loops" when the motion is reduced. The grain sits
+  // still and the screen is still a screen.
+  //
+  // design.md 17 — the ambient layer moves at thirty frames a second, not at
+  // whatever the display runs at. The clock keeps the phase, so the grain
+  // picks up the drift it left instead of starting over.
+  const phase = useAmbientPhase({
+    cycleMs: DRIFT_CYCLE_MS,
+    active: !reducedMotion && foreground,
+  });
 
-  const driftStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: -DRIFT_PX * drift.value }, { translateY: -DRIFT_PX * 0.5 * drift.value }],
-  }));
+  const driftStyle = useAnimatedStyle(() => {
+    // The wave is 0 at the start of the cycle, 1 in the middle and 0 at the
+    // end, so the grain drifts out and comes back without a jump.
+    const wave = ambientWave(phase.value);
+    return {
+      transform: [{ translateX: -DRIFT_PX * wave }, { translateY: -DRIFT_PX * 0.5 * wave }],
+    };
+  });
 
   const canvasWidth = width + BLEED * 2;
   const canvasHeight = height + BLEED * 2;

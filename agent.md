@@ -131,7 +131,7 @@ Every file, with a one-line purpose.
 | `src/theme/fontFiles.ts` | The font files themselves. The rules and the assets are apart, so the scale can be checked by a test. |
 | `src/theme/fonts.ts` | Whether the web fonts are ready. The text asks this and uses the system sans when they are not (design.md 5.3). |
 | `src/theme/contrast.ts` | The contrast arithmetic and the rules of design.md 17: the relative luminance, the ratio, the surfaces every tone is allowed on, and the container and ink pairs that carry their own text. |
-| `src/theme/motion.ts` | The motion rules: the rise distance, the exit length, the stagger cap and the Core's glow. No renderer beside them, so the rules can be tested. |
+| `src/theme/motion.ts` | The motion rules: the rise distance, the exit length, the stagger cap, the Core's glow, and the ambient clock — the thirty-frame cap and the phase the background and the Core share. No renderer beside them, so the rules can be tested. |
 | `src/theme/transitions.ts` | The transitions: the fade that plays even under reduced motion, and the exit every screen uses. |
 | `src/theme/index.ts` | Re-exports the theme. |
 
@@ -230,6 +230,7 @@ Every file, with a one-line purpose.
 | `src/domain/lines.ts` | The System's own lines: the interrupt line, written by the plan or derived from the condition. |
 | `src/domain/currency.ts` | The amounts in plain text, for the overlay and the notification: "40 xp · 20 gold · 1 key". |
 | `src/hooks/useCountUp.ts` | The count-up used by the ceremony numerals. Takes a delay so the rewards line up one after another. |
+| `src/hooks/useAmbientPhase.ts` | The ambient clock: one phase, thirty frames a second, stopped when the user cannot see it and never reset. The background grain and the Core's breathing share it. |
 | `src/hooks/useReducedMotion.ts` | The one reader of the system's reduce-motion setting. The Core, the moment and the background all answer it here. |
 | `src/hooks/useAppLifecycle.ts` | Notifications, auto-run, expiry, missed days, interrupt delivery, the wake triggers. |
 | `src/hooks/useSignalSync.ts` | Reads the system permissions when the app comes back to the foreground. |
@@ -400,7 +401,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 15.13 Question card | done | `app/question.tsx`. Five input types. A multi-select shows what has been picked. The ranking is dragged to reorder, with the handle only while dragging and the increment/decrement actions for a screen reader. The slider has a bone thumb on a thick track and can be dragged. |
 | 15.14 Settings | done | `app/settings.tsx`. Letter, goals, mode, persona, plan length, Complete Day time, morning time, the Plan reveal timing, auto-run and its time, the notices, the battery exemption, the shared signals, the override, haptics and the planner endpoint. The sound row is the one omission: v1 ships silent, so a sound toggle would be a control with nothing behind it. The override's note is the override's own description, because one line for all four was wrong for two of them. One status row is not in the design's list of settings, and it earns its place: the device's answer to the write. A refused write means the day is not being written down, and the user has to be told somewhere they look. |
 | 16. Copy and text rules | done | Audited screen by screen: short, sentence case, no filler. No uppercase strings remain. The lines that only restated the content were cut, and the ones that carried no information were replaced with the fact they were hiding: the tally does not repeat itself, the stat sheet invents no evidence, the Vault prints no slogan and the Codex header prints no count. |
-| 17. Accessibility and performance | done | Contrast-safe tokens, 48/56dp targets, reduced motion, screen-reader labels that describe the state on the Core, the floors and every interactive row. **Pass 31 measured the rule instead of claiming it.** The palette is held by `tests/contrast.test.ts`: every tone passes on every surface the design allows it on, and `text-3` is refused on the two surfaces where it cannot. The quiet tone was moved to `#8A8277` because the old one measured 4.45:1 on `surface-1`. Every fixed height that held text became a `minHeight`, the field and the Space's line slot are sized from the type scale and the system font size, the choices are wrapped in a `RadioGroup`, the options are radios and checkboxes rather than buttons, the progress bar carries a name and a value, the notice and the planning status are polite live regions, and the sheet's scrim is out of the accessibility tree. |
+| 17. Accessibility and performance | done | Contrast-safe tokens, 48/56dp targets, reduced motion, screen-reader labels that describe the state on the Core, the floors and every interactive row. **Pass 31 measured the rule instead of claiming it.** The palette is held by `tests/contrast.test.ts`: every tone passes on every surface the design allows it on, and `text-3` is refused on the two surfaces where it cannot. The quiet tone was moved to `#8A8277` because the old one measured 4.45:1 on `surface-1`. Every fixed height that held text became a `minHeight`, the field and the Space's line slot are sized from the type scale and the system font size, the choices are wrapped in a `RadioGroup`, the options are radios and checkboxes rather than buttons, the progress bar carries a name and a value, the notice and the planning status are polite live regions, and the sheet's scrim is out of the accessibility tree. **Pass 32 read the performance half.** The ambient layers share one clock at thirty frames a second, the background's drift no longer shrinks every time the app comes back, the ranking and the slider move by transform instead of by layout, the dock does not restart a fade that cannot change anything, and the quest's countdown is a real clock with seconds in it. |
 | 18. Personas and the UI | done | Copy changes, structure does not. |
 | 19. Expo implementation notes | done | The exact stack from the document, installed with `npx expo install`. |
 | 20. Anti-patterns | done | Audited screen by screen. No borders, no dividers, no uppercase, one accent per screen. |
@@ -717,6 +718,10 @@ Choices the documents did not specify, or where a lean was needed.
 | 300 | An option is a radio or a checkbox, never a button. | A single-choice option is a radio and a multi-select option is a checkbox, and both say "checked". A button says "selected", which was never true of a single choice that answers and leaves. |
 | 301 | The scrim of a sheet is for the finger and nothing else. | A pressable over the whole screen with a label is one enormous invisible button that a screen reader walks into. It is taken out of the accessibility tree, and the sheet's own close action is named — the question card calls it "Skip the question", because that is what it does. |
 | 302 | The Core's level is in its label, not in a bar. | design.md 22.3 rejects "a badge or level bar" for the rank. So the xp is in the screen-reader label ("Rank E, level 4, 120 of 300 xp") and there is still no bar on the screen. |
+| 303 | The ambient layers share one clock at thirty frames a second. | design.md 17 says "Cap ambient layers at 30fps if needed." A repeating animation runs at the display's rate, and on a 120 hertz phone that is twice the work for a movement of four pixels a second. `AMBIENT_FPS` and the phase live in `src/theme/motion.ts`; the clock is `src/hooks/useAmbientPhase.ts`. |
+| 304 | The ambient phase is never reset. | The old drift was a repeating animation that restarted from wherever it was paused, so the range it covered shrank every time the app came back and eventually stopped. A phase that wraps keeps the whole range and picks up where it left off. |
+| 305 | A layer that is moved is moved by a transform. | design.md 17: "Animate transforms and opacity on the UI thread. No layout-thrashing animations." The ranking's row and the slider's fill were resized or moved by `top`, which asks Android for a layout on every frame. Both are transforms now. The progress bar keeps its width, because the design asks for a pill and a scaled pill squashes its own round end. |
+| 306 | The countdown counts seconds; the words round up to the minute. | The quest's clock was given a number of minutes multiplied by sixty, so its second digit was always zero. The engine now answers with the seconds that are really left, by the same rule the minutes use, so a window that pauses during the quiet hours pauses in the seconds too. |
 
 ---
 
@@ -759,7 +764,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 688 tests, 33 files, all passing. |
+| Engine | `npm test` | 701 tests, 33 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -783,6 +788,7 @@ Choices the documents did not specify, or where a lean was needed.
 | 29 | The feel pass: design.md §4.4, §8, §9, §10, §11 and §13 — the background, the motion, the components and the dock, read against what the code actually draws. | **Done.** B-365…B-376. The answer was "not at all": the notice never left, the dock could only be woken by itself, the Core breathed behind the user's back, a pressed button did not darken, the progress bar was tweened, the switch blinked, the background was not the design's background, the entrances faded and never rose, the field was 52 tall, the sheet opened with a hard fade, the slider's fill jumped, and reduced motion took the fades with it. |
 | 30 | The IO boundary pass: everything that reaches outside the engine — the model call, the background worker, the notices, the signals and the Kotlin bridge. | **Done.** B-377…B-390. The answer was "not quite": the newest models refuse the field the app sends, the structured-output mode was not optional, a dropped connection sent the user to yesterday's day, a cancelled call was written over the day, a pasted endpoint was appended to itself, a review that never reached the model consumed the week, the sleep was read with a method the oldest phones do not have, a night of sleep was counted on both days, and the app in the foreground lost its minutes. |
 | 31 | The accessibility pass: design.md §17 — contrast, font scale, roles, labels, live regions and the native takeover — read against what the code actually draws. | **Done.** B-391…B-416. The answer was "mostly, and the exceptions were the quiet ones": the quiet tone was under the contrast bar by a hair, the palette's contrast was a claim in a document with nothing holding it, the placeholders and the floating labels were read in the one tone that may not carry information, the notice and the progress bar said nothing, the choices were buttons and the buttons were radios with no group, the sheet's scrim was one enormous invisible button, the controls cut their labels off at 130%, the Space's line was cut off at 130%, and a font that failed to load held the splash forever. |
+| 32 | The performance pass: design.md §17, the performance half — the ambient layers, the UI thread, the layout rules and the assets — read against what the app actually does. | **Done.** B-417…B-423. The answer was "the rules were there, the clock was not": the ambient layers ran at the display's refresh rate with no cap, the background's drift shrank every time the app came back and eventually stopped, the ranking and the slider asked for a layout on every frame of a drag, the dock restarted a fade on every touch, and the quest's countdown was a clock whose second digit never moved. |
 
 After pass 31 the code is as audited as static reading can make it. What
 remains is not another pass: the Kotlin compile, the on-device pass and the
@@ -824,6 +830,16 @@ have been radios, the radios with no group, the sheet's scrim that covered
 the screen for a screen reader, and the fixed heights that clipped every
 label at 130%.
 
+**Pass 32 is the performance pass.** The other half of design.md §17: the
+ambient layers, the UI thread, the layout rules and the assets. The app was
+already moving by transform and opacity almost everywhere, and the assets
+were already one grain tile and vector glyphs. What was missing was the
+clock: the ambient layers ran at whatever rate the display ran at, and the
+background's drift lost its range every time the app came back. They share
+one clock now — thirty frames a second, stopped when nobody is looking,
+never reset — and the two places that asked for a layout on every frame of
+a drag ask for a transform instead.
+
 ### The list
 
 1. **The APK build is on hold at the user's request.** The current issues are
@@ -835,16 +851,17 @@ label at 130%.
    build. The next step is one dispatch with `target: debug`.
 2. **The audit pass is finished.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 416 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 423 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen, pass 27 closed the
    conformance sweep against `docs/plan.md` §-by-§, pass 29 read the
    background, the motion and the components against design.md §4.4, §8, §10,
    §11 and §13, pass 30 read everything that reaches outside the engine:
    the model call, the background worker, the notices, the signals and the
-   Kotlin bridge, and pass 31 read design.md §17 against every screen and
-   every component: contrast, font scale, roles, labels and live regions.
-   What is left is the on-device pass: the drag gestures, the morning flow,
-   130% font scale and reduced motion.
+   Kotlin bridge, pass 31 read design.md §17 against every screen and every
+   component: contrast, font scale, roles, labels and live regions, and pass
+   32 read the other half of §17: the ambient layers, the UI thread and the
+   layout rules. What is left is the on-device pass: the drag gestures, the
+   morning flow, 130% font scale and reduced motion.
 3. **The mid-day rewrite is written but never exercised against a real
    model.** The engine, the budget, the merge and the prompt are tested with
    fakes. The first live run will show whether the rewrite prompt keeps the
@@ -1146,3 +1163,10 @@ label at 130%.
 91. The fonts are safe now. Install on a phone with little storage and a
     slow disk: the app opens even if a font cannot be loaded, with the
     system sans standing in.
+92. The ambient motion is right now. Leave the app on the Space for a
+    minute: the grain drifts out and comes back over sixteen seconds, and it
+    does the same after the app has been in the background and comes back.
+93. The countdown is right now. Start a quest and watch the clock: it counts
+    the seconds, and the Core's liquid rises with it.
+94. The motion is on the UI thread now. Drag a ranking and a slider answer:
+    neither list stutters while the finger moves.

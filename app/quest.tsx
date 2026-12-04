@@ -20,7 +20,7 @@ import { Text } from '../src/components/Text';
 import { currentPlan, isBossQuest } from '../src/domain/selectors';
 import { replyLine, replyMomentFor } from '../src/domain/replies';
 import { questStakesFor } from '../src/engine/economy';
-import { formatClock, questProgress, questTimerLabel, remainingMinutes } from '../src/engine/timers';
+import { formatClock, questProgress, questTimerLabel, remainingMinutes, remainingSeconds as remainingSecondsOf } from '../src/engine/timers';
 import { chainBroken, findQuest, isFloorLocked } from '../src/engine/world';
 import { haptics } from '../src/services/haptics';
 import { leaveScreen } from '../src/services/navigation';
@@ -53,15 +53,28 @@ export default function QuestScreen(): React.ReactElement {
     [plan, quest?.id],
   );
   const runtime = quest ? state.questRuntimes[quest.id] : undefined;
+  // Whether the quest is on the clock. It is read before the early return,
+  // because the countdown's tick is a hook and a hook cannot move.
+  const running = runtime?.state === 'in-progress';
   // The engine decides which floor is the boss (a plan may not flag one, and
   // then the last floor is the boss). The screen asks it, so the celebration
   // for a cleared boss is the same celebration the engine's clear produced.
   const boss = useMemo(() => isBossQuest(plan, quest), [plan, quest]);
 
+  /**
+   * The clock.
+   *
+   * The countdown is the only thing on this screen that moves by itself, and
+   * it only moves while the quest is on the clock. design.md 15.3 — "While
+   * running, the Core's liquid fill is shown behind the numeral and the
+   * screen stays calm. Nothing else moves."
+   */
   useEffect(() => {
+    setNow(Date.now());
+    if (!running) return undefined;
     const handle = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(handle);
-  }, []);
+  }, [running]);
 
   // plan.md 7.6 — the reply lines are pre-written by the plan and code picks
   // the matching one. The line is shown when the quest ends.
@@ -92,7 +105,6 @@ export default function QuestScreen(): React.ReactElement {
     );
   }
 
-  const running = runtime?.state === 'in-progress';
   const done = runtime?.state === 'completed' || runtime?.state === 'partial';
   const closed = runtime?.state === 'declined' || runtime?.state === 'expired';
   const partial = runtime?.state === 'partial';
@@ -109,6 +121,11 @@ export default function QuestScreen(): React.ReactElement {
   const title = small ? quest.twoMinute.title : quest.title;
   const target = small ? quest.twoMinute.target : quest.target;
   const remaining = runtime ? remainingMinutes(runtime, now, quest.timer.kind) : quest.timer.minutes;
+  // The clock counts the seconds. The words around it round up to the
+  // minute, because "11 minutes left" is what a person says.
+  const remainingSeconds = runtime
+    ? remainingSecondsOf(runtime, now, quest.timer.kind)
+    : quest.timer.minutes * 60;
   const progress = running && runtime ? questProgress(runtime, quest, now) : 0;
 
   // plan.md 8 — every dodge raises the stake in the modes that raise it.
@@ -248,7 +265,7 @@ export default function QuestScreen(): React.ReactElement {
             align="center"
           />
           <Text variant="label" color={colors['text-2']} align="center">
-            {running ? formatClock(remaining * 60) : small ? '2 min' : questTimerLabel(quest)}
+            {running ? formatClock(remainingSeconds) : small ? '2 min' : questTimerLabel(quest)}
           </Text>
         </View>
 

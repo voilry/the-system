@@ -276,6 +276,31 @@ export function remainingMinutes(
 }
 
 /**
+ * Remaining seconds on a running quest.
+ *
+ * The same rule as the minutes, one step finer: a "start-within" window
+ * pauses during quiet hours, so the time left is the awake time left, and a
+ * "finish-by" quest is a clock moment that does not pause.
+ *
+ * The countdown on the screen is read to the second, so this is what the
+ * clock shows. The minutes are the rounded-up number for the words around
+ * it; a clock that says "12:00" for a minute and then "11:00" is not a
+ * clock.
+ */
+export function remainingSeconds(
+  runtime: QuestRuntime,
+  now: number,
+  kind: TimerKind = 'finish-by',
+): number {
+  if (!runtime.expiresAt) return 0;
+  const remainingMs = runtime.expiresAt - now;
+  if (remainingMs <= 0) return 0;
+  if (kind !== 'start-within') return Math.floor(remainingMs / 1000);
+  const awake = remainingMs - quietOverlapMs(now, runtime.expiresAt);
+  return Math.max(0, Math.floor(awake / 1000));
+}
+
+/**
  * What the timer says on the screen. A finish-by quest is about a clock
  * time, not a length: "By 18:00". A start-within quest is about a window:
  * "45 min".
