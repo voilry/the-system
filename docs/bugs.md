@@ -446,6 +446,18 @@ the history survives context loss.*
 | B-430 | app/settings | The Settings screen never said where the day goes | Fixed |
 | B-431 | ai/providerCompat | A model on the user's own network was treated as a stranger | Fixed |
 | B-432 | app/settings | The keyboard was invited to remember the key | Fixed |
+| B-433 | engine/overrides | The override's line in Settings did not say what the rules did | Fixed |
+| B-434 | ai/prompts/frozen | The safety floor was written down twice, and the constant was dead code | Fixed |
+| B-435 | ai/personas | The persona guides never said that the voice does not change the rules | Fixed |
+| B-436 | components/Ranking | A ranking could show the same option twice | Fixed |
+| B-437 | state/store | The rule that decides whether a plan waits was in the store | Fixed |
+| B-438 | components/Surfaces, components/Button | The tone rules were written inside the components | Fixed |
+| B-439 | theme/fontFiles | The font map could not be checked against the type scale | Fixed |
+| B-440 | design | The design's laws were in a document and nothing held them | Fixed |
+| B-441 | services/notifications, native, services/haptics | The notices, the bridge and the haptics had no tests at all | Fixed |
+| B-442 | hooks/useCountUp | The count-up easing was written inside the hook | Fixed |
+| B-443 | components/Text | The font family was chosen inside the text component | Fixed |
+| B-444 | theme/index | The theme's barrel could lose an export without anyone noticing | Fixed |
 
 ---
 
@@ -10703,3 +10715,284 @@ check, no correction, no capitals. The endpoint and the model are
 addresses, not sentences: no capitals, no correction, no spell check.
 
 **Verification.** A device with a keyboard that learns.
+
+---
+
+## B-433 — The override's line in Settings did not say what the rules did
+
+**File:** `src/engine/overrides.ts`
+**Status:** Fixed
+
+**Symptom.** The Settings screen listed the four overrides with one line
+each. The line for "Sick" said "No stakes, no interrupts, a lighter day."
+The rules behind it also silence the question cards. The line for "Leave me
+alone" said "No interrupts, no questions, no notices" and left out the
+stakes. The user turned on "Sick" expecting a quiet day and a card about
+the day's focus appeared at two in the afternoon.
+
+**Root cause.** The lines were written by hand next to the rules and never
+compared with them. The rules are in `overrideRules`; the lines are
+strings in a table in the same file.
+
+**Fix.** The lines now say what the rules do, and the test reads the rules
+and the lines together: every override that silences the questions says
+so, every override that voids the stakes says so, and the override that
+keeps the interrupts for the evening says "evening" rather than "later".
+
+**Verification.** `tests/overrides.test.ts` — the copy and the rules are
+read by the same test, so the next override cannot be added without its
+line agreeing with it.
+
+---
+
+## B-434 — The safety floor was written down twice, and the constant was dead code
+
+**File:** `src/ai/prompts/frozen.ts`
+**Status:** Fixed
+
+**Symptom.** The frozen prompt ended with the safety floor, written out in
+full. A few lines above it, the module exported `SAFETY_FLOOR_PROMPT` with
+the same text — and nothing imported it. The floor was in the prompt and
+in a constant, and the constant was a copy nobody read.
+
+**Root cause.** The constant was written to be the one place the floor
+lives, and the prompt was written out by hand before the constant existed.
+
+**Fix.** The constant is the floor, and the prompt is built around it. The
+text appears once in the file, and the test checks that it appears once in
+the prompt too — two floors can drift apart, and a floor that has drifted
+is no floor at all.
+
+**Verification.** `tests/frozenPrompt.test.ts` — the floor is in the
+prompt exactly once, it is the last section, and it says the four things
+the plan asks for.
+
+---
+
+## B-435 — The persona guides never said that the voice does not change the rules
+
+**File:** `src/ai/personas.ts`
+**Status:** Fixed
+
+**Symptom.** The frozen prompt says "Personas change voice, naming and
+framing. They never change rules." The guides themselves, which are read
+alongside the frozen prompt, did not. A model reading only the guide — the
+weekly review builds its system prompt from the guide — had nothing in it
+saying that the sarcastic persona does not get its own economy.
+
+**Root cause.** The guide was written as a voice description and the rule
+lived one level up.
+
+**Fix.** Every guide says it: "Same bounds, same rules, same economy."
+
+**Verification.** `tests/personas.test.ts` — every guide carries the rule,
+and none of them may call the user a failure.
+
+---
+
+## B-436 — A ranking could show the same option twice
+
+**File:** `src/components/Ranking.tsx`, `src/domain/answers.ts`
+**Status:** Fixed
+
+**Symptom.** The ranking's order is the user's order, and then the rest in
+the order the model wrote them. The user's order is stored in the world,
+and a card whose answer was written twice — by a model, by a restore, or
+by two answers merged — put the same row on the screen twice. The second
+copy could not be moved on its own: moving one moved the other.
+
+**Root cause.** The order was built by filtering the user's order and
+appending the rest, and nothing removed a repeat.
+
+**Fix.** The rule lives in `rankingOrder` and drops the repeat: an option
+appears once, in the place the user put it. The component draws what the
+rule decides.
+
+**Verification.** `tests/answers.test.ts` — the order never repeats, never
+loses an option and never keeps an id that is not an option.
+
+---
+
+## B-437 — The rule that decides whether a plan waits was in the store
+
+**File:** `src/state/store.tsx`, `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** Whether a plan waits in the book or goes on the stage is the
+difference between a morning that opens with a day and a morning that
+opens with an empty screen. The rule was a private function inside the
+store: a question about the world's state, answered in the place that acts
+on the answer, and not checkable by anything.
+
+**Root cause.** The rule was written where it was first needed and never
+moved.
+
+**Fix.** It is a selector now, beside the other questions about the
+world, and the store asks it.
+
+**Verification.** `tests/selectors.test.ts` — a later day waits, a gone
+day does not, and today's plan waits only while the morning is held and
+the user has not woken.
+
+---
+
+## B-438 — The tone rules were written inside the components
+
+**File:** `src/components/Surfaces.tsx`, `src/components/Button.tsx`,
+`src/theme/surfaces.ts`
+**Status:** Fixed
+
+**Symptom.** Which colour a chip, a notice, a numeral, a card, a selected
+shape or a button is painted in was decided by a function inside the
+component that draws it. The rules could not be read without a renderer,
+and they could not be compared with each other: nothing stopped a second
+place from painting a reward in the clay that means a stake.
+
+**Root cause.** The tone was written next to the drawing, which is where a
+colour usually goes.
+
+**Fix.** The tones live in `src/theme/surfaces.ts`, without a renderer
+beside them, and the components draw what they decide. The clay law is
+now checkable: only the stakes may be painted in it.
+
+**Verification.** `tests/surfaces.test.ts` — the clay law, the bone law,
+and the rule that a chip's text is never the colour of its own fill.
+
+---
+
+## B-439 — The font map could not be checked against the type scale
+
+**File:** `src/theme/fontFiles.ts`
+**Status:** Fixed
+
+**Symptom.** The map of font files to family names was built with
+`require` calls on the raw `.ttf` paths. The map is the thing that has to
+agree with the type scale — a family the scale names and the files do not
+have is a piece of text drawn in a face Android cannot find — and it could
+not be read by a test, because a font file is not a module.
+
+**Root cause.** The files were reached by their path instead of through
+the package that ships them.
+
+**Fix.** Each file now comes from its package's own module, which is how
+those packages are meant to be used, and the map is ordinary code.
+
+**Verification.** `tests/fontFiles.test.ts` — every family the scale names
+has a file, every file is one the scale names, and the display steps use
+the display face.
+
+---
+
+## B-440 — The design's laws were in a document and nothing held them
+
+**File:** `tests/designLaws.test.ts`
+**Status:** Fixed
+
+**Symptom.** The design's first laws are "No borders" and "No ALL CAPS",
+and its iconography says "No emoji anywhere in the UI". They were true
+today. Nothing in the project would have said so tomorrow: a border in a
+style sheet, a shouted label in a string and an emoji in a copy are
+invisible to every other kind of test, and the laws were a paragraph in a
+document.
+
+**Root cause.** The laws were written for the design, not for the code,
+and no one turned them into checks.
+
+**Fix.** The laws are read against the sources: no border, no uppercase
+transform, no shouted label in any string, no emoji, no console, and the
+key nowhere near the memory layer. The icon set is checked too: a glyph
+named in the union and not drawn is a blank button.
+
+**Verification.** `tests/designLaws.test.ts` — eleven checks over every
+source file in `src/` and `app/`.
+
+---
+
+## B-441 — The notices, the bridge and the haptics had no tests at all
+
+**File:** `src/services/notifications.ts`, `src/native/index.ts`,
+`src/services/haptics.ts`, `src/services/interrupts.ts`
+**Status:** Fixed
+
+**Symptom.** The parts of the app that touch the device were written and
+read, and nothing checked them. The channels are private; the exact-alarm
+permission is asked for where the notices are turned on; the bridge
+degrades safely when the native side is missing; the haptics switch
+actually stops the haptics; the interrupt falls back from the overlay to
+the takeover to the notification, in that order. All of it was correct and
+all of it was held by nothing.
+
+**Root cause.** The pass before this one read these files against the
+document and found them right. Reading is not holding.
+
+**Fix.** Each one now has a test: the channels and their privacy, the
+scheduled notices and their withdrawals, the exact-alarm question, the
+bridge with and without the native module, the haptics switch and the
+heavy-then-success pair, and the interrupt's three delivery paths.
+
+**Verification.** `tests/notifications.test.ts`, `tests/native.test.ts`,
+`tests/haptics.test.ts`, `tests/interrupts.test.ts` — 88 tests.
+
+---
+
+## B-442 — The count-up easing was written inside the hook
+
+**File:** `src/hooks/useCountUp.ts`, `src/theme/motion.ts`
+**Status:** Fixed
+
+**Symptom.** The number that counts up is eased with a cubic deceleration
+written inside the hook. The same family — effects, decelerating, never
+overshooting — is the rule the springs and the fades are built from, and
+it was in two places: one written down, one typed in.
+
+**Root cause.** The easing was written where it was first needed and never
+joined the motion rules.
+
+**Fix.** The easing is `effectsEase` in the motion rules, and the hook
+asks for it.
+
+**Verification.** `tests/motion.test.ts` — it starts at the old number,
+ends at the new one, never overshoots and slows down as it goes.
+
+---
+
+## B-443 — The font family was chosen inside the text component
+
+**File:** `src/components/Text.tsx`, `src/theme/typography.ts`
+**Status:** Fixed
+
+**Symptom.** Which face a piece of text is drawn in was decided by a
+ternary inside the text component: the web family when the fonts loaded,
+the system sans otherwise. Every piece of text in the app asks the same
+question, and the answer was in the one place that draws them.
+
+**Root cause.** The rule about the fallback belongs to the type scale,
+and it was written next to the drawing.
+
+**Fix.** The rule is `fontFamilyFor` in the type scale, and the component
+asks it.
+
+**Verification.** `tests/fontScale.test.ts` — the scale's own rules hold,
+and the font map agrees with it.
+
+---
+
+## B-444 — The theme's barrel could lose an export without anyone noticing
+
+**File:** `src/theme/index.ts`
+**Status:** Fixed
+
+**Symptom.** The app imports its colours, its springs and its rules
+through the theme's barrel. The barrel is a list of `export *` lines, and
+a line that went missing would take a whole family of names with it. The
+names are used at a hundred places, and the compiler would have said
+nothing until the screen that used one was opened.
+
+**Root cause.** The barrel was a convenience with no check on it.
+
+**Fix.** The test reads every part of the theme and asks the barrel for
+the same names: nothing may be lost on the way through, and nothing may
+be in the barrel that the parts do not have.
+
+**Verification.** `tests/themeBarrel.test.ts` — five parts in, five parts
+out.

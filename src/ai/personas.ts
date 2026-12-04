@@ -19,6 +19,7 @@ export const PERSONA_GUIDES: Record<PersonaId, PersonaGuide> = {
       'State what happened, then what it costs.',
       'Never comfort. Never cheer.',
       'Behaviour focused. Name what the user did, never who they are.',
+      'Same bounds, same rules, same economy.',
     ],
     examples: [
       'Quest complete. Twenty squats logged.',

@@ -16,7 +16,8 @@ import { Core } from '../src/components/core/Core';
 import { useReducedMotion } from '../src/hooks/useReducedMotion';
 import { Moment } from '../src/components/Moment';
 import { Rise, RollingText } from '../src/components/motion';
-import { Dock, Screen, routeFor } from '../src/components/Shell';
+import { Dock, Screen } from '../src/components/Shell';
+import { routeFor } from '../src/domain/routes';
 import { Text } from '../src/components/Text';
 import {
   closeRevealPlan,

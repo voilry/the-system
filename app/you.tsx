@@ -13,7 +13,8 @@ import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 're
 import { Core } from '../src/components/core/Core';
 import { Glyph } from '../src/components/Glyph';
 import { Rise } from '../src/components/motion';
-import { Dock, Screen, routeFor } from '../src/components/Shell';
+import { Dock, Screen } from '../src/components/Shell';
+import { routeFor } from '../src/domain/routes';
 import { Text } from '../src/components/Text';
 import { levelProgress } from '../src/engine/economy';
 import { formatDayKey } from '../src/engine/timers';

@@ -75,7 +75,7 @@ import { buildStarterPlan } from '../engine/starterPlan';
 import { plansForWindow, stagePlans } from '../engine/planBook';
 import { answerLabel, findQuestionCard } from '../engine/questions';
 import { dateKey, dateWindow, daysBetween } from '../engine/timers';
-import { staleOpenDate, beforeWakeTime } from '../domain/selectors';
+import { staleOpenDate, planWaits } from '../domain/selectors';
 import { hasHealthPermissions, isUsageAccessGranted } from '../native';
 import { journalAnswer, journalCodex, journalDay, journalLore, journalProfile, journalReview, journalWorld } from '../memory/journal';
 import { setHapticsEnabled } from '../services/haptics';
@@ -89,20 +89,6 @@ import {
   saveProviderSettings,
   saveWorld,
 } from './persistence';
-
-/**
- * Should the plan wait in the book instead of going on the stage?
- *
- * A plan for a later day always waits: the day opens when it arrives. A
- * plan for today waits too when the reveal is held for the morning and the
- * user has not woken up yet — the day opens when the user is there for it.
- */
-function planWaits(state: WorldState, date: string, now: number): boolean {
-  const today = dateKey(new Date(now));
-  if (date > today) return true;
-  if (date < today) return false;
-  return state.settings.revealPlanAt === 'morning' && beforeWakeTime(state, now);
-}
 
 /**
  * What a finished quest did to the rank.

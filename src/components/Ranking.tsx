@@ -22,6 +22,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 
+import { moveBy, moveInOrder, rankingOrder, type RankedOption } from '../domain/answers';
 import { haptics } from '../services/haptics';
 import { spring } from '../theme/springs';
 import { colors, radii, spacing } from '../theme/tokens';
@@ -33,10 +34,7 @@ const ROW_HEIGHT = 56;
 const ROW_GAP = spacing.x2;
 const PITCH = ROW_HEIGHT + ROW_GAP;
 
-export interface RankingOption {
-  id: string;
-  label: string;
-}
+export type RankingOption = RankedOption;
 
 export interface RankingProps {
   options: RankingOption[];
@@ -48,11 +46,7 @@ export interface RankingProps {
 export function Ranking({ options, value, onChange }: RankingProps): React.ReactElement {
   // The order is the user's order, and then the rest in the order the model
   // wrote them. Nothing is ever dropped.
-  const order = useMemo(() => {
-    const known = value.filter((id) => options.some((option) => option.id === id));
-    const rest = options.map((option) => option.id).filter((id) => !known.includes(id));
-    return [...known, ...rest];
-  }, [options, value]);
+  const order = useMemo(() => rankingOrder(options, value), [options, value]);
 
   const [dragId, setDragId] = useState<string | undefined>(undefined);
   const dragY = useSharedValue(0);
@@ -79,10 +73,7 @@ export function Ranking({ options, value, onChange }: RankingProps): React.React
         Math.min(order.length - 1, startIndex.current + Math.round(dragY.value / PITCH)),
       );
       if (from >= 0 && from !== to) {
-        const next = [...order];
-        next.splice(from, 1);
-        next.splice(to, 0, id);
-        onChange(next);
+        onChange(moveInOrder(order, id, to));
       }
       dragY.value = withSpring(0, spring('spatial-fast'));
       setDragId(undefined);
@@ -93,12 +84,8 @@ export function Ranking({ options, value, onChange }: RankingProps): React.React
   /** Move a row one place up or down. The screen reader's way. */
   const move = useCallback(
     (id: string, delta: number) => {
-      const from = order.indexOf(id);
-      const to = Math.max(0, Math.min(order.length - 1, from + delta));
-      if (from < 0 || from === to) return;
-      const next = [...order];
-      next.splice(from, 1);
-      next.splice(to, 0, id);
+      const next = moveBy(order, id, delta);
+      if (next.join('|') === order.join('|')) return;
       onChange(next);
       haptics.selection();
     },

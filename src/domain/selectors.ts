@@ -180,6 +180,23 @@ export function beforeWakeTime(state: WorldState, now: number): boolean {
 }
 
 /**
+ * Should the plan wait in the book instead of going on the stage?
+ *
+ * A plan for a later day always waits: the day opens when it arrives. A
+ * plan for today waits too when the reveal is held for the morning and the
+ * user has not woken up yet — the day opens when the user is there for it.
+ *
+ * The rule is a question about the world's state, so it lives with the
+ * other selectors and not in the store that acts on the answer.
+ */
+export function planWaits(state: WorldState, date: string, now: number): boolean {
+  const today = dateKey(new Date(now));
+  if (date > today) return true;
+  if (date < today) return false;
+  return state.settings.revealPlanAt === 'morning' && beforeWakeTime(state, now);
+}
+
+/**
  * The last day the user actually opened and has not closed yet. The return
  * flow closes this one day and leaves the missed days behind.
  */

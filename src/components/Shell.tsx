@@ -21,11 +21,14 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 
+import { type DockDestination } from '../domain/routes';
 import { onTouch } from '../services/touch';
 import { fade } from '../theme/transitions';
 import { colors, margins, radii, sizes, spacing } from '../theme/tokens';
 import { Glyph, type GlyphName } from './Glyph';
 import { Text } from './Text';
+
+export { DOCK_DESTINATIONS, routeFor, type DockDestination } from '../domain/routes';
 
 export interface ScreenProps {
   children: React.ReactNode;
@@ -57,28 +60,6 @@ export function Screen({ children, style, withDock = true }: ScreenProps): React
 /* ------------------------------------------------------------------ *
  * Dock
  * ------------------------------------------------------------------ */
-
-export type DockDestination = 'space' | 'today' | 'vault' | 'you';
-
-/**
- * The route behind each dock destination.
- *
- * The dock is the same on every screen, so the mapping lives with the dock
- * and not four times over in four screens.
- */
-export function routeFor(destination: DockDestination): string {
-  switch (destination) {
-    case 'today':
-      return '/today';
-    case 'vault':
-      return '/vault';
-    case 'you':
-      return '/you';
-    case 'space':
-    default:
-      return '/';
-  }
-}
 
 export interface DockProps {
   active: DockDestination;

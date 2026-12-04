@@ -123,6 +123,24 @@ export function ambientPhase(phase: number, deltaMs: number, cycleMs: number): n
 }
 
 /**
+ * The easing a number counts up with.
+ *
+ * design.md 8.3 — "Numbers count up with effects-default easing when they
+ * change, and never jump."
+ *
+ * It is a cubic deceleration: fast at the start, slow at the end, and it
+ * never goes past the number it is heading for. The effects springs are the
+ * same idea in the spring form; this is the same idea in the number form.
+ *
+ * @param t how far along the count is, 0..1.
+ */
+export function effectsEase(t: number): number {
+  'worklet';
+  const clamped = Math.max(0, Math.min(1, t));
+  return 1 - Math.pow(1 - clamped, 3);
+}
+
+/**
  * Where the layer is in its cycle: 0 at the start, 1 in the middle, 0 at
  * the end.
  *

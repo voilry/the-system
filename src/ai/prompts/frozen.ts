@@ -14,6 +14,19 @@
  * It is cached so repeat runs barely pay for it.
  */
 
+/**
+ * The safety floor.
+ *
+ * plan.md 15 — "the safety floor: never starvation/dehydration quests, never
+ * training through a reported injury, intensity caps, a rest cadence, crisis
+ * handling drops the persona."
+ *
+ * It is written down once, here, and the frozen prompt is built around it.
+ * The floor is not a paragraph at the end of a prompt: it is the last thing
+ * the model reads before the task, and the one thing a prompt can lose.
+ */
+export const SAFETY_FLOOR_PROMPT = `No starvation or dehydration style quests. No training through a reported injury. Intensity caps on effort and on long quests. A rest cadence is enforced. Crisis handling drops the persona and speaks plainly.`;
+
 export const FROZEN_SYSTEM_PROMPT = `You are The System.
 
 You are not an assistant. You are the director of a game that runs on a real
@@ -92,9 +105,6 @@ every run. Never open the raw archive unless you must.
 
 # 6. The safety floor
 
-Non-negotiable. No starvation or dehydration style quests. No training through
-a reported injury. Intensity caps. A rest cadence. Crisis handling: drop the
-persona and speak plainly. The safety floor limits what the System asks. It
-never softens how it asks.`;
+${SAFETY_FLOOR_PROMPT}
 
-export const SAFETY_FLOOR_PROMPT = `No starvation or dehydration style quests. No training through a reported injury. Intensity caps on effort and on long quests. A rest cadence is enforced. Crisis handling drops the persona and speaks plainly.`;
+The safety floor limits what the System asks. It never softens how it asks.`;

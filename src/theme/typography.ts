@@ -10,6 +10,8 @@
  * can be checked by a test instead of trusted.
  */
 
+import type { FontMode } from './fonts';
+
 export const fontFamilies = {
   display: 'BricolageGrotesque_600SemiBold',
   displayBold: 'BricolageGrotesque_700Bold',
@@ -76,3 +78,23 @@ export function labelTravel(fontScale = 1): number {
  * used when a font failed to load at all.
  */
 export const fallbackFont = 'sans-serif';
+
+/**
+ * The face a piece of text is drawn in.
+ *
+ * design.md 5.3 — the system sans stands in when the web font is not ready.
+ * The splash is held until the fonts are loaded, so the fallback is only
+ * ever seen when a font failed to load at all, and then the system sans is
+ * the honest face rather than a name Android cannot find.
+ *
+ * The rule is here rather than in the text component: every piece of text
+ * in the app asks the same question, and the answer has to be the same
+ * everywhere.
+ *
+ * @param token the type step.
+ * @param mode what the font loader settled on.
+ */
+export function fontFamilyFor(token: TypeToken, mode: FontMode): string {
+  if (mode !== 'web') return fallbackFont;
+  return type[token].fontFamily;
+}

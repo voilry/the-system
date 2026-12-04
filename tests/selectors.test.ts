@@ -11,13 +11,16 @@ import {
   beforeWakeTime,
   closeRevealPlan,
   currentPlan,
+  eveningMinutes,
   focusQuest,
   isBossQuest,
   isReadyToClose,
   lastClosedDate,
   lastOpenDate,
+  morningMinutes,
   morningRevealPlan,
   nextPlan,
+  planWaits,
   revealPlan,
   spaceView,
   staleOpenDate,
@@ -382,5 +385,71 @@ describe('the close', () => {
   it('is not ready while a quest waits', () => {
     const state = active();
     expect(isReadyToClose(state, state.plans['2026-01-01'], NOW)).toBe(false);
+  });
+});
+
+describe('the wake time', () => {
+  it('is the number of minutes after midnight', () => {
+    const state = createWorld();
+    state.settings.wakeTime = '08:00';
+    state.settings.completeDayTime = '22:00';
+    expect(morningMinutes(state)).toBe(8 * 60);
+    expect(eveningMinutes(state)).toBe(22 * 60);
+  });
+
+  it('is before the wake time early in the morning', () => {
+    const state = createWorld();
+    state.settings.wakeTime = '08:00';
+    const early = new Date(2026, 0, 2, 7, 30).getTime();
+    expect(beforeWakeTime(state, early)).toBe(true);
+  });
+
+  it('is not before the wake time later', () => {
+    const state = createWorld();
+    state.settings.wakeTime = '08:00';
+    expect(beforeWakeTime(state, new Date(2026, 0, 2, 8, 0).getTime())).toBe(false);
+    expect(beforeWakeTime(state, new Date(2026, 0, 2, 12, 0).getTime())).toBe(false);
+  });
+});
+
+describe('a plan that waits in the book', () => {
+  const MORNING = new Date(2026, 0, 2, 7, 30).getTime();
+
+  function waiting(): ReturnType<typeof createWorld> {
+    const state = createWorld();
+    state.settings.wakeTime = '08:00';
+    state.settings.revealPlanAt = 'morning';
+    return state;
+  }
+
+  it('waits when it is for a later day', () => {
+    expect(planWaits(waiting(), '2026-01-03', MORNING)).toBe(true);
+  });
+
+  it('does not wait when it is for a day that is gone', () => {
+    // A plan for yesterday is a plan that was not opened. It waits for
+    // nothing: the day is over.
+    expect(planWaits(waiting(), '2026-01-01', MORNING)).toBe(false);
+  });
+
+  it('waits for today when the morning is held and the user has not woken', () => {
+    expect(planWaits(waiting(), '2026-01-02', MORNING)).toBe(true);
+  });
+
+  it('goes on the stage for today once the user is up', () => {
+    const later = new Date(2026, 0, 2, 9, 0).getTime();
+    expect(planWaits(waiting(), '2026-01-02', later)).toBe(false);
+  });
+
+  it('goes on the stage for today when the reveal is not held for the morning', () => {
+    const state = waiting();
+    state.settings.revealPlanAt = 'close';
+    expect(planWaits(state, '2026-01-02', MORNING)).toBe(false);
+  });
+
+  it('always waits for a later day, whatever the reveal setting', () => {
+    const state = waiting();
+    state.settings.revealPlanAt = 'close';
+    expect(planWaits(state, '2026-01-03', MORNING)).toBe(true);
   });
 });

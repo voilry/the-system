@@ -10,6 +10,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import { effectsEase } from '../theme/motion';
+
 export function useCountUp(target: number, durationMs = 600, delayMs = 0): number {
   const [value, setValue] = useState(target);
   const from = useRef(target);
@@ -30,8 +32,10 @@ export function useCountUp(target: number, durationMs = 600, delayMs = 0): numbe
 
       const tick = (now: number) => {
         const t = Math.min(1, (now - start) / durationMs);
-        // Effects easing: decelerating, never overshooting.
-        const eased = 1 - Math.pow(1 - t, 3);
+        // Effects easing: decelerating, never overshooting. The rule lives
+        // in the theme, so the numbers and the springs that move the rest of
+        // the app are the same family.
+        const eased = effectsEase(t);
         setValue(Math.round(origin + delta * eased));
         if (t < 1) {
           frame.current = requestAnimationFrame(tick);

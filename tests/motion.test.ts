@@ -18,6 +18,7 @@ import {
   ambientPhase,
   ambientWave,
   coreGlowIntensity,
+  effectsEase,
   exitMs,
   GLOW_BOSS,
   GLOW_IDLE,
@@ -146,6 +147,18 @@ describe('the ambient clock', () => {
   it('stands still when the cycle has no length', () => {
     expect(ambientPhase(0.4, 100, 0)).toBe(0.4);
   });
+
+  it('never resets the phase', () => {
+    // A layer that is paused in the middle of its cycle picks up where it
+    // left off, so the grain does not jump and the Core does not jolt.
+    const paused = ambientPhase(0.4, 100, 16_000);
+    const resumed = ambientPhase(paused, 100, 16_000);
+    expect(resumed).toBeGreaterThan(paused);
+  });
+
+  it('does not go backwards', () => {
+    expect(ambientPhase(0.5, -1000, 16_000)).toBeCloseTo(0.5, 6);
+  });
 });
 
 describe('the ambient wave', () => {
@@ -169,5 +182,32 @@ describe('the ambient wave', () => {
   it('is the same at the wrap as it is at the start', () => {
     // The grain does not jump when the cycle turns over.
     expect(ambientWave(0.9999)).toBeCloseTo(ambientWave(0), 6);
+  });
+});
+
+describe('the count-up easing', () => {
+  it('starts at the old number and ends at the new one', () => {
+    expect(effectsEase(0)).toBe(0);
+    expect(effectsEase(1)).toBe(1);
+  });
+
+  it('never overshoots', () => {
+    // design.md 8.3 — "Numbers count up with effects-default easing when
+    // they change, and never jump."
+    for (let step = 0; step <= 20; step += 1) {
+      const value = effectsEase(step / 20);
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('slows down as it goes', () => {
+    // The first half covers more of the distance than the second half.
+    expect(effectsEase(0.5)).toBeGreaterThan(0.5);
+  });
+
+  it('holds a number outside the range', () => {
+    expect(effectsEase(-1)).toBe(0);
+    expect(effectsEase(2)).toBe(1);
   });
 });

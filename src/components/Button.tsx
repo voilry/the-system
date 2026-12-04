@@ -12,10 +12,11 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-na
 
 import { haptics as hapticService } from '../services/haptics';
 import { pressScale, spring } from '../theme/springs';
+import { buttonTone, DISABLED_OPACITY, type ButtonVariant } from '../theme/surfaces';
 import { colors, radii, sizes, spacing } from '../theme/tokens';
 import { Text } from './Text';
 
-export type ButtonVariant = 'primary' | 'system' | 'secondary' | 'quiet';
+export type { ButtonVariant } from '../theme/surfaces';
 
 export interface ButtonProps {
   label: string;
@@ -63,7 +64,7 @@ export function Button({
     onPress();
   };
 
-  const tone = toneFor(variant);
+  const tone = buttonTone(variant);
 
   return (
     <Pressable
@@ -116,20 +117,6 @@ export function Button({
   );
 }
 
-function toneFor(variant: ButtonVariant): { background: string; text: string } {
-  switch (variant) {
-    case 'primary':
-      return { background: colors.bone, text: colors.ink };
-    case 'system':
-      return { background: colors.ember, text: colors.ink };
-    case 'secondary':
-      return { background: colors['surface-2'], text: colors['text-1'] };
-    case 'quiet':
-    default:
-      return { background: 'transparent', text: colors['text-2'] };
-  }
-}
-
 const styles = StyleSheet.create({
   base: {
     minHeight: sizes.touchMin,
@@ -160,7 +147,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x2,
   },
   disabled: {
-    opacity: 0.4,
+    opacity: DISABLED_OPACITY,
   },
   labelWrap: {
     alignItems: 'center',

@@ -120,12 +120,19 @@ export interface OverrideChoice {
   detail: string;
 }
 
-/** The choices the Settings screen offers, in the order the System asks for them. */
+/**
+ * The choices the Settings screen offers, in the order the System asks for them.
+ *
+ * The detail line says what the rules actually do. A line that says "no
+ * interrupts" and leaves out the questions is a line that is half true, and
+ * the user finds out the other half when a card appears on a day they asked
+ * to be left alone.
+ */
 export const OVERRIDE_CHOICES: OverrideChoice[] = [
   {
     id: 'sick',
     name: 'Sick',
-    detail: 'No stakes, no interrupts, a lighter day.',
+    detail: 'No stakes, no interrupts, no questions, a lighter day.',
   },
   {
     id: 'travel',
@@ -140,7 +147,7 @@ export const OVERRIDE_CHOICES: OverrideChoice[] = [
   {
     id: 'leave-me-alone',
     name: 'Leave me alone',
-    detail: 'No interrupts, no questions, no notices.',
+    detail: 'No stakes, no interrupts, no questions, no notices.',
   },
 ];
 

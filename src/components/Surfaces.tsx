@@ -18,6 +18,16 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { haptics } from '../services/haptics';
+import {
+  chipTone,
+  currencyTone,
+  noticeTone,
+  numeralTone,
+  progressTone,
+  selectableTone,
+  shapeCardTone,
+  type ChipTone,
+} from '../theme/surfaces';
 import { fade } from '../theme/transitions';
 import { pressScale, spring } from '../theme/springs';
 import { colors, durations, radii, sizes, spacing } from '../theme/tokens';
@@ -28,7 +38,7 @@ import { Text } from './Text';
  * Chip
  * ------------------------------------------------------------------ */
 
-export type ChipTone = 'neutral' | 'selected' | 'stakes' | 'reward' | 'rarity';
+export type { ChipTone } from '../theme/surfaces';
 
 /**
  * How the chip is announced.
@@ -89,22 +99,6 @@ export function Chip({
   );
 }
 
-function chipTone(tone: ChipTone, selected: boolean): { background: string; text: string } {
-  if (selected) return { background: colors.bone, text: colors.ink };
-  switch (tone) {
-    case 'stakes':
-      return { background: colors['clay-container'], text: colors['on-clay-container'] };
-    case 'reward':
-      return { background: colors['ember-container'], text: colors['on-ember-container'] };
-    case 'rarity':
-      return { background: colors['surface-3'], text: colors['text-1'] };
-    case 'selected':
-    case 'neutral':
-    default:
-      return { background: colors['surface-2'], text: colors['text-1'] };
-  }
-}
-
 /* ------------------------------------------------------------------ *
  * Currency chip
  * ------------------------------------------------------------------ */
@@ -133,10 +127,7 @@ export function CurrencyChip({ amounts, tone = 'reward' }: CurrencyChipProps): R
 
   if (parts.length === 0) return null;
 
-  const palette =
-    tone === 'stakes'
-      ? { background: colors['clay-container'], text: colors['on-clay-container'] }
-      : { background: colors['ember-container'], text: colors['on-ember-container'] };
+  const palette = currencyTone(tone);
 
   return (
     <View
@@ -177,16 +168,15 @@ export function ShapeCard({
   style,
   padding = spacing.x6,
 }: ShapeCardProps): React.ReactElement {
-  const background = tone ?? (focal ? 'bone' : 'surface-1');
-  const resolved = colors[background];
+  const card = shapeCardTone(focal, tone);
 
   return (
     <View
       style={[
         styles.card,
         {
-          backgroundColor: resolved,
-          borderRadius: focal ? radii['r-xl'] : radii['r-lg'],
+          backgroundColor: card.background,
+          borderRadius: card.radius,
           padding,
         },
         style,
@@ -218,8 +208,7 @@ export function Numeral({
   align = 'left',
   glyph,
 }: NumeralProps): React.ReactElement {
-  const color =
-    tone === 'reward' ? colors.ember : tone === 'stakes' ? colors.clay : colors['text-1'];
+  const color = numeralTone(tone);
 
   return (
     <View style={[styles.numeralRow, align === 'center' && styles.numeralCenter]}>
@@ -288,7 +277,7 @@ export function Progress({
     width: `${width.value * 100}%`,
   }));
 
-  const fill = tone === 'sage' ? colors.sage : tone === 'bone' ? colors.bone : colors.ember;
+  const fill = progressTone(tone);
 
   return (
     <View
@@ -455,14 +444,11 @@ export function Notice({
 
   if (!mounted) return null;
 
-  const background =
-    tone === 'reward' ? colors['ember-container'] : tone === 'stakes' ? colors['clay-container'] : colors['surface-2'];
-  const text =
-    tone === 'reward' ? colors['on-ember-container'] : tone === 'stakes' ? colors['on-clay-container'] : colors['text-1'];
+  const palette = noticeTone(tone);
 
   return (
     <Animated.View
-      style={[styles.notice, { backgroundColor: background }, animatedStyle]}
+      style={[styles.notice, { backgroundColor: palette.background }, animatedStyle]}
       pointerEvents="none"
       // design.md 17 — a screen reader has to hear it. The notice is the
       // only thing that says the purchase went through, and a confirmation
@@ -471,7 +457,7 @@ export function Notice({
       accessibilityRole="text"
       accessible
     >
-      <Text variant="label" color={text}>
+      <Text variant="label" color={palette.text}>
         {message}
       </Text>
     </Animated.View>
@@ -525,6 +511,8 @@ export function SelectableShape({
     transform: [{ scale: scale.value }],
   }));
 
+  const palette = selectableTone(selected);
+
   return (
     <Pressable
       accessibilityRole="radio"
@@ -543,16 +531,12 @@ export function SelectableShape({
       }}
     >
       <Animated.View
-        style={[
-          styles.selectable,
-          { backgroundColor: selected ? colors.bone : colors['surface-2'] },
-          animatedStyle,
-        ]}
+        style={[styles.selectable, { backgroundColor: palette.background }, animatedStyle]}
       >
-        <Text variant="title" color={selected ? colors.ink : colors['text-1']}>
+        <Text variant="title" color={palette.title}>
           {title}
         </Text>
-        <Text variant="body" color={selected ? colors.ink : colors['text-2']}>
+        <Text variant="body" color={palette.detail}>
           {detail}
         </Text>
       </Animated.View>

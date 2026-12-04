@@ -14,6 +14,7 @@ import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-nativ
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
+import { clampToBounds, sliderBounds, sliderPercent, valueAtRatio } from '../domain/answers';
 import { haptics } from '../services/haptics';
 import { spring } from '../theme/springs';
 import { colors, radii, spacing } from '../theme/tokens';
@@ -53,23 +54,12 @@ export function SliderAnswer({
   onInteract,
 }: SliderAnswerProps): React.ReactElement {
   const [width, setWidth] = useState(0);
-  const bounds = useMemo(
-    () => ({ min, max: Math.max(min, max), step: step > 0 ? step : 1 }),
-    [min, max, step],
-  );
+  const bounds = useMemo(() => sliderBounds(min, max, step), [min, max, step]);
 
   /** The value never leaves the bounds and always sits on a step. */
-  const clamp = useCallback(
-    (raw: number): number => {
-      const stepped = Math.round(raw / bounds.step) * bounds.step;
-      const rounded = Math.round(stepped * 100) / 100;
-      return Math.min(bounds.max, Math.max(bounds.min, rounded));
-    },
-    [bounds],
-  );
+  const clamp = useCallback((raw: number): number => clampToBounds(raw, bounds), [bounds]);
 
-  const percent =
-    bounds.max === bounds.min ? 0 : (clamp(value) - bounds.min) / (bounds.max - bounds.min);
+  const percent = sliderPercent(value, bounds);
 
   // The thumb springs to its place. Every state change is a spring
   // (design.md 10), and the reduced motion setting is honoured by
@@ -105,10 +95,9 @@ export function SliderAnswer({
   const applyX = useCallback(
     (x: number) => {
       if (width <= 0) return;
-      const ratio = Math.max(0, Math.min(1, x / width));
-      apply(bounds.min + ratio * (bounds.max - bounds.min));
+      apply(valueAtRatio(x / width, bounds));
     },
-    [apply, bounds.max, bounds.min, width],
+    [apply, bounds, width],
   );
 
   /** The finger went down on the slider: the user is here. */

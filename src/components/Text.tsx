@@ -8,7 +8,7 @@
 import React from 'react';
 import { Text as RNText, type StyleProp, type TextProps as RNTextProps, type TextStyle } from 'react-native';
 
-import { type as typeScale, type TypeToken, fallbackFont } from '../theme/typography';
+import { fontFamilyFor, type as typeScale, type TypeToken } from '../theme/typography';
 import { fontMode } from '../theme/fonts';
 import { colors as palette } from '../theme/tokens';
 
@@ -27,11 +27,7 @@ export function Text({
   ...rest
 }: TextProps): React.ReactElement {
   const base = typeScale[variant];
-  // design.md 5.3 — the system sans stands in when the web font is not
-  // ready. The splash is held until the fonts are loaded, so this only
-  // happens when a font failed to load at all, and then the system sans is
-  // the honest face rather than a name Android cannot find.
-  const family = fontMode() === 'web' ? base.fontFamily : fallbackFont;
+  const family = fontFamilyFor(variant, fontMode());
 
   return (
     <RNText

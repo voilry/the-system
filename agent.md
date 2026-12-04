@@ -127,13 +127,14 @@ Every file, with a one-line purpose.
 |---|---|
 | `src/theme/tokens.ts` | Colour, spacing, radius, component sizes, rarity colours. |
 | `src/theme/springs.ts` | Material 3 Expressive spring tokens and the ratio→damping conversion. |
-| `src/theme/typography.ts` | The type scale and the two rules that follow from it: the room a block of text needs at the current system font size, and how far a floating label travels. Pure, so a test can hold it. |
-| `src/theme/fontFiles.ts` | The font files themselves. The rules and the assets are apart, so the scale can be checked by a test. |
+| `src/theme/typography.ts` | The type scale and the two rules that follow from it: the room a block of text needs at the current system font size, and how far a floating label travels. Plus the face a piece of text is drawn in. Pure, so a test can hold it. |
+| `src/theme/fontFiles.ts` | The font files themselves, each from the package that ships it. The rules and the assets are apart, so the scale can be checked by a test. |
 | `src/theme/fonts.ts` | Whether the web fonts are ready. The text asks this and uses the system sans when they are not (design.md 5.3). |
 | `src/theme/contrast.ts` | The contrast arithmetic and the rules of design.md 17: the relative luminance, the ratio, the surfaces every tone is allowed on, and the container and ink pairs that carry their own text. |
-| `src/theme/motion.ts` | The motion rules: the rise distance, the exit length, the stagger cap, the Core's glow, and the ambient clock — the thirty-frame cap and the phase the background and the Core share. No renderer beside them, so the rules can be tested. |
+| `src/theme/motion.ts` | The motion rules: the rise distance, the exit length, the stagger cap, the Core's glow, the count-up easing, and the ambient clock — the thirty-frame cap and the phase the background and the Core share. No renderer beside them, so the rules can be tested. |
+| `src/theme/surfaces.ts` | The tone rules: what a chip, a notice, a numeral, a card, a selected shape, a button and a progress bar are painted in. The clay law (only stakes may be clay) and the bone law live here, so they can be checked instead of trusted. |
 | `src/theme/transitions.ts` | The transitions: the fade that plays even under reduced motion, and the exit every screen uses. |
-| `src/theme/index.ts` | Re-exports the theme. |
+| `src/theme/index.ts` | Re-exports the theme. The test reads every part and asks the barrel for the same names, so nothing can be lost on the way through. |
 
 ### `src/engine/` — the pure, testable brain-side rules
 
@@ -225,10 +226,12 @@ Every file, with a one-line purpose.
 
 | Path | Purpose |
 |---|---|
-| `src/domain/selectors.ts` | Pure view models: the Space line, the primary action, the close state, the plan on show, the plan the reveal shows, and which floor of a chain is the boss. |
+| `src/domain/selectors.ts` | Pure view models: the Space line, the primary action, the close state, the plan on show, the plan the reveal shows, which floor of a chain is the boss, and whether a plan waits in the book or goes on the stage. |
 | `src/domain/replies.ts` | The reply-line picker: which pre-written line the System says after a quest ends. |
 | `src/domain/lines.ts` | The System's own lines: the interrupt line, written by the plan or derived from the condition. |
 | `src/domain/currency.ts` | The amounts in plain text, for the overlay and the notification: "40 xp · 20 gold · 1 key". |
+| `src/domain/answers.ts` | The rules behind the two answer cards: the ranking's order (nothing lost, nothing twice) and the slider's bounds (never off the track, always on the step). Pure, so the cards can be tested without a renderer. |
+| `src/domain/routes.ts` | The route behind each dock destination. The dock is the same on every screen, so the mapping lives in one place and not four times over in four screens. |
 | `src/hooks/useCountUp.ts` | The count-up used by the ceremony numerals. Takes a delay so the rewards line up one after another. |
 | `src/hooks/useAmbientPhase.ts` | The ambient clock: one phase, thirty frames a second, stopped when the user cannot see it and never reset. The background grain and the Core's breathing share it. |
 | `src/hooks/useReducedMotion.ts` | The one reader of the system's reduce-motion setting. The Core, the moment and the background all answer it here. |
@@ -288,6 +291,26 @@ Every file, with a one-line purpose.
 | `tests/touch.test.ts` | The touch bus: every listener hears, a listener that walked away stops hearing, and one broken listener does not silence the others. |
 | `tests/contrast.test.ts` | The palette against design.md 17: every tone on every surface it is allowed on, the containers that carry their own text, and the ink on bone and ember. |
 | `tests/fontScale.test.ts` | The type scale: nothing below twelve, the room a block of text needs at 130%, and the floating label's travel. |
+| `tests/answers.test.ts` | The rules behind the answer cards: the ranking's order and the slider's bounds. |
+| `tests/routes.test.ts` | The routes behind the dock: every place goes to its own screen, and an unknown place goes to the Space. |
+| `tests/springs.test.ts` | The spring table: the ratio becomes the damping coefficient, the spatial springs overshoot, and the effects springs never do. |
+| `tests/surfaces.test.ts` | The tone rules: only the stakes may be clay, a selected shape is bone and ink, and a chip's text is never the colour of its own fill. |
+| `tests/coreGeometry.test.ts` | The Core's geometry: the shape a rank wears, the sampled outline, and the morph that never crosses over the shape it is heading for. |
+| `tests/overrides.test.ts` | The user overrides: what each one rules out, the effort ceiling, and the line in Settings that has to agree with the rules. |
+| `tests/lines.test.ts` | The System's own lines: the derived line, the plan's line, the real number when the phone knows it, and the amounts in plain text. |
+| `tests/personas.test.ts` | The personas: every guide has a voice, a rule and examples, and none of them attacks the person. |
+| `tests/frozenPrompt.test.ts` | The frozen prompt: its six parts, the tool tiers, and the safety floor — written once and last. |
+| `tests/awakeningModel.test.ts` | The distillation's model side: the call, the answer, and the failed calls that leave the profile as the user wrote it. |
+| `tests/notifications.test.ts` | The notices: the private channels, the morning and the closing notices, the exact-alarm question, and the tapped notice that opens the right screen. |
+| `tests/native.test.ts` | The bridge: every call with the native module, every call without it, and every call the device refuses. |
+| `tests/haptics.test.ts` | The haptics: the switch that actually stops them, and the heavy impact that is followed by a success. |
+| `tests/interrupts.test.ts` | The takeover: the lines it shows and the three delivery paths — the overlay, the screen, the notification. |
+| `tests/signals.test.ts` | The signals: the usage and the health digest, read only when the user shared them, and carrying no package names. |
+| `tests/navigation.test.ts` | The way out of a screen, including the screen that was opened with no history behind it. |
+| `tests/fonts.test.ts` | The font mode: settled once, never moving back. |
+| `tests/fontFiles.test.ts` | The font map against the type scale: every family has a file, every file is one the scale names. |
+| `tests/themeBarrel.test.ts` | The theme's barrel: nothing lost on the way through, nothing added that the parts do not have. |
+| `tests/designLaws.test.ts` | The design's laws, read against the sources: no border, no shouted label, no emoji, no console, and every glyph that is named is drawn. |
 
 ### `scripts/`
 
@@ -365,7 +388,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 20. Screens and UI grammar | done | Every listed window exists and renders from the fixed component set. The title-unlock window opens on the Space when the weekly review earns a title, and the title waits in the state until the user has seen it. |
 | 21. Parked and out of scope | done | Nothing from the parked list was built. |
 | 22. Open decisions | done | Each lean is implemented and logged in section 5. |
-| 23. Validation and build order | in progress | The build order was followed. The hand-simulated chat prototype of step 0 was not run: it needs a human to judge plan quality. |
+| 23. Validation and build order | in progress | The build order was followed. The hand-simulated chat prototype of step 0 was not run: it needs a human to judge plan quality. The code itself is held by 951 tests in 53 files. |
 | 24. Glossary | done | The terms are used consistently in the code. |
 
 ### `docs/design.md`
@@ -374,9 +397,9 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 |---|---|---|
 | 1. Design intent | done | One living thing per screen, motion with weight, restraint. |
 | 2. References taken | done | Warm near-black, bone, solid soft shapes, one accent, big type. |
-| 3. The laws | done | No borders, no all caps, one focal point, 40% empty, fills not frames, dark only, springs everywhere. The native takeover obeys them too: its second choice is a surface, not an outline. |
+| 3. The laws | done | No borders, no all caps, one focal point, 40% empty, fills not frames, dark only, springs everywhere. The native takeover obeys them too: its second choice is a surface, not an outline. **Pass 34 made the laws holdable.** `tests/designLaws.test.ts` reads every source file in `src/` and `app/` and refuses a border, an uppercase transform, a shouted label in any string, an emoji and a console line. A law that is only in a document is a law that lasts until the next edit; this one is in the test suite. |
 | 4. Colour | done | The exact palette in `tokens.ts`; clay only for stakes. The background is the design's background: a vertical gradient from space-lift to space, a faint film grain at 3.5%, and a soft ember radial glow behind the Core at 6 to 12%. |
-| 5. Typography | done | Bricolage Grotesque and Figtree, the exact scale, sentence case. |
+| 5. Typography | done | Bricolage Grotesque and Figtree, the exact scale, sentence case. The font map comes from the font packages' own modules, so the scale and the files can be checked against each other by a test (`tests/fontFiles.test.ts`). |
 | 6. Shape and surfaces | done | Pebble, pill, arch, circle; the radius scale; tone-based elevation. |
 | 7. Space and layout | done | Base unit 4, 24dp margins, edge-to-edge, 48/56dp targets. |
 | 8. Motion | done | The spring token table, press scale, entrances, exits, reduced motion. Every entrance is drawn by the app, so it rises while it fades and a reduced-motion user gets a fade instead of a cut. The progress fill and the switch track move on springs. The ambient motion — the Core's breathing and the background's drift — stops when the app is backgrounded or the system asks for less motion. |
@@ -385,7 +408,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 11. The Space | done | Core, one line, one action, the dock, one optional caption. The line rolls when it changes, and the dock comes back on any touch in the app, not only on a touch of the dock itself. |
 | 12. Navigation | done | Four destinations in a floating dock; details open as sheets or takeovers. |
 | 13. Components | done | Button, chip, shape card, sheet, input, question chips, numeral, progress, notice, switch. A pressed button scales and darkens one tone. The progress fill is sprung. The switch track changes colour as the thumb travels. The field is 56 tall and its label is the placeholder, shrinking upward on focus. The sheet rises into place on the spatial-default spring. The notice rises in, holds two and a half seconds and leaves. The ranking and the slider answers are their own components: 56-pixel pills, a dragged thumb on a thick track, and a fill that moves with the thumb. |
-| 14. Iconography | done | Solid filled glyphs, 24dp grid, no emoji. |
+| 14. Iconography | done | Solid filled glyphs, 24dp grid, no emoji. The set is checked both ways: a glyph named in the union and not drawn is a blank button, and a drawn glyph that is not named is dead code. |
 | 15.1 Space | done | `app/index.tsx`. One line, one action, one quiet extra. The action is always the one that matters: a running quest, an accepted one, an offered one, the close of a day that is ready — and the close of a day the user left open, which is the only way out when the new day's plan is waiting. Before the wake time, with the plan written and held for the morning, the Space says it is waiting for the morning instead of saying that nothing is scheduled. |
 | 15.2 Today | done | `app/today.tsx`. The floors, the sealed quests that were revealed, an honest line when the day runs on pre-written content, and a line when the day was rewritten mid-flight. A floor's screen-reader label carries its state. The empty state names the state it is in: a plan waiting for the morning, a day still open, or no plan at all. The biggest floor is the one the engine will clear the chain on — the screen asks the engine, so the two cannot disagree. |
 | 15.3 Quest | done | `app/quest.tsx`. The target, the timer and the title follow the quest: a finish-by quest shows its deadline, and the two-minute version shows the small target and the secondary pill. The header names the dungeon and the floor, the chips show every currency that is paid, and the completion Moment carries the pre-written reply line and exactly what was paid. A half-done quest has its own ending. The completion is felt for what it was: a plain success for a quest done, a heavy impact and then a success when the rank moved or a boss floor was cleared. |
@@ -400,7 +423,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 15.12 Awakening | done | `app/awakening.tsx`. The permission unlocks read the real grant state when the app comes back, and say "Granted" when the signal is on. |
 | 15.13 Question card | done | `app/question.tsx`. Five input types. A multi-select shows what has been picked. The ranking is dragged to reorder, with the handle only while dragging and the increment/decrement actions for a screen reader. The slider has a bone thumb on a thick track and can be dragged. |
 | 15.14 Settings | done | `app/settings.tsx`. Letter, goals, mode, persona, plan length, Complete Day time, morning time, the Plan reveal timing, auto-run and its time, the notices, the battery exemption, the shared signals, the override, haptics and the planner endpoint. The sound row is the one omission: v1 ships silent, so a sound toggle would be a control with nothing behind it. The override's note is the override's own description, because one line for all four was wrong for two of them. One status row is not in the design's list of settings, and it earns its place: the device's answer to the write. A refused write means the day is not being written down, and the user has to be told somewhere they look. |
-| 16. Copy and text rules | done | Audited screen by screen: short, sentence case, no filler. No uppercase strings remain. The lines that only restated the content were cut, and the ones that carried no information were replaced with the fact they were hiding: the tally does not repeat itself, the stat sheet invents no evidence, the Vault prints no slogan and the Codex header prints no count. |
+| 16. Copy and text rules | done | Audited screen by screen: short, sentence case, no filler. No uppercase strings remain. The lines that only restated the content were cut, and the ones that carried no information were replaced with the fact they were hiding: the tally does not repeat itself, the stat sheet invents no evidence, the Vault prints no slogan and the Codex header prints no count. A shouted label is now refused by the source test as well as by the audit. |
 | 17. Accessibility and performance | done | Contrast-safe tokens, 48/56dp targets, reduced motion, screen-reader labels that describe the state on the Core, the floors and every interactive row. **Pass 31 measured the rule instead of claiming it.** The palette is held by `tests/contrast.test.ts`: every tone passes on every surface the design allows it on, and `text-3` is refused on the two surfaces where it cannot. The quiet tone was moved to `#8A8277` because the old one measured 4.45:1 on `surface-1`. Every fixed height that held text became a `minHeight`, the field and the Space's line slot are sized from the type scale and the system font size, the choices are wrapped in a `RadioGroup`, the options are radios and checkboxes rather than buttons, the progress bar carries a name and a value, the notice and the planning status are polite live regions, and the sheet's scrim is out of the accessibility tree. **Pass 32 read the performance half.** The ambient layers share one clock at thirty frames a second, the background's drift no longer shrinks every time the app comes back, the ranking and the slider move by transform instead of by layout, the dock does not restart a fade that cannot change anything, and the quest's countdown is a real clock with seconds in it. |
 | 18. Personas and the UI | done | Copy changes, structure does not. |
 | 19. Expo implementation notes | done | The exact stack from the document, installed with `npx expo install`. |
@@ -729,6 +752,12 @@ Choices the documents did not specify, or where a lean was needed.
 | 311 | `USE_EXACT_ALARM` is not ours to ask for. | It is reserved for alarm clocks and calendars. The app asks for `SCHEDULE_EXACT_ALARM` instead, where the user grants it: when the notices are turned on, and from a row in Settings that says whether it was granted. The battery exemption stays, because plan.md 5.4 asks for it by name and the app never depends on it. |
 | 312 | The notifications are private. | An interrupt says what the System noticed and which quest it wants answered. On a locked screen that is not the user's business alone, so the channels are private: the lock screen shows the app's name and nothing else. |
 | 313 | The world and the memory stay in plain text on the device. | Android's file-based encryption already encrypts the data partition, and the app's own files live in the app's private sandbox. Encrypting them again with a key in the keystore would make one broken keystore cost the user their whole history — a worse outcome than the one it prevents. The backup being off is what keeps them off the cloud. |
+| 314 | A rule that decides something lives away from the thing that draws it. | The tone rules, the answer rules, the dock's routes, the plan-waits rule and the font-family rule were all written next to the drawing. They are now in `src/theme/surfaces.ts`, `src/domain/answers.ts`, `src/domain/routes.ts`, `src/domain/selectors.ts` and `src/theme/typography.ts`, and the components ask them. **Deviation** from the project's original layout, and the reason for it is that a rule inside a view cannot be checked without a renderer, and this project has no renderer in its tests. |
+| 315 | The design's laws are read against the sources. | "No borders", "No ALL CAPS" and "No emoji" are laws about what the code contains, not only about what the screen shows. `tests/designLaws.test.ts` reads every file in `src/` and `app/` and holds them. The glyph set is checked the same way: a name in the union and not in the switch is a blank button. |
+| 316 | The font files come from the packages that ship them. | The map was built with `require` on raw `.ttf` paths, which meant the map — the thing that has to agree with the type scale — could not be read by a test. Each file now comes from its package's own module, which is how those packages are meant to be used, and the map is ordinary code. |
+| 317 | The binary assets are stubbed under test. | `vitest.config.ts` turns a `.ttf`, a `.png` and the rest into an empty module. A font file is not a module, and the tests are about the names and the rules rather than the bytes. |
+| 318 | The parts that touch the device are tested with the device mocked. | The notices, the bridge, the haptics and the interrupt delivery were correct and held by nothing. Each now has a test that mocks the platform and asks the same question the platform would: did the channel get made private, did the notice get taken back, does the bridge degrade when the native side is missing, does the switch stop the buzz. |
+| 319 | The store holds no rules. | `planWaits` was a private function inside the store: a question about the world's state, answered in the place that acts on the answer. It is a selector now, beside the other questions about the world. |
 
 ---
 
@@ -771,7 +800,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 713 tests, 33 files, all passing. |
+| Engine | `npm test` | 951 tests, 53 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -797,10 +826,28 @@ Choices the documents did not specify, or where a lean was needed.
 | 31 | The accessibility pass: design.md §17 — contrast, font scale, roles, labels, live regions and the native takeover — read against what the code actually draws. | **Done.** B-391…B-416. The answer was "mostly, and the exceptions were the quiet ones": the quiet tone was under the contrast bar by a hair, the palette's contrast was a claim in a document with nothing holding it, the placeholders and the floating labels were read in the one tone that may not carry information, the notice and the progress bar said nothing, the choices were buttons and the buttons were radios with no group, the sheet's scrim was one enormous invisible button, the controls cut their labels off at 130%, the Space's line was cut off at 130%, and a font that failed to load held the splash forever. |
 | 32 | The performance pass: design.md §17, the performance half — the ambient layers, the UI thread, the layout rules and the assets — read against what the app actually does. | **Done.** B-417…B-423. The answer was "the rules were there, the clock was not": the ambient layers ran at the display's refresh rate with no cap, the background's drift shrank every time the app came back and eventually stopped, the ranking and the slider asked for a layout on every frame of a drag, the dock restarted a fade on every touch, and the quest's countdown was a clock whose second digit never moved. |
 | 33 | The security and privacy pass: plan.md §16.4 and §16.1 — the key, the network, the files on the device, the permissions and what is logged — read against what the app actually does. | **Done.** B-424…B-432. The answer was "the app was careful and the platform was not asked": Expo wrote `android:allowBackup` as true, so the letter and the days were being copied into the cloud backup; the endpoint was checked for shape and not for encryption, so a plain http address would have carried the key and the letter in the clear; the key was saved with every error swallowed; the app declared the exact-alarm permission reserved for alarm clocks and never asked for the one it needs; the interrupt read itself out on a locked screen; and the Settings screen never said where the day goes. Nothing in the app logged anything, the signals were read only in the foreground and only with the user's consent, and the package names never crossed the bridge. |
+| 34 | The test-coverage pass: every module in `src/` read against the tests, and every rule that lived inside a view moved out of it so a test could hold it. | **Done.** B-433…B-444. The answer was "the engine was well covered and the rest of the app was not": of 78 modules, 59 were touched by a test and nineteen were not — and the nineteen were the ones that touch the device or draw the screen. The notices, the bridge, the haptics and the interrupt delivery were correct and held by nothing; the tone rules, the answer rules, the dock's routes, the plan-waits rule and the font-family rule were written inside the components that use them; the override's line in Settings did not say what the rules did; the safety floor was written down twice; a persona guide never said that the voice does not change the rules; and a ranking could show the same option twice. |
 
-After pass 31 the code is as audited as static reading can make it. What
-remains is not another pass: the Kotlin compile, the on-device pass and the
-live-model runs are all blocked on hardware and tooling.
+After pass 34 the code is as audited as static reading can make it, and as
+tested as a machine without a renderer can hold it. What remains is not
+another pass: the Kotlin compile, the on-device pass and the live-model runs
+are all blocked on hardware and tooling.
+
+**Pass 34 is the test-coverage pass.** Every module in `src/` was read
+against the tests that touch it. The engine was in good shape; the rest of
+the app was not. The rule that holds the whole project together — *the
+engine is pure and testable* — had quietly stopped at the edge of
+`src/engine/`. Five rules had been written next to the drawing rather
+than beside the engine: the tones, the answers, the dock's routes, whether
+a plan waits, and the face a piece of text is drawn in. They now live in
+`src/theme/surfaces.ts`, `src/domain/answers.ts`, `src/domain/routes.ts`,
+`src/domain/selectors.ts` and `src/theme/typography.ts`, and the
+components ask them. The parts that touch the device — the notices, the
+bridge, the haptics, the interrupt delivery, the signals — now have tests
+that mock the platform and ask the same question the platform would. And
+the design's own laws, which were a document until now, are read against
+the sources: no border, no shouted label, no emoji, no console, and every
+glyph that is named is drawn.
 
 **Pass 27 closed the conformance sweep against `docs/plan.md` §-by-§.** Every
 section of `docs/plan.md` has a row in the tracker above, and every one of
@@ -859,6 +906,26 @@ the exact-alarm permission reserved for alarm clocks while never asking for
 the one the morning notice needs. The rules are now held in code and in the
 config, and the Settings screen says where the day goes.
 
+**Pass 34 is the test-coverage pass.** Every module in `src/` was read
+against the tests that touch it, and the answer was uneven: the engine was
+well covered and the rest of the app was not. The rule that holds the
+project together — *the engine is pure and testable* — had quietly stopped
+at the edge of `src/engine/`. Five rules had been written next to the
+drawing rather than beside the engine: the tones, the answers, the dock's
+routes, whether a plan waits, and the face a piece of text is drawn in.
+They now live in `src/theme/surfaces.ts`, `src/domain/answers.ts`,
+`src/domain/routes.ts`, `src/domain/selectors.ts` and
+`src/theme/typography.ts`, and the components ask them. The parts that
+touch the device — the notices, the bridge, the haptics, the interrupt
+delivery, the signals — now have tests that mock the platform and ask the
+same question the platform would. And the design's own laws, which were a
+document until now, are read against the sources: no border, no shouted
+label, no emoji, no console, and every glyph that is named is drawn. The
+pass found four real defects on the way: the override's line in Settings
+did not say what the rules did, the safety floor was written down twice,
+a persona guide never said that the voice does not change the rules, and a
+ranking could show the same option twice.
+
 ### The list
 
 1. **The APK build is on hold at the user's request.** The current issues are
@@ -870,7 +937,7 @@ config, and the Settings screen says where the day goes.
    build. The next step is one dispatch with `target: debug`.
 2. **The audit pass is finished.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 432 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 444 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen, pass 27 closed the
    conformance sweep against `docs/plan.md` §-by-§, pass 29 read the
    background, the motion and the components against design.md §4.4, §8, §10,
@@ -879,8 +946,10 @@ config, and the Settings screen says where the day goes.
    Kotlin bridge, pass 31 read design.md §17 against every screen and every
    component: contrast, font scale, roles, labels and live regions, pass
    32 read the other half of §17: the ambient layers, the UI thread and the
-   layout rules, and pass 33 read plan.md §16.4 and §16.1: the key, the
-   network, the files on the device, the permissions and what is logged.
+   layout rules, pass 33 read plan.md §16.4 and §16.1: the key, the
+   network, the files on the device, the permissions and what is logged,
+   and pass 34 read every module against the tests that touch it and moved
+   the rules that had been written inside a view out of it.
    What is left is the on-device pass: the drag gestures, the morning flow,
    130% font scale and reduced motion.
 3. **The mid-day rewrite is written but never exercised against a real
@@ -1204,3 +1273,18 @@ config, and the Settings screen says where the day goes.
     was granted.
 99. The backup is off. Look at the app's backup settings: the app's data is
     not copied to the cloud, and a new phone starts empty.
+100. The fonts still load. Install the app: the splash waits for the fonts and
+    the text is drawn in Bricolage Grotesque and Figtree. The map now comes
+    from the font packages' own modules, so this is the one thing in the app
+    that has to be checked on a device after the test-coverage pass.
+101. The override says what it does. Open Settings and turn on "Sick": the
+    line under it says no stakes, no interrupts and no questions, and a
+    question card does not arrive that day.
+102. The ranking holds its places. Answer a ranking card, close the app and
+    open it again: every option is on the screen once, in the order the
+    user left it.
+103. The colours still hold. Look at a screen with a stake and a screen with
+    a reward: the clay is only ever the stake, the ember is only ever the
+    reward, and a selected choice is bone and ink everywhere it appears.
+104. The glyphs are all there. Open the dock, the Gate, the Market and the
+    cards: every icon is drawn, and none of them is a blank square.
