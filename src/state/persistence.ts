@@ -254,18 +254,44 @@ export async function loadProviderSettings(): Promise<ProviderSettings> {
   }
 
   let apiKey = '';
+  let secureReadable = true;
   try {
     apiKey = (await SecureStore.getItemAsync(API_KEY_NAME)) ?? '';
   } catch {
     // The key could not be read. The old copy is used if there is one, and
     // the endpoint and the model are still returned.
-    apiKey = stored.apiKey ?? '';
+    secureReadable = false;
+    apiKey = typeof stored.apiKey === 'string' ? stored.apiKey : '';
+  }
+
+  // An older version kept the key in the ordinary store, where it sat in
+  // plain text next to the endpoint. The secure store answers now, so the
+  // old copy is taken out of the ordinary store and thrown away: a
+  // credential the user believes is in the keystore must not still be lying
+  // in the app's files.
+  if (secureReadable && typeof stored.apiKey === 'string' && stored.apiKey.length > 0) {
+    const rest: Partial<ProviderSettings> = { ...stored };
+    delete rest.apiKey;
+    try {
+      await AsyncStorage.setItem(PROVIDER_KEY, JSON.stringify(rest));
+    } catch {
+      // The device refused the write. The settings still work; the old copy
+      // stays until the next save.
+    }
+    stored = rest;
   }
 
   return { ...DEFAULT_PROVIDER, ...stored, apiKey };
 }
 
-export async function saveProviderSettings(settings: ProviderSettings): Promise<void> {
+/**
+ * Write the provider settings down.
+ *
+ * The answer is the truth about the write. A device that refused it is not
+ * holding the key, and the user has to be told, because a credential that
+ * was never saved is a credential that is not there tonight.
+ */
+export async function saveProviderSettings(settings: ProviderSettings): Promise<boolean> {
   try {
     const { apiKey, ...rest } = settings;
     await AsyncStorage.setItem(PROVIDER_KEY, JSON.stringify(rest));
@@ -276,7 +302,9 @@ export async function saveProviderSettings(settings: ProviderSettings): Promise<
       // credential the user believes they removed.
       await SecureStore.deleteItemAsync(API_KEY_NAME);
     }
+    return true;
   } catch {
-    // Best effort.
+    // Best effort, and the answer says so.
+    return false;
   }
 }

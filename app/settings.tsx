@@ -10,11 +10,11 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { isLocalEndpoint, providerReady, type ProviderSettings } from '../src/ai/client';
-import { isUsableBaseUrl } from '../src/ai/providerCompat';
+import { hostOf, isCleartextEndpoint, isUsableBaseUrl } from '../src/ai/providerCompat';
 import { Button } from '../src/components/Button';
 import { Glyph } from '../src/components/Glyph';
 import { Input, Sheet } from '../src/components/Forms';
-import { SelectableShape, Switch, RadioGroup } from '../src/components/Surfaces';
+import { Notice, SelectableShape, Switch, RadioGroup } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { OVERRIDE_CHOICES, overrideLabel } from '../src/engine/overrides';
 import type { IntensityMode, PersonaId } from '../src/engine/types';
@@ -28,6 +28,7 @@ import {
 } from '../src/native';
 import { useSignalSync } from '../src/hooks/useSignalSync';
 import { leaveScreen } from '../src/services/navigation';
+import { exactAlarmGranted, requestExactAlarmPermission } from '../src/services/notifications';
 import { isAutoRunRegistered, setAutoRun } from '../src/services/scheduler';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
@@ -68,6 +69,16 @@ export default function SettingsScreen(): React.ReactElement {
   const [model, setModel] = useState(provider.model);
   const [overlayGranted, setOverlayGranted] = useState(false);
   const [batteryExempt, setBatteryExempt] = useState(false);
+  // Whether the notices may be delivered on time. Android holds them back
+  // without the permission, and the screen says so rather than promising a
+  // notice at six that arrives at noon.
+  const [exactAlarms, setExactAlarms] = useState(false);
+  // The answer to the last save. A key that was not written down has to be
+  // said, because a credential the user believes is saved is not saved.
+  const [providerNote, setProviderNote] = useState<{
+    message: string;
+    tone: 'reward' | 'neutral';
+  } | undefined>(undefined);
   // Whether the background worker is really registered. The switch shows the
   // setting; this is the truth. A device that refused the registration still
   // says "auto-run is on", and the day never closes on its own.
@@ -105,9 +116,14 @@ export default function SettingsScreen(): React.ReactElement {
     setAutoRunLive(await isAutoRunRegistered());
   };
 
+  const refreshExactAlarms = async () => {
+    setExactAlarms(await exactAlarmGranted());
+  };
+
   React.useEffect(() => {
     void refreshNative();
     void refreshAutoRun();
+    void refreshExactAlarms();
   }, []);
 
   const enableUsage = async (next: boolean) => {
@@ -219,7 +235,23 @@ export default function SettingsScreen(): React.ReactElement {
             label="Notices"
             detail="The morning plan and the open-day reminder."
             value={state.settings.notifications}
-            onChange={(next) => actions.updateSettings({ notifications: next })}
+            onChange={(next) => {
+              actions.updateSettings({ notifications: next });
+              // The notices have to arrive on time to be worth anything: the
+              // plan is revealed in the morning. The permission is asked for
+              // here, where the user turned the notices on.
+              if (next) {
+                void requestExactAlarmPermission().then(refreshExactAlarms);
+              }
+            }}
+          />
+          <Row
+            label="Exact alarms"
+            value={exactAlarms ? 'Granted' : 'Not granted'}
+            onPress={async () => {
+              await requestExactAlarmPermission();
+              await refreshExactAlarms();
+            }}
           />
           <Row
             label="Battery exemption"
@@ -304,9 +336,38 @@ export default function SettingsScreen(): React.ReactElement {
           <Text variant="caption" color={colors['text-3']}>
             Planner
           </Text>
-          <Input label="Endpoint" value={baseUrl} onChangeText={setBaseUrl} />
-          <Input label="Model" value={model} onChangeText={setModel} />
-          <Input label="API key" value={apiKey} onChangeText={setApiKey} secureTextEntry />
+          <Input
+            label="Endpoint"
+            value={baseUrl}
+            onChangeText={setBaseUrl}
+            // An address is not a sentence: the keyboard must not help the
+            // user with it.
+            autoCapitalize="none"
+            autoCorrect={false}
+            spellCheck={false}
+          />
+          <Input
+            label="Model"
+            value={model}
+            onChangeText={setModel}
+            autoCapitalize="none"
+            autoCorrect={false}
+            spellCheck={false}
+          />
+          <Input
+            label="API key"
+            value={apiKey}
+            onChangeText={setApiKey}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            spellCheck={false}
+            // A credential is not something the keyboard should offer to
+            // remember, fill in or learn.
+            autoComplete="off"
+            textContentType="none"
+            importantForAutofill="no"
+          />
           {isLocalEndpoint(baseUrl) ? (
             <Text variant="caption" color={colors['text-3']}>
               A model on this machine needs no key.
@@ -319,6 +380,21 @@ export default function SettingsScreen(): React.ReactElement {
               That is not an address the app can call.
             </Text>
           ) : null}
+          {isCleartextEndpoint(baseUrl) ? (
+            // plan.md 16.4 — the letter, the goals and the day's digest go
+            // to the provider every night. On a plain connection to somebody
+            // else's computer they would be on the wire in the clear, so the
+            // app refuses to send them.
+            <Text variant="caption" color={colors['text-3']}>
+              That endpoint is not encrypted. The app will not send your letter to it.
+            </Text>
+          ) : null}
+          {hostOf(baseUrl).length > 0 && isUsableBaseUrl(baseUrl) ? (
+            // The user can see where the day goes. Trust is the product.
+            <Text variant="caption" color={colors['text-3']}>
+              Your letter, your goals and the day go to {hostOf(baseUrl)}.
+            </Text>
+          ) : null}
           <Text variant="caption" color={colors['text-3']}>
             {/* What the user has typed, not what was saved: the line must
                 answer the form in front of them. */}
@@ -328,11 +404,26 @@ export default function SettingsScreen(): React.ReactElement {
           </Text>
           <Button
             label="Save"
-            onPress={() => setProvider(pendingProvider)}
+            onPress={() => {
+              void setProvider(pendingProvider).then((ok) => {
+                setProviderNote(
+                  ok
+                    ? { message: 'Saved.', tone: 'reward' }
+                    : { message: 'The device refused the write.', tone: 'neutral' },
+                );
+              });
+            }}
             variant="secondary"
           />
         </View>
       </ScrollView>
+
+      <Notice
+        message={providerNote?.message ?? ''}
+        tone={providerNote?.tone}
+        visible={providerNote !== undefined}
+        onGone={() => setProviderNote(undefined)}
+      />
 
       <Sheet visible={letterOpen} onClose={() => setLetterOpen(false)} title="Letter">
         <Input label="Who are you?" value={letter} onChangeText={setLetter} variant="letter" />

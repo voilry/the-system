@@ -25,27 +25,39 @@ export const CHANNEL_REMINDER = 'reminders';
  * as done: the next call tries again, because a device that refused the
  * channels would keep refusing to show the interrupts, and the flag would
  * have made the refusal permanent.
+ *
+ * The channels are private. An interrupt carries a line about what the user
+ * was doing and the name of the quest — "You have been scrolling for 47
+ * minutes" is not a thing to read over someone's shoulder. On a locked
+ * screen the notification shows the app's name and nothing else; the text
+ * is there when the phone is in the user's hand.
  */
 let configuring: Promise<void> | undefined;
 
 async function configureOnce(): Promise<void> {
   if (Platform.OS === 'android') {
+    const privateChannel = {
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
+    };
     await Notifications.setNotificationChannelAsync(CHANNEL_SYSTEM, {
       name: 'The System',
       importance: Notifications.AndroidImportance.DEFAULT,
       vibrationPattern: [0, 120, 80, 120],
       // The accent of the app. The channel carries no colour of its own.
       lightColor: colors.ember,
+      ...privateChannel,
     });
     await Notifications.setNotificationChannelAsync(CHANNEL_INTERRUPT, {
       name: 'Interrupts',
       importance: Notifications.AndroidImportance.HIGH,
       vibrationPattern: [0, 200, 100, 200],
       lightColor: colors.ember,
+      ...privateChannel,
     });
     await Notifications.setNotificationChannelAsync(CHANNEL_REMINDER, {
       name: 'Reminders',
       importance: Notifications.AndroidImportance.DEFAULT,
+      ...privateChannel,
     });
   }
 
@@ -75,6 +87,44 @@ export async function requestNotificationPermission(): Promise<boolean> {
   if (current.granted) return true;
   const requested = await Notifications.requestPermissionsAsync();
   return requested.granted;
+}
+
+/**
+ * May the notices be delivered on time?
+ *
+ * plan.md 16.1 — "WorkManager and exact alarms; design for 'around 6am',
+ * not '6:00:00'". The app asks for the permission, because without it
+ * Android holds the morning notice back and delivers it when it feels like
+ * it. The plan is revealed in the morning: a notice that arrives at noon is
+ * a notice that announces nothing.
+ *
+ * The permission is asked for in the system settings. Android restarts the
+ * app when the user revokes it there, and a promise that is never answered
+ * is not an answer, so every path here ends in a plain true or false.
+ */
+export async function exactAlarmGranted(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
+  try {
+    const status = await Notifications.getExactAlarmPermissionsAsync();
+    return status.granted;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ask for the exact-alarm permission. The system settings open; the answer
+ * comes when the user comes back.
+ */
+export async function requestExactAlarmPermission(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
+  try {
+    const status = await Notifications.requestExactAlarmPermissionsAsync();
+    return status.granted;
+  } catch {
+    // A device that refuses the question keeps its answer.
+    return false;
+  }
 }
 
 /** Cancel every scheduled notification that carries the given data key. */

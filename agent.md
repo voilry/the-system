@@ -166,7 +166,7 @@ Every file, with a one-line purpose.
 |---|---|
 | `src/ai/personas.ts` | The three persona style guides. |
 | `src/ai/client.ts` | OpenAI-compatible client, JSON extraction, and the rule for when there is a model to talk to. The deadline covers the whole exchange, and a call that was cancelled before it started does not start. The request is sent in the shape the provider takes: a refusal that names a parameter buys one more shape, inside the same deadline. |
-| `src/ai/providerCompat.ts` | What a provider will accept, away from the network: the endpoint as the user typed it, the refusal it sent back, and what the app learned about it. The rules are pure, so they are tested without a server. |
+| `src/ai/providerCompat.ts` | What a provider will accept, away from the network: the endpoint as the user typed it, the refusal it sent back, what the app learned about it, which hosts are the user's own, and whether the connection is encrypted. The rules are pure, so they are tested without a server. |
 | `src/ai/planner.ts` | The nightly planning flow: pre-digest, prompt, validate, retry, fallback. The prompt is a pure function of its parts, so it can be read in a test. The two-day plan set. The mid-day rewrite, which carries the reason it happened. The weekly review. The on-device tags, including the mood the user tapped. The override is applied to the day it was set on: a plan for tomorrow is written without it. The prompt carries the stats the System invented, and the dungeon that ran recently, so the day is written from the progress that came before it. |
 | `src/ai/awakening.ts` | The awakening distillation: one call that reads the letter and writes down the profile, the needs map and the first stats. |
 | `src/ai/prompts/frozen.ts` | The frozen system prompt and the safety floor block. |
@@ -188,13 +188,13 @@ Every file, with a one-line purpose.
 | Path | Purpose |
 |---|---|
 | `src/state/store.tsx` | React store over the pure engine, with actions and persistence. The quest actions answer with what the quest did to the rank, computed from the live world. It writes the world down when the app goes to the background, so a debounced save the platform cancelled does not cost the session. |
-| `src/state/persistence.ts` | AsyncStorage persistence of the world and memory; SecureStore for the API key; the migration that repairs a world — and the plans and the days inside it — written by an older build. The world and the memory are read on their own, so one broken file is one broken file, and every collection inside the world is read defensively, so one broken field is one broken field. The write answers: a device that refused it is said out loud. |
+| `src/state/persistence.ts` | AsyncStorage persistence of the world and memory; SecureStore for the API key; the migration that repairs a world — and the plans and the days inside it — written by an older build. The world and the memory are read on their own, so one broken file is one broken file, and every collection inside the world is read defensively, so one broken field is one broken field. The write answers: a device that refused it is said out loud. The ordinary store never holds the key: the plain copy an older build left there is taken out and thrown away. |
 
 ### `src/services/` — the IO around the engine
 
 | Path | Purpose |
 |---|---|
-| `src/services/notifications.ts` | Channels, the morning notice, the open-day notice, the interrupt notice, tap handling. |
+| `src/services/notifications.ts` | Channels, the morning notice, the open-day notice, the interrupt notice, tap handling. The channels are private, so the lock screen shows the app's name and not the System's line, and the exact-alarm permission is asked for where the notices are turned on. |
 | `src/services/haptics.ts` | The one place a haptic is fired. Owns the on/off preference so the Settings switch is honest, and the heavy-success beat of design.md 9. |
 | `src/services/scheduler.ts` | The background auto-run task that closes and plans the night. |
 | `src/services/signals.ts` | Reads the usage and health digests when the day closes. The usage window is the day itself. |
@@ -358,7 +358,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 16.1 Android only | done | Usage Access, overlay, exact alarms, Health Connect, battery exemption, offline-first. A tapped notice is followed only while the interrupt it points at is still waiting for an answer, and a notice is acted on once: the stored response is cleared when it is used. The world is read back through a migration that repairs the plans inside it, so a day written by an older build opens instead of crashing. The world and the memory are read on their own: one broken note file does not cost the user their levels, their days and their money — and neither does one broken field inside the world. The world is written down when the app goes to the background, so the last change of a session is not lost to a debounce the platform cancelled. The bridge runs on the phones the app supports: the sleep is measured in milliseconds, because the minutes method arrived in Java 9 and the app runs from API 26. A record that reaches over the edge of the day is clipped to the day, so a night of sleep is not counted twice, and the app that was in the foreground keeps its minutes. |
 | 16.2 The AI stack | done | OpenAI-compatible endpoint, JSON-schema mode, caching of the frozen prompt, one call per day. A model on the user's own machine needs no key, so "is there a model" and "is there an API key" are two questions. The call has a deadline that covers the whole exchange, headers and body alike: a provider that answers and then goes quiet is given up on at ninety seconds. A call that was cancelled before it started does not start. A mid-day rewrite carries the reason it happened, so the model writes the day around what changed instead of guessing. The mode is used where the provider supports it: a refusal that names the token field, the structured-output mode or the temperature buys one more shape, inside the same deadline, and the lesson is kept for the session. The endpoint is read as the user wrote it, scheme and all. |
 | 16.3 Small on-device models as stagehands | deviated | The pre-digest uses a deterministic local hashing embedder, not a learned small model. It is offline and free, but it is not a MiniLM. Logged in section 5. |
-| 16.4 Privacy | done | Digests only, on-device usage summaries, explicit signal toggles. The usage digest is read when the app comes back to the foreground and only when the user shared the signal; nothing is collected in the background, and no app list ever crosses the bridge. Turning the signal off takes the numbers the app already read with it. |
+| 16.4 Privacy | done | Digests only, on-device usage summaries, explicit signal toggles. The usage digest is read when the app comes back to the foreground and only when the user shared the signal; nothing is collected in the background, and no app list ever crosses the bridge. Turning the signal off takes the numbers the app already read with it. **Pass 33 held the promise down.** The backup is off, so the letter, the goals and the days stay on the phone that holds them; the key lives in the secure store and the plain copy an older build left in the app's files is thrown away; a remote endpoint has to be https, and the bearer token never goes on a plain connection; the Settings screen names the host the day goes to; the notices are private, so the lock screen shows the app's name and not the System's line. |
 | 17. Embeddings | deviated | The full embedding pipeline exists (index, cosine search, rebuildable sidecar) but ships a hashed bag-of-words model instead of a downloaded ONNX MiniLM. The search works off it: the index is per line, the fingerprint is a hash of the body, and a hit has to share a word with the question. Logged in section 5. The anti-repetition this section describes is complete: the quest and the dungeon are both embedded, and code rejects a new one that is too close to a recent one. |
 | 18. Failure handling | done | Retry, fallback, tool rejection, missed days, unreachable model, killed auto-run, map drift. A failure that comes and go is tried again inside the budget the night already had; a refusal is not, because it is the same refusal twice. A call the app cancelled is not a failure: the day is left as it is, with no fallback over it. A weekly review that never reached the model stays due. |
 | 19. Risks | done | Addressed by the corresponding implementation. |
@@ -722,6 +722,13 @@ Choices the documents did not specify, or where a lean was needed.
 | 304 | The ambient phase is never reset. | The old drift was a repeating animation that restarted from wherever it was paused, so the range it covered shrank every time the app came back and eventually stopped. A phase that wraps keeps the whole range and picks up where it left off. |
 | 305 | A layer that is moved is moved by a transform. | design.md 17: "Animate transforms and opacity on the UI thread. No layout-thrashing animations." The ranking's row and the slider's fill were resized or moved by `top`, which asks Android for a layout on every frame. Both are transforms now. The progress bar keeps its width, because the design asks for a pill and a scaled pill squashes its own round end. |
 | 306 | The countdown counts seconds; the words round up to the minute. | The quest's clock was given a number of minutes multiplied by sixty, so its second digit was always zero. The engine now answers with the seconds that are really left, by the same rule the minutes use, so a window that pauses during the quiet hours pauses in the seconds too. |
+| 307 | The backup is off. | Expo writes `android:allowBackup` from the config and the default is true, so the letter, the goals, the constraints and every day were being copied into the phone's cloud backup without anybody being asked. plan.md 16.4 asks for the data to be kept on-device where possible. The trade-off is real — a new phone starts empty, and there is no export yet — and it is written down rather than discovered later. An export is the other half of the answer. |
+| 308 | A remote endpoint has to be https; a local one may be plain. | The endpoint is a field the user types, and the call carries the letter, the goals, the day's digest and the bearer token. On a plain http connection to somebody else's computer, all of it is on the wire in the clear. The rule is pure and lives in `providerCompat.ts`, so it is tested without a server; the token is never put on a plain connection at all. |
+| 309 | "The user's own network" is an address, not a list of names. | The model usually runs on the machine across the room. The private ranges (10/8, 172.16/12, 192.168/16), the loopback range, the emulator's host and a `.local` name are all the user's own: they need no key and may answer in plain http. A public address that merely begins with a number is still somebody else's computer. |
+| 310 | The write answers, and the screen says it. | `saveProviderSettings` swallowed every error, so a refused write looked exactly like a taken one, and the line under the fields reported what the user had typed. A credential that was never saved is not a credential; the screen says "Saved." or "The device refused the write." |
+| 311 | `USE_EXACT_ALARM` is not ours to ask for. | It is reserved for alarm clocks and calendars. The app asks for `SCHEDULE_EXACT_ALARM` instead, where the user grants it: when the notices are turned on, and from a row in Settings that says whether it was granted. The battery exemption stays, because plan.md 5.4 asks for it by name and the app never depends on it. |
+| 312 | The notifications are private. | An interrupt says what the System noticed and which quest it wants answered. On a locked screen that is not the user's business alone, so the channels are private: the lock screen shows the app's name and nothing else. |
+| 313 | The world and the memory stay in plain text on the device. | Android's file-based encryption already encrypts the data partition, and the app's own files live in the app's private sandbox. Encrypting them again with a key in the keystore would make one broken keystore cost the user their whole history — a worse outcome than the one it prevents. The backup being off is what keeps them off the cloud. |
 
 ---
 
@@ -764,7 +771,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 701 tests, 33 files, all passing. |
+| Engine | `npm test` | 713 tests, 33 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -789,6 +796,7 @@ Choices the documents did not specify, or where a lean was needed.
 | 30 | The IO boundary pass: everything that reaches outside the engine — the model call, the background worker, the notices, the signals and the Kotlin bridge. | **Done.** B-377…B-390. The answer was "not quite": the newest models refuse the field the app sends, the structured-output mode was not optional, a dropped connection sent the user to yesterday's day, a cancelled call was written over the day, a pasted endpoint was appended to itself, a review that never reached the model consumed the week, the sleep was read with a method the oldest phones do not have, a night of sleep was counted on both days, and the app in the foreground lost its minutes. |
 | 31 | The accessibility pass: design.md §17 — contrast, font scale, roles, labels, live regions and the native takeover — read against what the code actually draws. | **Done.** B-391…B-416. The answer was "mostly, and the exceptions were the quiet ones": the quiet tone was under the contrast bar by a hair, the palette's contrast was a claim in a document with nothing holding it, the placeholders and the floating labels were read in the one tone that may not carry information, the notice and the progress bar said nothing, the choices were buttons and the buttons were radios with no group, the sheet's scrim was one enormous invisible button, the controls cut their labels off at 130%, the Space's line was cut off at 130%, and a font that failed to load held the splash forever. |
 | 32 | The performance pass: design.md §17, the performance half — the ambient layers, the UI thread, the layout rules and the assets — read against what the app actually does. | **Done.** B-417…B-423. The answer was "the rules were there, the clock was not": the ambient layers ran at the display's refresh rate with no cap, the background's drift shrank every time the app came back and eventually stopped, the ranking and the slider asked for a layout on every frame of a drag, the dock restarted a fade on every touch, and the quest's countdown was a clock whose second digit never moved. |
+| 33 | The security and privacy pass: plan.md §16.4 and §16.1 — the key, the network, the files on the device, the permissions and what is logged — read against what the app actually does. | **Done.** B-424…B-432. The answer was "the app was careful and the platform was not asked": Expo wrote `android:allowBackup` as true, so the letter and the days were being copied into the cloud backup; the endpoint was checked for shape and not for encryption, so a plain http address would have carried the key and the letter in the clear; the key was saved with every error swallowed; the app declared the exact-alarm permission reserved for alarm clocks and never asked for the one it needs; the interrupt read itself out on a locked screen; and the Settings screen never said where the day goes. Nothing in the app logged anything, the signals were read only in the foreground and only with the user's consent, and the package names never crossed the bridge. |
 
 After pass 31 the code is as audited as static reading can make it. What
 remains is not another pass: the Kotlin compile, the on-device pass and the
@@ -840,6 +848,17 @@ one clock now — thirty frames a second, stopped when nobody is looking,
 never reset — and the two places that asked for a layout on every frame of
 a drag ask for a transform instead.
 
+**Pass 33 is the security and privacy pass.** plan.md §16.4 and §16.1: the
+key, the network, the files on the device, the permissions and what is
+logged. The app itself was careful — nothing logged anything, the signals
+were read only in the foreground and only with the user's consent, and the
+package names never crossed the bridge. The platform settings were not: the
+backup was on, the endpoint was checked for shape and not for encryption,
+the key was saved with every error swallowed, and the manifest asked for
+the exact-alarm permission reserved for alarm clocks while never asking for
+the one the morning notice needs. The rules are now held in code and in the
+config, and the Settings screen says where the day goes.
+
 ### The list
 
 1. **The APK build is on hold at the user's request.** The current issues are
@@ -851,17 +870,19 @@ a drag ask for a transform instead.
    build. The next step is one dispatch with `target: debug`.
 2. **The audit pass is finished.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 423 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 432 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen, pass 27 closed the
    conformance sweep against `docs/plan.md` §-by-§, pass 29 read the
    background, the motion and the components against design.md §4.4, §8, §10,
    §11 and §13, pass 30 read everything that reaches outside the engine:
    the model call, the background worker, the notices, the signals and the
    Kotlin bridge, pass 31 read design.md §17 against every screen and every
-   component: contrast, font scale, roles, labels and live regions, and pass
+   component: contrast, font scale, roles, labels and live regions, pass
    32 read the other half of §17: the ambient layers, the UI thread and the
-   layout rules. What is left is the on-device pass: the drag gestures, the
-   morning flow, 130% font scale and reduced motion.
+   layout rules, and pass 33 read plan.md §16.4 and §16.1: the key, the
+   network, the files on the device, the permissions and what is logged.
+   What is left is the on-device pass: the drag gestures, the morning flow,
+   130% font scale and reduced motion.
 3. **The mid-day rewrite is written but never exercised against a real
    model.** The engine, the budget, the merge and the prompt are tested with
    fakes. The first live run will show whether the rewrite prompt keeps the
@@ -1170,3 +1191,16 @@ a drag ask for a transform instead.
     the seconds, and the Core's liquid rises with it.
 94. The motion is on the UI thread now. Drag a ranking and a slider answer:
     neither list stutters while the finger moves.
+95. The privacy is right now. Open Settings and read the Planner group: it
+    names the host the day goes to. Put a plain http address in the endpoint
+    and the app refuses it and says why.
+96. The key is where it should be. Save a key, then read the app's files
+    through the device: the key is not in them. Clear the key, save, and it
+    is gone from the keystore too.
+97. The notices are private now. Lock the phone and let an interrupt arrive:
+    the lock screen says the app's name and nothing else.
+98. The morning notice arrives on time. Turn the notices on: the app asks
+    for the exact-alarm permission, and the row in Settings says whether it
+    was granted.
+99. The backup is off. Look at the app's backup settings: the app's data is
+    not copied to the cloud, and a new phone starts empty.

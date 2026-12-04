@@ -15,7 +15,9 @@ import { describe, expect, it } from 'vitest';
 import {
   chatEndpoint,
   hostOf,
+  isCleartextEndpoint,
   isLocalEndpoint,
+  isPrivateHost,
   isTransientStatus,
   isUsableBaseUrl,
   maxTokensRejection,
@@ -81,11 +83,46 @@ describe('the local model', () => {
     expect(isLocalEndpoint('localhost:11434/v1')).toBe(true);
   });
 
+  it('is a machine on the user’s own network', () => {
+    // The model usually runs on the machine across the room, not on the
+    // phone. A private address is the user’s own, so it needs no key and it
+    // may answer in plain http.
+    expect(isLocalEndpoint('http://192.168.1.10:1234/v1')).toBe(true);
+    expect(isLocalEndpoint('http://10.1.2.3:1234/v1')).toBe(true);
+    expect(isLocalEndpoint('http://172.16.0.9:1234/v1')).toBe(true);
+    expect(isLocalEndpoint('http://172.31.255.254:1234/v1')).toBe(true);
+  });
+
   it('is not a local model', () => {
     expect(isLocalEndpoint('https://api.example.com/v1')).toBe(false);
     expect(isLocalEndpoint('https://localhost.example.com/v1')).toBe(false);
     expect(isLocalEndpoint('https://mylocal.host/v1')).toBe(false);
     expect(isLocalEndpoint('')).toBe(false);
+  });
+
+  it('does not mistake a public address for a private one', () => {
+    // 172.32 is outside the private range, and 192.169 is not 192.168.
+    expect(isPrivateHost('172.32.0.9')).toBe(false);
+    expect(isPrivateHost('192.169.1.10')).toBe(false);
+    expect(isPrivateHost('11.0.0.1')).toBe(false);
+    expect(isPrivateHost('8.8.8.8')).toBe(false);
+    // A name that begins with a number is a name, not an address.
+    expect(isPrivateHost('10.example.com')).toBe(false);
+    expect(isPrivateHost('172.example.com')).toBe(false);
+  });
+});
+
+describe('the plain connection', () => {
+  it('is told apart from the secure one', () => {
+    expect(isCleartextEndpoint('http://api.example.com/v1')).toBe(true);
+    expect(isCleartextEndpoint('https://api.example.com/v1')).toBe(false);
+    // No scheme at all means https, because the endpoint is not the user’s
+    // own machine.
+    expect(isCleartextEndpoint('api.example.com/v1')).toBe(false);
+    // A local one may be plain.
+    expect(isCleartextEndpoint('http://localhost:11434/v1')).toBe(false);
+    expect(isCleartextEndpoint('http://192.168.1.10:1234/v1')).toBe(false);
+    expect(isCleartextEndpoint('')).toBe(false);
   });
 });
 

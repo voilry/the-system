@@ -136,7 +136,14 @@ export interface StoreValue {
   lastPlanResult?: PlannerResult;
   update: (updater: (state: WorldState) => WorldState) => void;
   setMemory: (updater: (files: MemoryFile[]) => MemoryFile[]) => void;
-  setProvider: (settings: ProviderSettings) => void;
+  /**
+   * Set the provider settings.
+   *
+   * The answer says whether the device took the write. A key that was not
+   * saved is not a key, and the user has to hear it from the screen that
+   * asked for it.
+   */
+  setProvider: (settings: ProviderSettings) => Promise<boolean>;
   actions: {
     acceptQuest: (questId: string) => void;
     startQuest: (questId: string) => void;
@@ -390,10 +397,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
     [update],
   );
 
-  const setProvider = useCallback((settings: ProviderSettings) => {
+  const setProvider = useCallback(async (settings: ProviderSettings): Promise<boolean> => {
     providerRef.current = settings;
     setProviderState(settings);
-    void saveProviderSettings(settings);
+    return saveProviderSettings(settings);
   }, []);
 
   // The haptic setting is global: the components are decoupled from the

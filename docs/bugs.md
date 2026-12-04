@@ -437,6 +437,15 @@ the history survives context loss.*
 | B-421 | components/Shell | The dock restarted its fade on every touch | Fixed |
 | B-422 | engine/timers, app/quest | The quest's countdown was a clock with a frozen second | Fixed |
 | B-423 | app/quest | The quest screen ticked every second of its whole life | Fixed |
+| B-424 | app.json | The app's private life was in the phone's cloud backup | Fixed |
+| B-425 | ai/providerCompat, ai/client | The key and the letter could go out in the clear | Fixed |
+| B-426 | state/persistence | The plain key from an older install stayed in the app's files | Fixed |
+| B-427 | state/persistence, state/store, app/settings | "Save" could say nothing while the key was not saved | Fixed |
+| B-428 | app.json, services/notifications | The app asked for a permission it must not have and never asked for the one it needs | Fixed |
+| B-429 | services/notifications | The interrupt read itself out on a locked screen | Fixed |
+| B-430 | app/settings | The Settings screen never said where the day goes | Fixed |
+| B-431 | ai/providerCompat | A model on the user's own network was treated as a stranger | Fixed |
+| B-432 | app/settings | The keyboard was invited to remember the key | Fixed |
 
 ---
 
@@ -10449,3 +10458,248 @@ stops when the quest is done, and the screen is drawn once more at the
 moment it changes.
 
 **Verification.** The screen needs a device.
+
+---
+
+## B-424 — The app's private life was in the phone's cloud backup
+
+**File:** `app.json`
+**Status:** Fixed
+
+**Symptom.** The world holds the letter the user wrote, their goals, their
+constraints, the things that fail on them and every day they have lived. The
+memory holds the same in prose. Android copies all of that into the phone's
+cloud backup, and into a device-to-device transfer, without asking anybody:
+the app never said it, and the user never knew.
+
+**Root cause.** Expo writes the backup attribute from the app config, and
+the default is *true* — the app asked for the backup without meaning to.
+
+**Fix.** The backup is off. `android.allowBackup` is `false`, so the world
+and the memory stay on the phone that holds them.
+
+**The trade-off, said out loud.** A new phone starts empty. The history does
+not follow the user, and there is no export yet. plan.md 16.4 asks for the
+data to be "kept on-device where possible" and says that privacy "matters
+for trust and for Play Store review"; a habit app that copies the user's
+letter into a cloud bucket is not what that asks for. The export is the
+other half of the answer, and it is a later feature.
+
+**Verification.** The manifest is written by the build: the attribute has to
+be read in the generated `AndroidManifest.xml` on GitHub.
+
+---
+
+## B-425 — The key and the letter could go out in the clear
+
+**File:** `src/ai/providerCompat.ts`, `src/ai/client.ts`
+**Status:** Fixed
+
+**Symptom.** The endpoint is a field the user types. Put
+`http://api.example.com/v1` in it and the app would send the letter, the
+goals, the constraints, the day's digest and the bearer token over a
+connection anybody on the path can read. The app had no rule about it: it
+asked the endpoint whether it could be called and nothing about how.
+
+**Root cause.** The rules about an endpoint covered its shape — is it an
+address, does it need a key, is it the user's own machine — and not its
+security. Nothing asked whether the connection was encrypted.
+
+**Fix.** The rule lives in `providerCompat.ts`, away from the network, so it
+can be tested without a server:
+
+- a remote endpoint has to be https. Plain http to somebody else's computer
+  is refused before anything is sent, and the app says so;
+- the bearer token is never put on a plain connection;
+- a model on the user's own machine or network may answer in plain http,
+  because the traffic never leaves the room.
+
+The Settings screen says the same thing in words, before the user presses
+Save, and names the host the day goes to.
+
+**Verification.** `tests/provider.test.ts` — a plain remote endpoint is
+refused before the fetch, the app does not call a model through it, and the
+local ones are not refused; `tests/providerCompat.test.ts` — the rule
+itself.
+
+---
+
+## B-426 — The plain key from an older install stayed in the app's files
+
+**File:** `src/state/persistence.ts`
+**Status:** Fixed
+
+**Symptom.** The key lives in the secure store. An older version kept a copy
+next to the endpoint, in the ordinary store, where it sat in plain text.
+The app read that copy when the secure store could not be reached — and
+never took it out. A user who had upgraded kept a credential in the app's
+files that they believed was in the keystore.
+
+**Root cause.** The fallback was written for a device that cannot reach the
+keystore, and nothing ever cleaned up after it.
+
+**Fix.** The ordinary store never holds the key. When the secure store
+answers, the old copy is taken out of the ordinary store and thrown away;
+when it cannot be reached, the old copy stays, because on that device it is
+the only one there is.
+
+**Verification.** `tests/persistence.test.ts` — the old copy is gone after a
+load, and it stays when the keystore is broken.
+
+---
+
+## B-427 — "Save" could say nothing while the key was not saved
+
+**File:** `src/state/persistence.ts`, `src/state/store.tsx`, `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The Settings screen has a Save button under the endpoint, the
+model and the key. Pressing it wrote the settings and swallowed every
+error: a device that refused the write looked exactly like a device that
+took it. The line under the fields reported what the user had *typed*, so
+the screen said "a-model writes the day" about a key that was never
+written down.
+
+**Root cause.** The write answered with nothing, so nobody could say
+anything.
+
+**Fix.** The write answers with the truth. The store passes the answer on
+and the screen shows it: "Saved." or "The device refused the write."
+
+**Verification.** `tests/persistence.test.ts` — the write says when the
+device took the key and when it refused it.
+
+---
+
+## B-428 — The app asked for a permission it must not have and never asked for the one it needs
+
+**File:** `app.json`, `src/services/notifications.ts`, `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** Two things were wrong with the permissions.
+
+The first: the app declared `android.permission.USE_EXACT_ALARM`. That
+permission is reserved for alarm clocks and calendars — Google Play does not
+give it to a habit app, and the app had no business asking for it. It
+declared it to get the exact alarms it wanted without asking the user.
+
+The second: it never asked for the permission it does need. On Android 12
+and later, the morning notice is held back without
+`SCHEDULE_EXACT_ALARM` and arrives at an approximate time. The plan is
+revealed in the morning: a notice that lands at noon announces nothing.
+
+**Root cause.** The permissions were copied in by habit. The exact-alarm
+permission was never asked for, because the restricted one had been granted
+instead, so the question never came up.
+
+**Fix.**
+
+- `USE_EXACT_ALARM` is gone. `SCHEDULE_EXACT_ALARM` stays: it is the
+  permission the user grants, and the app asks for it where it matters —
+  when the notices are turned on, and from a row in Settings that says
+  whether it was granted.
+- `RECEIVE_BOOT_COMPLETED` is gone from the app's own list. The
+  notifications library declares it for its own receiver, so the app was
+  asking for a second copy of a permission it did not use.
+
+The battery exemption stays as it is: plan.md 5.4 asks for it by name, and
+the app never depends on it — Complete Day is always the way out. Play
+asks for a declaration for that permission, and the answer is in the
+design: the day loop is the app's whole reason to exist, and the fallback
+is a button.
+
+**Verification.** The manifest is written by the build; the permission
+question needs a device.
+
+---
+
+## B-429 — The interrupt read itself out on a locked screen
+
+**File:** `src/services/notifications.ts`
+**Status:** Fixed
+
+**Symptom.** An interrupt says what the System noticed: "You have been
+scrolling for 47 minutes", and the name of the quest it wants answered. The
+notification carries both. On a locked screen — in a pocket, on a table, in
+someone else's hands — Android showed the whole line.
+
+**Root cause.** The channels were made with the default visibility, which
+is public: whatever the notification says, the lock screen says it too.
+
+**Fix.** The channels are private. On a locked screen the notification
+shows the app's name and nothing else; the text is there when the phone is
+in the user's hand.
+
+**Verification.** A device.
+
+---
+
+## B-430 — The Settings screen never said where the day goes
+
+**File:** `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The Settings screen showed the endpoint and the model as
+fields. It never said what goes to them. Every night the letter, the
+goals, the constraints, the answers and the day's digest go to that
+address — and the screen, the one place the user goes to look after the
+System, said nothing about it.
+
+**Root cause.** The screen showed the *settings* and not the *deal*.
+
+**Fix.** One line under the fields, in the plain voice the rest of the app
+uses: "Your letter, your goals and the day go to *host*." A remote endpoint
+in plain http says so too, and says that the app will not send the letter
+to it.
+
+**Verification.** The screen needs a device.
+
+---
+
+## B-431 — A model on the user's own network was treated as a stranger
+
+**File:** `src/ai/providerCompat.ts`
+**Status:** Fixed
+
+**Symptom.** The model usually runs on the machine across the room, not on
+the phone. A local server on a home network is written as
+`http://192.168.1.10:11434/v1`, and the app did not know that address: it
+asked for a key, it made the address https, and the call failed against a
+server that had no certificate. The user was told the model was not
+configured.
+
+**Root cause.** "Local" meant four hard-coded names: `localhost`,
+`127.0.0.1`, `10.0.2.2` and anything ending in `.local`. The private
+ranges of a home network were not among them.
+
+**Fix.** The rule is now the address itself: the loopback range, the
+private ranges (10/8, 172.16/12, 192.168/16), the emulator's host and a
+`.local` name are all the user's own. A model there needs no key and may
+answer in plain http. A public address that merely begins with a number —
+`10.example.com` — is still somebody else's computer.
+
+**Verification.** `tests/providerCompat.test.ts` — the private addresses are
+the user's own, the public ones are not, and the rule holds for the plain
+connection too.
+
+---
+
+## B-432 — The keyboard was invited to remember the key
+
+**File:** `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The API key field was a password field and nothing else. The
+keyboard was still free to offer to remember it, fill it in from a saved
+credential, or "correct" it; and the endpoint and model fields were
+ordinary text fields, so the keyboard capitalised the first letter of an
+address and corrected a model name into a word.
+
+**Root cause.** The fields were made by default and the defaults are for
+prose.
+
+**Fix.** The key is a credential: no autofill, no suggestions, no spell
+check, no correction, no capitals. The endpoint and the model are
+addresses, not sentences: no capitals, no correction, no spell check.
+
+**Verification.** A device with a keyboard that learns.

@@ -42,6 +42,48 @@ export function hostOf(baseUrl: string): string {
   return host.toLowerCase();
 }
 
+/** The shape of an IPv4 address. */
+const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+
+/**
+ * Is this an address on the user's own network?
+ *
+ * The loopback range, the private ranges of a home network and the name of
+ * a machine on the same network are all "the user's own". A model on one of
+ * them needs no key, and plain http is enough: the traffic never leaves
+ * the room.
+ */
+function isPrivateIpv4(host: string): boolean {
+  const match = IPV4.exec(host);
+  if (!match) return false;
+  const first = Number(match[1]);
+  const second = Number(match[2]);
+  if (first === 127) return true; // 127.0.0.0/8, the loopback range
+  if (first === 10) return true; // 10.0.0.0/8
+  if (first === 192 && second === 168) return true; // 192.168.0.0/16
+  if (first === 172 && second >= 16 && second <= 31) return true; // 172.16.0.0/12
+  return false;
+}
+
+/**
+ * Is this host the user's own machine or network?
+ *
+ * The phone itself, the machine behind the emulator, the private addresses
+ * of a home network and the name of a machine on that network are all the
+ * user's own. Everything else is somebody else's computer.
+ */
+export function isPrivateHost(host: string): boolean {
+  const value = host.trim().toLowerCase();
+  if (value.length === 0) return false;
+  if (value === 'localhost' || value.endsWith('.localhost')) return true;
+  if (value === '::1' || value === '0.0.0.0') return true;
+  // 10.0.2.2 is the host machine as seen from the Android emulator.
+  if (value === '10.0.2.2') return true;
+  // A .local hostname is a machine on the same network.
+  if (value.endsWith('.local')) return true;
+  return isPrivateIpv4(value);
+}
+
 /**
  * A model that runs on the phone's own machine needs no key.
  *
@@ -49,17 +91,32 @@ export function hostOf(baseUrl: string): string {
  * answer without a bearer token. The app used to refuse to talk to them at
  * all, because "is a provider set up" was the same question as "is there an
  * API key". The two are not the same question.
+ *
+ * A server on the user's own network counts as local too: it needs no key
+ * and it is allowed to answer in plain http, because the traffic stays
+ * inside the house.
  */
 export function isLocalEndpoint(baseUrl: string): boolean {
-  const host = hostOf(baseUrl);
-  if (host.length === 0) return false;
-  if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0') {
-    return true;
-  }
-  // 10.0.2.2 is the host machine as seen from the Android emulator.
-  if (host === '10.0.2.2') return true;
-  // A .local hostname is a machine on the same network.
-  return host.endsWith('.local');
+  return isPrivateHost(hostOf(baseUrl));
+}
+
+/**
+ * Is the endpoint a plain, unencrypted connection?
+ *
+ * plan.md 16.4 — the user's data is the user's. Every night the letter,
+ * the goals, the constraints and the day's digest go to the provider, and
+ * a bearer token goes with them. On a plain http connection to a host that
+ * is not the user's own, all of it is on the wire in the clear, where the
+ * next router on the path can read it.
+ *
+ * The rule is the app's own: a remote endpoint has to be https. A local
+ * one may be plain, because it is the user's own machine.
+ */
+export function isCleartextEndpoint(baseUrl: string): boolean {
+  const normalized = normalizeBaseUrl(baseUrl);
+  const scheme = normalized.slice(0, normalized.indexOf('://')).toLowerCase();
+  if (scheme !== 'http') return false;
+  return !isLocalEndpoint(baseUrl);
 }
 
 /**

@@ -333,4 +333,70 @@ describe('the provider settings on the device', () => {
     // The endpoint is not a credential and stays where it is.
     expect(devices.ordinary.get(PROVIDER_KEY)).toContain('a-model');
   });
+
+  it('takes the old plain key out of the ordinary store', async () => {
+    // An older version kept the key next to the endpoint, in plain text.
+    // The secure store answers now, so the old copy is thrown away: a
+    // credential the user believes is in the keystore must not still be
+    // lying in the app's files.
+    devices.ordinary.set(
+      PROVIDER_KEY,
+      JSON.stringify({
+        baseUrl: 'https://api.example.com/v1',
+        model: 'a-model',
+        apiKey: 'sk-old',
+      }),
+    );
+    devices.secure.set(API_KEY_NAME, 'sk-test');
+
+    const settings = await loadProviderSettings();
+
+    expect(settings.apiKey).toBe('sk-test');
+    expect(devices.ordinary.get(PROVIDER_KEY)).not.toContain('sk-old');
+    expect(devices.ordinary.get(PROVIDER_KEY)).toContain('a-model');
+  });
+
+  it('keeps the old plain key when the secure store cannot be read', async () => {
+    // A device that cannot reach the keystore cannot hold the key either.
+    // The old copy is the only one there is, and it is left alone.
+    devices.ordinary.set(
+      PROVIDER_KEY,
+      JSON.stringify({
+        baseUrl: 'https://api.example.com/v1',
+        model: 'a-model',
+        apiKey: 'sk-old',
+      }),
+    );
+    devices.secureBroken = true;
+
+    const settings = await loadProviderSettings();
+
+    expect(settings.apiKey).toBe('sk-old');
+    expect(devices.ordinary.get(PROVIDER_KEY)).toContain('sk-old');
+  });
+
+  it('says when the device took the key', async () => {
+    const ok = await saveProviderSettings({
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-test',
+      model: 'a-model',
+      maxTokens: 4096,
+      temperature: 0.8,
+    });
+    expect(ok).toBe(true);
+  });
+
+  it('says when the device refused the key', async () => {
+    // A key that was not written down is not a key, and the user has to
+    // hear it from the screen that asked for it.
+    devices.secureBroken = true;
+    const ok = await saveProviderSettings({
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-test',
+      model: 'a-model',
+      maxTokens: 4096,
+      temperature: 0.8,
+    });
+    expect(ok).toBe(false);
+  });
 });

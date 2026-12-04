@@ -13,6 +13,7 @@ import { PlanSchema, PlanSetSchema } from '../engine/planSchema';
 import {
   chatEndpoint,
   compat,
+  isCleartextEndpoint,
   isLocalEndpoint,
   isUsableBaseUrl,
   maxTokensRejection,
@@ -21,7 +22,7 @@ import {
   type MaxTokensField,
 } from './providerCompat';
 
-export { isLocalEndpoint };
+export { isCleartextEndpoint, isLocalEndpoint };
 
 export interface ProviderSettings {
   /** Base URL of an OpenAI-compatible endpoint. */
@@ -97,10 +98,15 @@ export class AIError extends Error {
  * The endpoint and the model name have to be there, and the endpoint has to
  * be one the app can call. The key is only needed when the endpoint is
  * somewhere else.
+ *
+ * A plain http endpoint that is not the user's own machine is not a model
+ * the app can call: the letter, the goals and the day's digest would go
+ * out in the clear. The app says no before it sends anything.
  */
 export function providerReady(settings: ProviderSettings): boolean {
   if (!isUsableBaseUrl(settings.baseUrl)) return false;
   if (settings.model.trim().length === 0) return false;
+  if (isCleartextEndpoint(settings.baseUrl)) return false;
   if (settings.apiKey.trim().length > 0) return true;
   return isLocalEndpoint(settings.baseUrl);
 }
@@ -159,6 +165,13 @@ export async function complete(
     throw new AIError('No endpoint is set');
   }
 
+  // plan.md 16.4 — the day's data and the key must not go out in the clear.
+  // The call is refused before anything is sent, and the message says why
+  // in words the Settings screen can show.
+  if (isCleartextEndpoint(settings.baseUrl)) {
+    throw new AIError('The endpoint has to be https');
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), COMPLETION_TIMEOUT_MS);
   const forwardAbort = () => controller.abort();
@@ -169,9 +182,10 @@ export async function complete(
   if (signal?.aborted) controller.abort();
 
   // A local server takes no bearer token. Sending an empty one makes some of
-  // them answer 401.
+  // them answer 401, and a token on a plain connection is a token on the
+  // wire: the key is only sent over an encrypted one.
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (settings.apiKey.trim().length > 0) {
+  if (settings.apiKey.trim().length > 0 && !isCleartextEndpoint(settings.baseUrl)) {
     headers.Authorization = `Bearer ${settings.apiKey}`;
   }
 

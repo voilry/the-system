@@ -15,6 +15,7 @@ import {
   COMPLETION_TIMEOUT_MS,
   complete,
   extractJson,
+  isCleartextEndpoint,
   isLocalEndpoint,
   providerReady,
   type ProviderSettings,
@@ -75,6 +76,76 @@ describe('the provider', () => {
 
   it('has no endpoint at all when the settings are empty', () => {
     expect(isLocalEndpoint('')).toBe(false);
+  });
+});
+
+describe('the plain connection', () => {
+  it('is the user’s own machine', () => {
+    // A model on the phone, on the host machine or on the user’s own
+    // network may answer in plain http: the traffic never leaves the room.
+    for (const url of [
+      'http://localhost:11434/v1',
+      'http://127.0.0.1:1234/v1',
+      'http://10.0.2.2:11434/v1',
+      'http://my-model.local:8080/v1',
+      'http://192.168.1.10:1234/v1',
+      'http://10.1.2.3:1234/v1',
+      'http://172.16.0.9:1234/v1',
+    ]) {
+      expect(isCleartextEndpoint(url)).toBe(false);
+    }
+  });
+
+  it('is somebody else’s computer', () => {
+    // plan.md 16.4 — the letter, the goals and the day’s digest go to the
+    // provider every night. On a plain connection they would be on the wire
+    // in the clear.
+    for (const url of [
+      'http://api.example.com/v1',
+      'http://192.169.1.10:1234/v1',
+      'http://172.32.0.9:1234/v1',
+      'http://mylocal.host/v1',
+    ]) {
+      expect(isCleartextEndpoint(url)).toBe(true);
+    }
+  });
+
+  it('is never a secure endpoint', () => {
+    expect(isCleartextEndpoint('https://api.example.com/v1')).toBe(false);
+    expect(isCleartextEndpoint('')).toBe(false);
+  });
+
+  it('is refused before anything is sent', async () => {
+    // The call never leaves the phone: no fetch, no key, no letter.
+    const original = globalThis.fetch;
+    let called = false;
+    globalThis.fetch = (async () => {
+      called = true;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: '{}' } }] }),
+        text: async () => '',
+      };
+    }) as unknown as typeof fetch;
+
+    try {
+      await expect(
+        complete(settings({ baseUrl: 'http://api.example.com/v1' }), {
+          system: 'the prompt',
+          messages: [],
+        }),
+      ).rejects.toThrow('https');
+      expect(called).toBe(false);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('is not a model the app will use', () => {
+    // The app says no before it sends anything: the starter day runs and the
+    // Settings screen says why.
+    expect(providerReady(settings({ baseUrl: 'http://api.example.com/v1' }))).toBe(false);
   });
 });
 
