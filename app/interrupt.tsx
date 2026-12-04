@@ -137,7 +137,10 @@ export default function InterruptScreen(): React.ReactElement {
             state="interrupt"
             rank={state.economy.rank}
             size={Math.round(width * 0.42)}
-            accessibilityLabel="Interrupt"
+            // design.md 17 — the Core is one accessible element and its label
+            // describes the state, not the shape it is in. "Interrupt" names
+            // the picture; this names what is happening.
+            accessibilityLabel="The System is interrupting. A quest is waiting for an answer."
           />
         </Rise>
 

@@ -404,6 +404,32 @@ the history survives context loss.*
 | B-388 | native/system-native | The native decline pill was a frame | Fixed |
 | B-389 | app/settings | The Planner section reported yesterday's answer | Fixed |
 | B-390 | engine/reviewSchema | A review that carried nothing was a review | Fixed |
+| B-391 | theme/tokens | The quiet tone did not pass the contrast bar | Fixed |
+| B-392 | theme/contrast | The palette's contrast was a claim in a document | Fixed |
+| B-393 | components/Forms | The placeholder was read in the quiet tone | Fixed |
+| B-394 | components/Forms | The floating label was read in the quiet tone | Fixed |
+| B-395 | components/Ranking | The ranking's place was read in the quiet tone | Fixed |
+| B-396 | components/Surfaces | The notice was silent | Fixed |
+| B-397 | components/Surfaces | The progress bar had no name and no value | Fixed |
+| B-398 | app/gate | The Gate's pity bar was a hairline | Fixed |
+| B-399 | app/you | The level's progress was a caption nobody could hear | Fixed |
+| B-400 | app/question | The question's options were buttons, not choices | Fixed |
+| B-401 | app/complete-day | The mood chips were buttons that could all be on | Fixed |
+| B-402 | components/Surfaces | The choices had no group around them | Fixed |
+| B-403 | app/market | The Market's Gate row had no name | Fixed |
+| B-404 | app/awakening | The permission cards had no name | Fixed |
+| B-405 | app/interrupt | The Core named the picture, not the state | Fixed |
+| B-406 | app/complete-day, app/return | The planning status was never heard | Fixed |
+| B-407 | app/complete-day | The planning status was read in the quiet tone | Fixed |
+| B-408 | components/Forms | The sheet's scrim was one enormous invisible button | Fixed |
+| B-409 | components/Forms, app/question | The sheet's close action had the wrong name | Fixed |
+| B-410 | app/index | The Space's line was cut off at 130% font scale | Fixed |
+| B-411 | components/Forms, theme/typography | The input's label landed on the text at 130% | Fixed |
+| B-412 | components/Button, components/Surfaces, components/Shell | The controls cut their labels off at 130% | Fixed |
+| B-413 | components/Ranking | A ranking row could overlap the row below it | Fixed |
+| B-414 | app/_layout | The splash was held forever when a font failed | Fixed |
+| B-415 | theme/typography, components/Text | The font fallback was a token nothing used | Fixed |
+| B-416 | native/system-native | The overlay was decoration to the screen reader | Fixed |
 
 ---
 
@@ -9754,3 +9780,501 @@ need, a stat, a title, a set, a class or a handoff. An answer with nothing
 in it is a failed call.
 
 **Verification.** `tests/reviewSchema.test.ts` — an empty review is refused.
+
+---
+
+## B-391 — The quiet tone did not pass the contrast bar
+
+**File:** `src/theme/tokens.ts`
+**Status:** Fixed
+
+**Symptom.** design.md 17 promises that `text-3` passes on `space` and on
+`surface-1`. Measured with the WCAG 2.1 relative luminance, `#867E73` reaches
+4.45:1 on `surface-1`. The promise was under the bar by 0.05, so every quiet
+caption written on a card was a little too quiet to read.
+
+**Root cause.** The colour was picked by eye and never measured. Nothing in
+the project held the palette to the rule the design states about it.
+
+**Fix.** The quiet tone is `#8A8277`, which measures 5.11:1 on `space` and
+4.70:1 on `surface-1`. The rule it has to keep is in `src/theme/contrast.ts`
+and is checked by `tests/contrast.test.ts`.
+
+**Verification.** `tests/contrast.test.ts` — every allowed tone/surface pair
+reaches 4.5:1, and `text-3` is refused on `surface-2` and `surface-3`.
+
+---
+
+## B-392 — The palette's contrast was a claim in a document
+
+**File:** `src/theme/contrast.ts`
+**Status:** Fixed
+
+**Symptom.** design.md 17 says which tones pass on which surfaces. Nothing in
+the code knew that, so a new colour or a changed surface would have broken
+the rule without anything saying so.
+
+**Root cause.** The rule was written as prose in a design document and never
+turned into anything the project could check.
+
+**Fix.** The WCAG 2.1 arithmetic now lives in a pure module: the relative
+luminance, the contrast ratio, the surfaces every tone is allowed on, and the
+container and ink pairs that carry their own text. The test holds the palette
+to the document.
+
+**Verification.** `tests/contrast.test.ts` — the whole palette, tone by tone
+and surface by surface.
+
+---
+
+## B-393 — The placeholder was read in the quiet tone
+
+**File:** `src/components/Forms.tsx`
+**Status:** Fixed
+
+**Symptom.** An empty field showed its label in `text-3`, the tone the design
+says "never carries required information". The placeholder is the only thing
+that tells an empty field what it is.
+
+**Root cause.** The placeholder was styled as decoration. It is text.
+
+**Fix.** The placeholder is read in `text-2`, and on the bone letter panel it
+is read in `ink`, because the dark ink is the readable one on bone.
+
+**Verification.** The contrast rule is in `tests/contrast.test.ts`; the field
+itself needs a device.
+
+---
+
+## B-394 — The floating label was read in the quiet tone
+
+**File:** `src/components/Forms.tsx`
+**Status:** Fixed
+
+**Symptom.** The floating label started in `text-3` and brightened to `text-2`
+on focus. A field that is not yet focused was named in the one tone the
+design says is never allowed to carry information.
+
+**Root cause.** The label was drawn as a picture of the label. It is the
+label.
+
+**Fix.** The label starts at `text-2` and brightens to `text-1` on focus, the
+same tones the field's own text is read in.
+
+**Verification.** The contrast rule is in `tests/contrast.test.ts`; the field
+itself needs a device.
+
+---
+
+## B-395 — The ranking's place was read in the quiet tone
+
+**File:** `src/components/Ranking.tsx`
+**Status:** Fixed
+
+**Symptom.** The numeral that says which place a row is in was drawn in
+`text-3`. The place is the answer: the user is ordering these.
+
+**Root cause.** The numeral was treated as a decoration next to the label.
+
+**Fix.** The numeral is read in `text-2`.
+
+**Verification.** The contrast rule is in `tests/contrast.test.ts`; the list
+itself needs a device.
+
+---
+
+## B-396 — The notice was silent
+
+**File:** `src/components/Surfaces.tsx`
+**Status:** Fixed
+
+**Symptom.** The notice is the only thing that says a purchase went through.
+It rose in, held and left, and a screen reader never heard any of it.
+
+**Root cause.** The notice was a floating pill, drawn as a picture.
+
+**Fix.** The notice is one accessible element with the polite live region, so
+it is read when it appears.
+
+**Verification.** The screen needs a device; the live region is a property of
+the view, not a rule that can be checked here.
+
+---
+
+## B-397 — The progress bar had no name and no value
+
+**File:** `src/components/Surfaces.tsx`
+**Status:** Fixed
+
+**Symptom.** `Progress` drew a track and a fill and said nothing. To a screen
+reader it was a rectangle.
+
+**Root cause.** The component was built as a picture of a bar.
+
+**Fix.** The track is a progress bar with a name and a value, from 0 to 100.
+The name is optional, so a bar that is only decoration stays out of the way.
+
+**Verification.** The screen needs a device.
+
+---
+
+## B-398 — The Gate's pity bar was a hairline
+
+**File:** `app/gate.tsx`
+**Status:** Fixed
+
+**Symptom.** The Gate drew its pity counter as a 6dp track with a fill inside
+it. design.md 13.8 says progress is "a thick pill track at least 12dp tall.
+Never a hairline bar."
+
+**Root cause.** The bar was hand-drawn on the screen instead of using the
+component the design defines, and the bar was the only progress on the
+screen.
+
+**Fix.** The Gate uses the shared `Progress`, which is 12dp, springs to its
+value and carries the pity count for a screen reader.
+
+**Verification.** The rule is design.md 13.8 and the component is in
+`src/components/Surfaces.tsx`. The screen needs a device.
+
+---
+
+## B-399 — The level's progress was a caption nobody could hear
+
+**File:** `app/you.tsx`
+**Status:** Fixed
+
+**Symptom.** The Core's label said "Rank E, level 4". The xp line underneath
+said how far into the level the user was, and it was a caption: a screen
+reader read the Core and moved on.
+
+**Root cause.** The label named the state that was on the Core's shape and
+left the rest of the state on a line of text.
+
+**Fix.** The label carries the xp too: "Rank E, level 4, 120 of 300 xp".
+design.md 22.3 rejects a level bar, so there is still no bar on the screen.
+
+**Verification.** The screen needs a device.
+
+---
+
+## B-400 — The question's options were buttons, not choices
+
+**File:** `app/question.tsx`
+**Status:** Fixed
+
+**Symptom.** Every option in a question card was announced as a button. A
+multi-select option said "selected", a single-choice option also said
+"selected" and was never selected, because tapping it answers and leaves.
+
+**Root cause.** The options were written as pressables and given the default
+role, so the card did not say what kind of answer it was asking for.
+
+**Fix.** A single choice is a radio, several choices are checkboxes, and both
+say "checked". The answer buttons say what they answer: "Answer, 3 selected",
+"Answer, 40 minutes".
+
+**Verification.** The screen needs a device.
+
+---
+
+## B-401 — The mood chips were buttons that could all be on
+
+**File:** `app/complete-day.tsx`
+**Status:** Fixed
+
+**Symptom.** The mood row in the debrief was four buttons. A screen reader
+heard four buttons and had to work out that only one of them was the mood.
+
+**Root cause.** The chips were built as a generic chip with the generic role.
+
+**Fix.** The chip takes the role it means. The mood chips are radios and say
+"checked".
+
+**Verification.** The screen needs a device.
+
+---
+
+## B-402 — The choices had no group around them
+
+**File:** `src/components/Surfaces.tsx`
+**Status:** Fixed
+
+**Symptom.** Every choice in the app — the mode, the persona, the close time,
+the plan length, the reveal time, the override — was a radio with no group
+around it. A screen reader could not say "one of three", because it had no
+way of knowing that only one of them could be on.
+
+**Root cause.** The radio role was on the choice and the group role was
+nowhere.
+
+**Fix.** There is a `RadioGroup`, and every set of choices in the Awakening
+and in Settings is wrapped in one.
+
+**Verification.** The screens need a device.
+
+---
+
+## B-403 — The Market's Gate row had no name
+
+**File:** `app/market.tsx`
+**Status:** Fixed
+
+**Symptom.** The row that opens the Gate was a button with no label of its
+own. Its children were read, but the row was announced as "Gate 3 keys" with
+no punctuation and no indication of what it did.
+
+**Root cause.** The label was left to the children.
+
+**Fix.** The row says "Gate, 3 keys".
+
+**Verification.** The screen needs a device.
+
+---
+
+## B-404 — The permission cards had no name
+
+**File:** `app/awakening.tsx`
+**Status:** Fixed
+
+**Symptom.** The Sight and Body cards in the Awakening were buttons with no
+name. What they were and whether they had been granted were both only in the
+text inside them, and a granted card said the same thing as a card that was
+not granted until the word "Granted" was found.
+
+**Root cause.** The card was built around its children and never named.
+
+**Fix.** The card is named, and its state is part of the name: "Sight. Usage
+Access. I see which apps hold your attention." and, once it is granted, the
+same with "Granted" on the end.
+
+**Verification.** The screen needs a device.
+
+---
+
+## B-405 — The Core named the picture, not the state
+
+**File:** `app/interrupt.tsx`
+**Status:** Fixed
+
+**Symptom.** The Core on the interrupt screen was labelled "Interrupt". That
+names the picture. design.md 17 asks for the state: "Quest in progress, 11
+minutes left."
+
+**Root cause.** The label was the name of the screen.
+
+**Fix.** The label says what is happening: "The System is interrupting. A
+quest is waiting for an answer."
+
+**Verification.** The screen needs a device.
+
+---
+
+## B-406 — The planning status was never heard
+
+**File:** `app/complete-day.tsx`, `app/return.tsx`
+**Status:** Fixed
+
+**Symptom.** The line under the Core changed from "Writing the next day." to
+"Ready." while the screen sat there. Nothing was announced, so a screen reader
+user was told nothing at all while the plan was written.
+
+**Root cause.** The status was ordinary text in a layout that changed on its
+own.
+
+**Fix.** The status is a polite live region on both screens. The screen
+reader hears the change when it happens.
+
+**Verification.** The screens need a device.
+
+---
+
+## B-407 — The planning status was read in the quiet tone
+
+**File:** `app/complete-day.tsx`
+**Status:** Fixed
+
+**Symptom.** The planning status was drawn in `text-3`, the tone the design
+says never carries required information. "No plan yet." is required
+information.
+
+**Root cause.** The status was styled as a caption.
+
+**Fix.** It is read in `text-2`.
+
+**Verification.** The contrast rule is in `tests/contrast.test.ts`; the screen
+needs a device.
+
+---
+
+## B-408 — The sheet's scrim was one enormous invisible button
+
+**File:** `src/components/Forms.tsx`
+**Status:** Fixed
+
+**Symptom.** Every sheet drew a pressable over the whole screen to catch a
+tap outside the sheet, and it was labelled "Close". A screen reader walked
+into one enormous invisible button that covered everything, and the real
+close action was behind it.
+
+**Root cause.** The scrim was given a label because a pressable without one
+is worse, rather than being taken out of the accessibility tree.
+
+**Fix.** The scrim is for the finger and nothing else. It is not read. The
+sheet's own close action is the one a screen reader finds.
+
+**Verification.** The screens need a device.
+
+---
+
+## B-409 — The sheet's close action had the wrong name
+
+**File:** `src/components/Forms.tsx`, `app/question.tsx`
+**Status:** Fixed
+
+**Symptom.** The question card is closed by tapping outside it, and that
+skips the question. The sheet's close button said "Close", so a screen reader
+user was told they were closing something when they were throwing the
+question away.
+
+**Root cause.** The sheet had one hard-coded name for its close action.
+
+**Fix.** The sheet takes the name of its close action. The question card
+calls it "Skip the question".
+
+**Verification.** The screen needs a device.
+
+---
+
+## B-410 — The Space's line was cut off at 130% font scale
+
+**File:** `app/index.tsx`
+**Status:** Fixed
+
+**Symptom.** The System line sits in a slot two lines tall. The slot was
+sized in the unscaled line height, and the slot hides what does not fit, so
+at 130% the second line of the line was cut off.
+
+**Root cause.** A container's height is in dp and does not scale with the
+system font size, but the text inside it does. The slot was fixed.
+
+**Fix.** The slot is sized from the type scale and the current font scale, so
+it always holds two lines of the text it is showing.
+
+**Verification.** `tests/fontScale.test.ts` holds the rule. The screen needs
+a device.
+
+---
+
+## B-411 — The input's label landed on the text at 130%
+
+**File:** `src/components/Forms.tsx`, `src/theme/typography.ts`
+**Status:** Fixed
+
+**Symptom.** The label lifts 18dp out of the placeholder's place when the
+field is focused. At 130% the text is 31dp tall instead of 24, so the label
+came down on top of the text and the two were drawn on top of each other.
+
+**Root cause.** The travel was a constant and the field was a fixed 56dp.
+
+**Fix.** The field grows with the system font size, and the travel is worked
+out from the type scale and the font scale so the label always clears the
+text.
+
+**Verification.** `tests/fontScale.test.ts` holds the rule. The field needs a
+device.
+
+---
+
+## B-412 — The controls cut their labels off at 130%
+
+**File:** `src/components/Button.tsx`, `src/components/Surfaces.tsx`, `src/components/Shell.tsx`, `app/gate.tsx`
+**Status:** Fixed
+
+**Symptom.** The buttons, the chips, the dock and the rarity pill all had a
+fixed height. At 130% the label inside them was taller than the space it had,
+and a long label on a button was cut off at any size.
+
+**Root cause.** The heights were written as `height` where the design means
+"at least this tall": design.md 13.1 gives a button a height of 60 and a
+chip is a pill.
+
+**Fix.** Every one of them is a `minHeight` with room to grow, so the shape is
+the size the design asks for and grows when the text does.
+
+**Verification.** The screens need a device.
+
+---
+
+## B-413 — A ranking row could overlap the row below it
+
+**File:** `src/components/Ranking.tsx`
+**Status:** Fixed
+
+**Symptom.** The rows of a ranking are laid out on a fixed pitch so the drag
+can be measured. A label that wrapped drew over the row below it.
+
+**Root cause.** The rows are absolutely positioned at a fixed height and the
+label was free to wrap inside them.
+
+**Fix.** The label is one line. A long label is shortened rather than
+overlapping its neighbour.
+
+**Verification.** The screen needs a device.
+
+---
+
+## B-414 — The splash was held forever when a font failed
+
+**File:** `app/_layout.tsx`
+**Status:** Fixed
+
+**Symptom.** The splash screen is held until the fonts are loaded. If a font
+failed to load, `loaded` never became true, the splash was never hidden, and
+the app was a black screen with no way out.
+
+**Root cause.** The layout waited for a success and had no answer for a
+failure.
+
+**Fix.** The app opens when the fonts are loaded *or* when they have failed.
+A font that failed means the system sans stands in, which is what design.md
+5.3 asks for.
+
+**Verification.** The screen needs a device.
+
+---
+
+## B-415 — The font fallback was a token nothing used
+
+**File:** `src/theme/typography.ts`, `src/components/Text.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md 5.3 asks for a system sans when the web font is not
+ready. The token existed and nothing read it: every piece of text named a
+web font whether or not it was there.
+
+**Root cause.** The token was written and the text never asked.
+
+**Fix.** The text asks whether the fonts are there and uses the system sans
+when they are not. The type scale is now a pure module, so the rule can be
+tested, and the font files and the loading live in their own modules.
+
+**Verification.** `tests/fontScale.test.ts`; the fallback itself needs a
+device.
+
+---
+
+## B-416 — The overlay was decoration to the screen reader
+
+**File:** `native/system-native/InterruptOverlay.kt`
+**Status:** Fixed
+
+**Symptom.** The native takeover is its own window over another app. Its rule
+was read as content, and the window did not say that its contents were worth
+reading, so a screen reader could walk straight past the takeover.
+
+**Root cause.** The overlay was built as a picture.
+
+**Fix.** The rule is not important for accessibility, and the window is.
+
+**Verification.** The overlay needs a device.

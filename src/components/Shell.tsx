@@ -181,7 +181,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors['surface-2'],
     borderRadius: radii['r-full'],
     paddingHorizontal: spacing.x6,
-    height: sizes.dockHeight,
+    // design.md 21.10 — the label of the selected destination scales with
+    // the system font size, so the dock grows instead of clipping it.
+    minHeight: sizes.dockHeight,
     shadowColor: colors.shadow,
     shadowOpacity: 0.35,
     shadowRadius: 22,
@@ -192,7 +194,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x2,
-    height: sizes.dockHeight,
+    minHeight: sizes.dockHeight,
   },
   dockGlyphWrap: {
     width: 40,

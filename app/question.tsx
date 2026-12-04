@@ -29,7 +29,7 @@ export default function QuestionScreen(): React.ReactElement {
   const { cardId } = useLocalSearchParams<{ cardId: string }>();
   const { state, actions } = useStore();
   const [text, setText] = useState('');
-  const [multi, setMulti] = useState<string[]>([]);
+  const [multiPick, setMultiPick] = useState<string[]>([]);
   const [slider, setSlider] = useState<number | undefined>(undefined);
   const [ranking, setRanking] = useState<string[]>([]);
 
@@ -97,7 +97,7 @@ export default function QuestionScreen(): React.ReactElement {
           would otherwise push the Skip and the Answer off the top of the
           screen, and the user would be stuck in a card they cannot
           finish. */}
-      <Sheet visible onClose={skip} scroll>
+      <Sheet visible onClose={skip} scroll closeLabel="Skip the question">
         <Rise style={styles.body}>
           <Text variant="display-m">{card.prompt}</Text>
 
@@ -107,18 +107,24 @@ export default function QuestionScreen(): React.ReactElement {
                 // A multi-select has to show what has been picked. The
                 // shape changes tone, so the choice is visible before the
                 // answer is filed.
-                const selected = card.type === 'multi-select' && multi.includes(option.id);
+                const multi = card.type === 'multi-select';
+                const selected = multi && multiPick.includes(option.id);
                 return (
                   <Pressable
                     key={option.id}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
+                    // design.md 17 — the state is described, not decorated.
+                    // One of several is a radio; several of many is a
+                    // checkbox, and a checkbox says "checked" where a
+                    // button can only say "selected".
+                    accessibilityRole={multi ? 'checkbox' : 'radio'}
+                    accessibilityState={{ checked: selected }}
+                    accessibilityLabel={option.label}
                     onPress={() => {
-                      if (card.type === 'multi-select') {
-                        const next = multi.includes(option.id)
-                          ? multi.filter((id) => id !== option.id)
-                          : [...multi, option.id];
-                        setMulti(next);
+                      if (multi) {
+                        const next = multiPick.includes(option.id)
+                          ? multiPick.filter((id) => id !== option.id)
+                          : [...multiPick, option.id];
+                        setMultiPick(next);
                         return;
                       }
                       answer(option.id);
@@ -135,10 +141,11 @@ export default function QuestionScreen(): React.ReactElement {
             {card.type === 'multi-select' ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ disabled: multi.length === 0 }}
-                disabled={multi.length === 0}
-                onPress={() => answer(multi)}
-                style={[styles.option, multi.length === 0 && styles.optionDisabled]}
+                accessibilityLabel={`Answer, ${multiPick.length} selected`}
+                accessibilityState={{ disabled: multiPick.length === 0 }}
+                disabled={multiPick.length === 0}
+                onPress={() => answer(multiPick)}
+                style={[styles.option, multiPick.length === 0 && styles.optionDisabled]}
               >
                 <Text variant="label" color={colors.ember}>
                   Answer
@@ -162,6 +169,7 @@ export default function QuestionScreen(): React.ReactElement {
                 />
                 <Pressable
                   accessibilityRole="button"
+                  accessibilityLabel={`Answer, ${sliderValue}${card.unit ? ` ${card.unit}` : ''}`}
                   accessibilityState={{ disabled: !sliderAnswered }}
                   disabled={!sliderAnswered}
                   onPress={() => answer(sliderValue)}
@@ -183,6 +191,7 @@ export default function QuestionScreen(): React.ReactElement {
                 />
                 <Pressable
                   accessibilityRole="button"
+                  accessibilityLabel={`Answer, ${ranking.length} ranked`}
                   accessibilityState={{ disabled: !rankingAnswered }}
                   disabled={!rankingAnswered}
                   onPress={() => answer(rankingAnswer)}
@@ -208,6 +217,7 @@ export default function QuestionScreen(): React.ReactElement {
                 />
                 <Pressable
                   accessibilityRole="button"
+                  accessibilityLabel="Answer"
                   accessibilityState={{ disabled: text.trim().length === 0 }}
                   disabled={text.trim().length === 0}
                   onPress={() => answer(text.trim())}
@@ -221,7 +231,12 @@ export default function QuestionScreen(): React.ReactElement {
             ) : null}
           </View>
 
-          <Pressable accessibilityRole="button" onPress={skip} style={styles.skip}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Skip this question"
+            onPress={skip}
+            style={styles.skip}
+          >
             <Text variant="label" color={colors['text-2']} align="center">
               Skip
             </Text>

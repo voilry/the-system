@@ -127,7 +127,10 @@ Every file, with a one-line purpose.
 |---|---|
 | `src/theme/tokens.ts` | Colour, spacing, radius, component sizes, rarity colours. |
 | `src/theme/springs.ts` | Material 3 Expressive spring tokens and the ratio→damping conversion. |
-| `src/theme/typography.ts` | Font families, files, the type scale. |
+| `src/theme/typography.ts` | The type scale and the two rules that follow from it: the room a block of text needs at the current system font size, and how far a floating label travels. Pure, so a test can hold it. |
+| `src/theme/fontFiles.ts` | The font files themselves. The rules and the assets are apart, so the scale can be checked by a test. |
+| `src/theme/fonts.ts` | Whether the web fonts are ready. The text asks this and uses the system sans when they are not (design.md 5.3). |
+| `src/theme/contrast.ts` | The contrast arithmetic and the rules of design.md 17: the relative luminance, the ratio, the surfaces every tone is allowed on, and the container and ink pairs that carry their own text. |
 | `src/theme/motion.ts` | The motion rules: the rise distance, the exit length, the stagger cap and the Core's glow. No renderer beside them, so the rules can be tested. |
 | `src/theme/transitions.ts` | The transitions: the fade that plays even under reduced motion, and the exit every screen uses. |
 | `src/theme/index.ts` | Re-exports the theme. |
@@ -282,6 +285,8 @@ Every file, with a one-line purpose.
 | `tests/providerShapes.test.ts` | The shapes a request can be sent in: the token limit moves, the structured-output mode goes away, the temperature goes away, and a refusal that is not about a shape is not retried. |
 | `tests/motion.test.ts` | The motion rules: the stagger stops after six items, the exit is quicker than the entrance, and the Core carries the glow its state asks for. |
 | `tests/touch.test.ts` | The touch bus: every listener hears, a listener that walked away stops hearing, and one broken listener does not silence the others. |
+| `tests/contrast.test.ts` | The palette against design.md 17: every tone on every surface it is allowed on, the containers that carry their own text, and the ink on bone and ember. |
+| `tests/fontScale.test.ts` | The type scale: nothing below twelve, the room a block of text needs at 130%, and the floating label's travel. |
 
 ### `scripts/`
 
@@ -395,7 +400,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 15.13 Question card | done | `app/question.tsx`. Five input types. A multi-select shows what has been picked. The ranking is dragged to reorder, with the handle only while dragging and the increment/decrement actions for a screen reader. The slider has a bone thumb on a thick track and can be dragged. |
 | 15.14 Settings | done | `app/settings.tsx`. Letter, goals, mode, persona, plan length, Complete Day time, morning time, the Plan reveal timing, auto-run and its time, the notices, the battery exemption, the shared signals, the override, haptics and the planner endpoint. The sound row is the one omission: v1 ships silent, so a sound toggle would be a control with nothing behind it. The override's note is the override's own description, because one line for all four was wrong for two of them. One status row is not in the design's list of settings, and it earns its place: the device's answer to the write. A refused write means the day is not being written down, and the user has to be told somewhere they look. |
 | 16. Copy and text rules | done | Audited screen by screen: short, sentence case, no filler. No uppercase strings remain. The lines that only restated the content were cut, and the ones that carried no information were replaced with the fact they were hiding: the tally does not repeat itself, the stat sheet invents no evidence, the Vault prints no slogan and the Codex header prints no count. |
-| 17. Accessibility and performance | done | Contrast-safe tokens, 48/56dp targets, reduced motion, screen-reader labels that describe the state on the Core, the floors and every interactive row. |
+| 17. Accessibility and performance | done | Contrast-safe tokens, 48/56dp targets, reduced motion, screen-reader labels that describe the state on the Core, the floors and every interactive row. **Pass 31 measured the rule instead of claiming it.** The palette is held by `tests/contrast.test.ts`: every tone passes on every surface the design allows it on, and `text-3` is refused on the two surfaces where it cannot. The quiet tone was moved to `#8A8277` because the old one measured 4.45:1 on `surface-1`. Every fixed height that held text became a `minHeight`, the field and the Space's line slot are sized from the type scale and the system font size, the choices are wrapped in a `RadioGroup`, the options are radios and checkboxes rather than buttons, the progress bar carries a name and a value, the notice and the planning status are polite live regions, and the sheet's scrim is out of the accessibility tree. |
 | 18. Personas and the UI | done | Copy changes, structure does not. |
 | 19. Expo implementation notes | done | The exact stack from the document, installed with `npx expo install`. |
 | 20. Anti-patterns | done | Audited screen by screen. No borders, no dividers, no uppercase, one accent per screen. |
@@ -700,6 +705,18 @@ Choices the documents did not specify, or where a lean was needed.
 | 288 | The app in the foreground keeps its minutes. | When one app took the screen from another without a background event, the first app's time was measured from a stale timestamp and came out as zero — the app the user actually spent the day in went missing from the digest. |
 | 289 | The takeover's second choice is a surface. | design.md 3 says fills, not frames. The native decline pill was an outline around nothing; it is now the same surface the in-app secondary button is. |
 | 290 | The Planner section reports the form, not the last save. | The line under the fields talked about the saved provider while the user was typing a new one, and an endpoint that is not an address was accepted in silence. |
+| 291 | The contrast rule is code, not a claim in a document. | design.md 17 says which tones pass on which surfaces. Nothing in the project knew that, so a changed colour or a new surface would have broken the rule without anything saying so. `src/theme/contrast.ts` holds the WCAG arithmetic and `tests/contrast.test.ts` holds the palette to it. |
+| 292 | The quiet tone is `#8A8277`. | The old `#867E73` measured 4.45:1 on `surface-1`, under the 4.5:1 bar the design sets for body text. The new one measures 4.70:1 there and 5.11:1 on the space. |
+| 293 | The quiet tone is refused where it cannot carry information. | `text-3` is allowed on the space, the lifted space and `surface-1`, and refused on `surface-2` and `surface-3`. The design says it never carries required information, and the placeholders, the floating labels and the ranking's place are information. |
+| 294 | A fixed height that holds text becomes a minimum height. | React Native scales the text inside a view but not the view itself, so a `height` clips the label at 130% font scale. design.md 13.1 gives a button a height of 60 and a chip is a pill — both are "at least this tall". |
+| 295 | The room a text block needs is worked out, not guessed. | `typeHeight` in `src/theme/typography.ts` multiplies the line height by the lines and the system font scale. The Space's line slot and the input's field use it, so a slot always holds the text it was given. |
+| 296 | The floating label's travel follows the type scale. | A fixed 18dp lift landed on the text at 130%. The travel is now worked out from the type scale and the font scale, and lands in the same place at the normal size. |
+| 297 | The type scale is a pure module; the files and the loading are not. | The rules that decide how big a piece of text is — the size floor and the room it needs — can then be checked by a test. The assets are loaded by the app, and the type scale no longer drags `react-native` into the test run. |
+| 298 | The splash is held until the fonts are loaded *or* have failed. | design.md 17 holds the splash so there is never a flash of fallback text. A font that fails to load never finishes loading, so the splash was never hidden and the app was a black screen. A failed font means the system sans stands in (design.md 5.3). |
+| 299 | The choices are grouped. | A radio with no group around it is a radio that could all be on. The mode, the persona, the close time, the plan length, the reveal time and the override are each a `RadioGroup`, so the screen reader can say "one of three". |
+| 300 | An option is a radio or a checkbox, never a button. | A single-choice option is a radio and a multi-select option is a checkbox, and both say "checked". A button says "selected", which was never true of a single choice that answers and leaves. |
+| 301 | The scrim of a sheet is for the finger and nothing else. | A pressable over the whole screen with a label is one enormous invisible button that a screen reader walks into. It is taken out of the accessibility tree, and the sheet's own close action is named — the question card calls it "Skip the question", because that is what it does. |
+| 302 | The Core's level is in its label, not in a bar. | design.md 22.3 rejects "a badge or level bar" for the rank. So the xp is in the screen-reader label ("Rank E, level 4, 120 of 300 xp") and there is still no bar on the screen. |
 
 ---
 
@@ -742,7 +759,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 624 tests, 31 files, all passing. |
+| Engine | `npm test` | 688 tests, 33 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -765,8 +782,9 @@ Choices the documents did not specify, or where a lean was needed.
 | 28 | The data-integrity pass: what the app writes to the device, what it reads back, and what it loses when the device says no. | **Done.** B-360…B-364. The answer was "more than expected": a day written before the need tags came back with no need, one broken field cost the whole world, the debounced save was dropped when the app went away, a refused write was swallowed in silence, and a memory file without a body took the map with it. |
 | 29 | The feel pass: design.md §4.4, §8, §9, §10, §11 and §13 — the background, the motion, the components and the dock, read against what the code actually draws. | **Done.** B-365…B-376. The answer was "not at all": the notice never left, the dock could only be woken by itself, the Core breathed behind the user's back, a pressed button did not darken, the progress bar was tweened, the switch blinked, the background was not the design's background, the entrances faded and never rose, the field was 52 tall, the sheet opened with a hard fade, the slider's fill jumped, and reduced motion took the fades with it. |
 | 30 | The IO boundary pass: everything that reaches outside the engine — the model call, the background worker, the notices, the signals and the Kotlin bridge. | **Done.** B-377…B-390. The answer was "not quite": the newest models refuse the field the app sends, the structured-output mode was not optional, a dropped connection sent the user to yesterday's day, a cancelled call was written over the day, a pasted endpoint was appended to itself, a review that never reached the model consumed the week, the sleep was read with a method the oldest phones do not have, a night of sleep was counted on both days, and the app in the foreground lost its minutes. |
+| 31 | The accessibility pass: design.md §17 — contrast, font scale, roles, labels, live regions and the native takeover — read against what the code actually draws. | **Done.** B-391…B-416. The answer was "mostly, and the exceptions were the quiet ones": the quiet tone was under the contrast bar by a hair, the palette's contrast was a claim in a document with nothing holding it, the placeholders and the floating labels were read in the one tone that may not carry information, the notice and the progress bar said nothing, the choices were buttons and the buttons were radios with no group, the sheet's scrim was one enormous invisible button, the controls cut their labels off at 130%, the Space's line was cut off at 130%, and a font that failed to load held the splash forever. |
 
-After pass 30 the code is as audited as static reading can make it. What
+After pass 31 the code is as audited as static reading can make it. What
 remains is not another pass: the Kotlin compile, the on-device pass and the
 live-model runs are all blocked on hardware and tooling.
 
@@ -794,6 +812,18 @@ app expected: a provider that refuses a parameter, a connection that drops,
 a record that reaches over the edge of the day, a phone that is older than
 the method the code called.
 
+**Pass 31 is the accessibility pass.** design.md §17 — contrast, font scale,
+roles, labels, live regions — read against what the code actually draws. The
+rule the design states about contrast was the one thing nothing held: the
+palette was chosen by eye and checked by nobody, and it was under the bar by
+0.05 on one surface. That rule is now arithmetic in `src/theme/contrast.ts`
+and a test. The rest of the pass was the quiet failures: the placeholders
+and the labels read in the tone that may not carry information, the notice
+that no one heard, the progress bar with no name, the buttons that should
+have been radios, the radios with no group, the sheet's scrim that covered
+the screen for a screen reader, and the fixed heights that clipped every
+label at 130%.
+
 ### The list
 
 1. **The APK build is on hold at the user's request.** The current issues are
@@ -805,14 +835,16 @@ the method the code called.
    build. The next step is one dispatch with `target: debug`.
 2. **The audit pass is finished.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 390 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 416 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen, pass 27 closed the
    conformance sweep against `docs/plan.md` §-by-§, pass 29 read the
    background, the motion and the components against design.md §4.4, §8, §10,
-   §11 and §13, and pass 30 read everything that reaches outside the engine:
+   §11 and §13, pass 30 read everything that reaches outside the engine:
    the model call, the background worker, the notices, the signals and the
-   Kotlin bridge. What is left is the on-device pass: the drag gestures, the
-   morning flow, 130% font scale and reduced motion.
+   Kotlin bridge, and pass 31 read design.md §17 against every screen and
+   every component: contrast, font scale, roles, labels and live regions.
+   What is left is the on-device pass: the drag gestures, the morning flow,
+   130% font scale and reduced motion.
 3. **The mid-day rewrite is written but never exercised against a real
    model.** The engine, the budget, the merge and the prompt are tested with
    fakes. The first live run will show whether the rewrite prompt keeps the
@@ -1090,3 +1122,27 @@ the method the code called.
 83. The sleep is right. Check the health summary on an Android 8 phone and
     on a night that runs across midnight: the hours belong to the days they
     were slept in, and they are there at all.
+84. The contrast is right now. With TalkBack on, open every screen: the
+    quiet captions are readable, the placeholders say what the field is, and
+    the ranking says which place each row is in.
+85. The font scale is right now. Set the system font size to 130% and open
+    every screen: the Space's line is whole, the buttons are whole, the
+    chips are whole, the dock is whole, and the field's label does not land
+    on the text.
+86. The choices are choices now. With TalkBack on, open the Awakening and
+    the Settings: the mode, the persona, the close time, the plan length,
+    the reveal time and the override say "one of N" and say "checked" when
+    they are picked.
+87. The question card is a question now. With TalkBack on, open a card: the
+    options are radios or checkboxes, the Answer button says what it
+    answers, and the close button says "Skip the question".
+88. The progress is heard now. Open the Gate with TalkBack on: the pity
+    counter says what it is and how far it is. Open You: the Core says the
+    rank, the level and the xp.
+89. The notice is heard now. Buy something in the Market with TalkBack on:
+    the confirmation is read when it appears, not missed.
+90. The sheet is a sheet now. Open any sheet with TalkBack on: one close
+    action, named for what it does, and no invisible button over the screen.
+91. The fonts are safe now. Install on a phone with little storage and a
+    slow disk: the app opens even if a font cannot be loaded, with the
+    system sans standing in.

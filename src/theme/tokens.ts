@@ -18,7 +18,10 @@ export const colors = {
   ink: '#14110F',
   'text-1': '#F1EBDD',
   'text-2': '#B0A79A',
-  'text-3': '#867E73',
+  // design.md 17 — the quiet tone. It has to reach 4.5:1 on the three
+  // darkest surfaces, or the sentence in the design that says it does is a
+  // wish. `#867E73` measured 4.45 on `surface-1`, which is under the bar.
+  'text-3': '#8A8277',
 
   // 4.2 Accent and meaning
   ember: '#F5A524',

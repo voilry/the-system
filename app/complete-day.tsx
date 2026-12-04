@@ -211,6 +211,10 @@ export default function CompleteDayScreen(): React.ReactElement {
                       key={option}
                       label={option}
                       selected={mood === option}
+                      // design.md 17 — the moods are one of several, so the
+                      // chip is a radio and the screen reader says which one
+                      // is chosen.
+                      role="radio"
                       onPress={() => setMood(option === mood ? undefined : option)}
                     />
                   ))}
@@ -233,9 +237,23 @@ export default function CompleteDayScreen(): React.ReactElement {
                   size={Math.round(width * 0.26)}
                   accessibilityLabel="Planning the next day"
                 />
-                <Text variant="caption" color={colors['text-3']} align="center">
-                  {planning ? 'Writing the next day.' : stranded ? 'No plan yet.' : 'Ready.'}
-                </Text>
+                {/*
+                  design.md 17 — the state of the plan changes while the
+                  screen is quiet, and a screen reader has to hear it when it
+                  changes. The line is also information the user needs, so
+                  it is read in `text-2`: the quiet tone never carries
+                  required information.
+                */}
+                <View
+                  accessible
+                  accessibilityLiveRegion="polite"
+                  accessibilityRole="text"
+                  style={styles.planningStatus}
+                >
+                  <Text variant="caption" color={colors['text-2']} align="center">
+                    {planning ? 'Writing the next day.' : stranded ? 'No plan yet.' : 'Ready.'}
+                  </Text>
+                </View>
               </Rise>
             ) : null}
           </View>
@@ -306,6 +324,9 @@ const styles = StyleSheet.create({
   planning: {
     alignItems: 'center',
     gap: spacing.x3,
+  },
+  planningStatus: {
+    alignItems: 'center',
   },
   actions: {
     paddingHorizontal: spacing.x6,

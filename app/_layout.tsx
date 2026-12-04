@@ -5,17 +5,7 @@
  * is never a flash of fallback text (docs/design.md 17).
  */
 
-import {
-  BricolageGrotesque_600SemiBold,
-  BricolageGrotesque_700Bold,
-  useFonts as useBricolage,
-} from '@expo-google-fonts/bricolage-grotesque';
-import {
-  Figtree_400Regular,
-  Figtree_500Medium,
-  Figtree_600SemiBold,
-  useFonts as useFigtree,
-} from '@expo-google-fonts/figtree';
+import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -28,6 +18,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Background } from '../src/components/Background';
 import { notifyTouch } from '../src/services/touch';
 import { StoreProvider } from '../src/state/store';
+import { fontFiles } from '../src/theme/fontFiles';
+import { markFontsReady } from '../src/theme/fonts';
 import { colors } from '../src/theme/tokens';
 
 // The background task has to be defined before the app goes to the
@@ -37,17 +29,20 @@ import '../src/services/scheduler';
 void SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout(): React.ReactElement {
-  const [bricolageLoaded] = useBricolage({
-    BricolageGrotesque_600SemiBold,
-    BricolageGrotesque_700Bold,
-  });
-  const [figtreeLoaded] = useFigtree({
-    Figtree_400Regular,
-    Figtree_500Medium,
-    Figtree_600SemiBold,
-  });
+  const [loaded, error] = useFonts(fontFiles);
 
-  const ready = bricolageLoaded && figtreeLoaded;
+  // The splash is held until the fonts are loaded, so the first text on the
+  // screen is the real face and not a flash of the system sans.
+  //
+  // A font that fails to load is a different case: the splash cannot be
+  // held forever, or the app is a black screen with no way out. The app
+  // opens with the system sans instead, which is what design.md 5.3 asks
+  // for.
+  const ready = loaded || Boolean(error);
+
+  // The text in the app has to know whether the web fonts are there. This
+  // runs before the first text is drawn.
+  if (ready) markFontsReady(loaded);
 
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();

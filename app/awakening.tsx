@@ -19,7 +19,7 @@ import { Button } from '../src/components/Button';
 import { Core } from '../src/components/core/Core';
 import { Input } from '../src/components/Forms';
 import { Rise } from '../src/components/motion';
-import { SelectableShape } from '../src/components/Surfaces';
+import { SelectableShape, RadioGroup } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import type { IntensityMode, PersonaId } from '../src/engine/types';
 import {
@@ -212,30 +212,34 @@ export default function AwakeningScreen(): React.ReactElement {
         {scene === 'mode' ? (
           <Rise style={styles.pane}>
             <Text variant="display-m">How hard do I push?</Text>
-            {MODES.map((option) => (
-              <SelectableShape
-                key={option.id}
-                title={option.name}
-                detail={option.detail}
-                selected={mode === option.id}
-                onPress={() => setMode(option.id)}
-              />
-            ))}
+            <RadioGroup style={styles.times}>
+              {MODES.map((option) => (
+                <SelectableShape
+                  key={option.id}
+                  title={option.name}
+                  detail={option.detail}
+                  selected={mode === option.id}
+                  onPress={() => setMode(option.id)}
+                />
+              ))}
+            </RadioGroup>
           </Rise>
         ) : null}
 
         {scene === 'persona' ? (
           <Rise style={styles.pane}>
             <Text variant="display-m">Whose voice?</Text>
-            {PERSONAS.map((option) => (
-              <SelectableShape
-                key={option.id}
-                title={option.name}
-                detail={option.detail}
-                selected={persona === option.id}
-                onPress={() => setPersona(option.id)}
-              />
-            ))}
+            <RadioGroup style={styles.times}>
+              {PERSONAS.map((option) => (
+                <SelectableShape
+                  key={option.id}
+                  title={option.name}
+                  detail={option.detail}
+                  selected={persona === option.id}
+                  onPress={() => setPersona(option.id)}
+                />
+              ))}
+            </RadioGroup>
           </Rise>
         ) : null}
 
@@ -275,7 +279,7 @@ export default function AwakeningScreen(): React.ReactElement {
             <Text variant="body" color={colors['text-2']}>
               When does the day end?
             </Text>
-            <View style={styles.times}>
+            <RadioGroup style={styles.times}>
               {CLOSE_TIMES.map((time) => (
                 <SelectableShape
                   key={time}
@@ -285,11 +289,11 @@ export default function AwakeningScreen(): React.ReactElement {
                   onPress={() => setCloseTime(time)}
                 />
               ))}
-            </View>
+            </RadioGroup>
             <Text variant="body" color={colors['text-2']}>
               How far ahead do I plan?
             </Text>
-            <View style={styles.times}>
+            <RadioGroup style={styles.times}>
               {PLAN_LENGTHS.map((option) => (
                 <SelectableShape
                   key={option.days}
@@ -299,11 +303,11 @@ export default function AwakeningScreen(): React.ReactElement {
                   onPress={() => setPlanLength(option.days)}
                 />
               ))}
-            </View>
+            </RadioGroup>
             <Text variant="body" color={colors['text-2']}>
               Should I close the day myself?
             </Text>
-            <View style={styles.times}>
+            <RadioGroup style={styles.times}>
               <SelectableShape
                 title="Yes"
                 detail="I close it at the hour you chose and write the next day."
@@ -316,7 +320,7 @@ export default function AwakeningScreen(): React.ReactElement {
                 selected={!autoRun}
                 onPress={() => setAutoRun(false)}
               />
-            </View>
+            </RadioGroup>
           </Rise>
         ) : null}
       </ScrollView>
@@ -341,7 +345,12 @@ function Unlock({
   onPress: () => void;
 }): React.ReactElement {
   return (
-    <PressableCard onPress={onPress}>
+    // design.md 17 — the card is named, and its state is part of the name:
+    // a permission that is granted is a different thing to tap.
+    <PressableCard
+      onPress={onPress}
+      accessibilityLabel={granted ? `${title}. ${detail}. Granted` : `${title}. ${detail}`}
+    >
       <View style={styles.unlockTitle}>
         <Text variant="title">{title}</Text>
         {granted ? (
@@ -360,12 +369,19 @@ function Unlock({
 function PressableCard({
   children,
   onPress,
+  accessibilityLabel,
 }: {
   children: React.ReactNode;
   onPress: () => void;
+  accessibilityLabel: string;
 }): React.ReactElement {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={styles.unlock}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      style={styles.unlock}
+    >
       {children}
     </Pressable>
   );

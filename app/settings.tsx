@@ -14,7 +14,7 @@ import { isUsableBaseUrl } from '../src/ai/providerCompat';
 import { Button } from '../src/components/Button';
 import { Glyph } from '../src/components/Glyph';
 import { Input, Sheet } from '../src/components/Forms';
-import { SelectableShape, Switch } from '../src/components/Surfaces';
+import { SelectableShape, Switch, RadioGroup } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { OVERRIDE_CHOICES, overrideLabel } from '../src/engine/overrides';
 import type { IntensityMode, PersonaId } from '../src/engine/types';
@@ -351,94 +351,104 @@ export default function SettingsScreen(): React.ReactElement {
       </Sheet>
 
       <Sheet visible={closeTimeOpen} onClose={() => setCloseTimeOpen(false)} title="Complete Day">
-        {CLOSE_TIMES.map((time) => (
-          <SelectableShape
-            key={time}
-            title={time}
-            detail="The day closes and the next one is planned."
-            selected={state.settings.completeDayTime === time}
-            onPress={() => {
-              actions.updateSettings({ completeDayTime: time });
-              setCloseTimeOpen(false);
-            }}
-          />
-        ))}
+        <RadioGroup>
+          {CLOSE_TIMES.map((time) => (
+            <SelectableShape
+              key={time}
+              title={time}
+              detail="The day closes and the next one is planned."
+              selected={state.settings.completeDayTime === time}
+              onPress={() => {
+                actions.updateSettings({ completeDayTime: time });
+                setCloseTimeOpen(false);
+              }}
+            />
+          ))}
+        </RadioGroup>
         <View style={styles.sheetSpacer} />
       </Sheet>
 
       <Sheet visible={wakeTimeOpen} onClose={() => setWakeTimeOpen(false)} title="Morning">
-        {WAKE_TIMES.map((time) => (
-          <SelectableShape
-            key={time}
-            title={time}
-            detail="The day starts and the plan is revealed."
-            selected={state.settings.wakeTime === time}
-            onPress={() => {
-              actions.updateSettings({ wakeTime: time });
-              setWakeTimeOpen(false);
-            }}
-          />
-        ))}
+        <RadioGroup>
+          {WAKE_TIMES.map((time) => (
+            <SelectableShape
+              key={time}
+              title={time}
+              detail="The day starts and the plan is revealed."
+              selected={state.settings.wakeTime === time}
+              onPress={() => {
+                actions.updateSettings({ wakeTime: time });
+                setWakeTimeOpen(false);
+              }}
+            />
+          ))}
+        </RadioGroup>
         <View style={styles.sheetSpacer} />
       </Sheet>
 
       <Sheet visible={autoRunTimeOpen} onClose={() => setAutoRunTimeOpen(false)} title="Auto-run time">
-        {AUTO_RUN_TIMES.map((time) => (
-          <SelectableShape
-            key={time}
-            title={time}
-            detail="The day closes on its own at this time."
-            selected={state.settings.autoRunTime === time}
-            onPress={() => {
-              actions.updateSettings({ autoRunTime: time });
-              setAutoRunTimeOpen(false);
-            }}
-          />
-        ))}
+        <RadioGroup>
+          {AUTO_RUN_TIMES.map((time) => (
+            <SelectableShape
+              key={time}
+              title={time}
+              detail="The day closes on its own at this time."
+              selected={state.settings.autoRunTime === time}
+              onPress={() => {
+                actions.updateSettings({ autoRunTime: time });
+                setAutoRunTimeOpen(false);
+              }}
+            />
+          ))}
+        </RadioGroup>
         <View style={styles.sheetSpacer} />
       </Sheet>
 
       <Sheet visible={planLengthOpen} onClose={() => setPlanLengthOpen(false)} title="Plan length">
-        <SelectableShape
-          title="One day"
-          detail="A new plan every night. The System reacts faster."
-          selected={state.settings.planLengthDays === 1}
-          onPress={() => {
-            actions.updateSettings({ planLengthDays: 1 });
-            setPlanLengthOpen(false);
-          }}
-        />
-        <SelectableShape
-          title="Two days"
-          detail="One plan covers two days. Fewer calls, less room to react."
-          selected={state.settings.planLengthDays === 2}
-          onPress={() => {
-            actions.updateSettings({ planLengthDays: 2 });
-            setPlanLengthOpen(false);
-          }}
-        />
+        <RadioGroup>
+          <SelectableShape
+            title="One day"
+            detail="A new plan every night. The System reacts faster."
+            selected={state.settings.planLengthDays === 1}
+            onPress={() => {
+              actions.updateSettings({ planLengthDays: 1 });
+              setPlanLengthOpen(false);
+            }}
+          />
+          <SelectableShape
+            title="Two days"
+            detail="One plan covers two days. Fewer calls, less room to react."
+            selected={state.settings.planLengthDays === 2}
+            onPress={() => {
+              actions.updateSettings({ planLengthDays: 2 });
+              setPlanLengthOpen(false);
+            }}
+          />
+        </RadioGroup>
         <View style={styles.sheetSpacer} />
       </Sheet>
 
       <Sheet visible={revealOpen} onClose={() => setRevealOpen(false)} title="Plan reveal">
-        <SelectableShape
-          title="In the morning"
-          detail="The new day is shown when you wake up."
-          selected={state.settings.revealPlanAt !== 'close'}
-          onPress={() => {
-            actions.updateSettings({ revealPlanAt: 'morning' });
-            setRevealOpen(false);
-          }}
-        />
-        <SelectableShape
-          title="At the close"
-          detail="The new day is shown at the end of the night before."
-          selected={state.settings.revealPlanAt === 'close'}
-          onPress={() => {
-            actions.updateSettings({ revealPlanAt: 'close' });
-            setRevealOpen(false);
-          }}
-        />
+        <RadioGroup>
+          <SelectableShape
+            title="In the morning"
+            detail="The new day is shown when you wake up."
+            selected={state.settings.revealPlanAt !== 'close'}
+            onPress={() => {
+              actions.updateSettings({ revealPlanAt: 'morning' });
+              setRevealOpen(false);
+            }}
+          />
+          <SelectableShape
+            title="At the close"
+            detail="The new day is shown at the end of the night before."
+            selected={state.settings.revealPlanAt === 'close'}
+            onPress={() => {
+              actions.updateSettings({ revealPlanAt: 'close' });
+              setRevealOpen(false);
+            }}
+          />
+        </RadioGroup>
         <View style={styles.sheetSpacer} />
       </Sheet>
 
@@ -465,25 +475,27 @@ export default function SettingsScreen(): React.ReactElement {
       </Sheet>
 
       <Sheet visible={modeOpen} onClose={() => setModeOpen(false)} title="Mode">
-        {MODES.map((option) => (
-          <SelectableShape
-            key={option.id}
-            title={option.name}
-            detail="Going up is instant. Hard modes lock for seven days."
-            selected={state.profile.mode === option.id}
-            onPress={() => {
-              const result = actions.setMode(option.id);
-              // A refused change stays open and says why. A tap that does
-              // nothing is worse than no tap at all.
-              if (result.ok) {
-                setModeOpen(false);
-                setModeNote(undefined);
-                return;
-              }
-              setModeNote(result.error);
-            }}
-          />
-        ))}
+        <RadioGroup>
+          {MODES.map((option) => (
+            <SelectableShape
+              key={option.id}
+              title={option.name}
+              detail="Going up is instant. Hard modes lock for seven days."
+              selected={state.profile.mode === option.id}
+              onPress={() => {
+                const result = actions.setMode(option.id);
+                // A refused change stays open and says why. A tap that does
+                // nothing is worse than no tap at all.
+                if (result.ok) {
+                  setModeOpen(false);
+                  setModeNote(undefined);
+                  return;
+                }
+                setModeNote(result.error);
+              }}
+            />
+          ))}
+        </RadioGroup>
         {modeNote ? (
           <Text variant="caption" color={colors['text-2']} style={styles.modeNote}>
             {modeNote}
@@ -493,43 +505,47 @@ export default function SettingsScreen(): React.ReactElement {
       </Sheet>
 
       <Sheet visible={personaOpen} onClose={() => setPersonaOpen(false)} title="Persona">
-        {PERSONAS.map((option) => (
-          <SelectableShape
-            key={option.id}
-            title={option.name}
-            detail="A switch applies from the next plan."
-            selected={state.profile.persona === option.id}
-            onPress={() => {
-              actions.setPersona(option.id);
-              setPersonaOpen(false);
-            }}
-          />
-        ))}
+        <RadioGroup>
+          {PERSONAS.map((option) => (
+            <SelectableShape
+              key={option.id}
+              title={option.name}
+              detail="A switch applies from the next plan."
+              selected={state.profile.persona === option.id}
+              onPress={() => {
+                actions.setPersona(option.id);
+                setPersonaOpen(false);
+              }}
+            />
+          ))}
+        </RadioGroup>
         <View style={styles.sheetSpacer} />
       </Sheet>
 
       <Sheet visible={overrideOpen} onClose={() => setOverrideOpen(false)} title="Rules of today">
-        <SelectableShape
-          title="None"
-          detail="The usual rules apply."
-          selected={!state.settings.override}
-          onPress={() => {
-            actions.setOverride(undefined);
-            setOverrideOpen(false);
-          }}
-        />
-        {OVERRIDE_CHOICES.map((choice) => (
+        <RadioGroup>
           <SelectableShape
-            key={choice.id}
-            title={choice.name}
-            detail={choice.detail}
-            selected={state.settings.override === choice.id}
+            title="None"
+            detail="The usual rules apply."
+            selected={!state.settings.override}
             onPress={() => {
-              actions.setOverride(choice.id);
+              actions.setOverride(undefined);
               setOverrideOpen(false);
             }}
           />
-        ))}
+          {OVERRIDE_CHOICES.map((choice) => (
+            <SelectableShape
+              key={choice.id}
+              title={choice.name}
+              detail={choice.detail}
+              selected={state.settings.override === choice.id}
+              onPress={() => {
+                actions.setOverride(choice.id);
+                setOverrideOpen(false);
+              }}
+            />
+          ))}
+        </RadioGroup>
         <View style={styles.sheetSpacer} />
       </Sheet>
     </View>

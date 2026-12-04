@@ -32,18 +32,13 @@ import Animated, {
 import { exitMs } from '../theme/motion';
 import { spring } from '../theme/springs';
 import { colors, radii, sizes, spacing } from '../theme/tokens';
-import { type as typeScale } from '../theme/typography';
+import { type as typeScale, labelTravel } from '../theme/typography';
 import { Glyph } from './Glyph';
 import { Text } from './Text';
 
 /**
- * How far the label travels when it leaves the placeholder's place.
- *
- * The field is 56 tall and the label ends up against the top edge, small,
- * with the text below it in the middle.
+ * The field.
  */
-const LABEL_LIFT = 18;
-
 export interface InputProps extends Omit<TextInputProps, 'style'> {
   label: string;
   /**
@@ -87,6 +82,9 @@ export function Input({
   // Whether the field holds something. A controlled field is read from its
   // value; an uncontrolled one is remembered as it is typed.
   const [edited, setEdited] = useState(false);
+  // The system font size. The field grows with it, so the text never has to
+  // fight the label for the same 56 dp.
+  const { fontScale } = useWindowDimensions();
 
   const controlled = typeof rest.value === 'string' ? rest.value.length > 0 : Boolean(rest.value);
   const hasValue = controlled || edited;
@@ -99,11 +97,20 @@ export function Input({
   // The letter's label is a heading. Only the ordinary field floats.
   const floating = !onBone;
 
+  // The field is 56 tall and grows with the system font size. A container's
+  // height is in dp and does not scale by itself, so the field is sized here
+  // instead of being clipped (design.md 21.10).
+  const fieldHeight = Math.max(sizes.inputHeight, sizes.inputHeight * fontScale);
+
   const lift = useSharedValue(floating && hasValue ? 1 : 0);
+  const travel = labelTravel(fontScale);
 
   const animatedLabel = useAnimatedStyle(() => ({
-    transform: [{ translateY: -lift.value * LABEL_LIFT }, { scale: 1 - lift.value * 0.2 }],
-    color: interpolateColor(lift.value, [0, 1], [colors['text-3'], colors['text-2']]),
+    transform: [{ translateY: -lift.value * travel }, { scale: 1 - lift.value * 0.2 }],
+    // design.md 17 — the label is the placeholder text, so it is text: it
+    // has to reach the contrast body text needs on the field's own surface.
+    // It brightens when the field is focused, the way the caret does.
+    color: interpolateColor(lift.value, [0, 1], [colors['text-2'], colors['text-1']]),
   }));
 
   const handleFocus = () => {
@@ -141,6 +148,7 @@ export function Input({
           paddingHorizontal: isLetterPage ? 0 : spacing.x4,
           paddingTop: isLetterPage ? 0 : isLetter ? spacing.x4 : 0,
         },
+        floating ? { minHeight: fieldHeight } : null,
         style,
       ]}
     >
@@ -171,7 +179,9 @@ export function Input({
         onBlur={handleBlur}
         onChangeText={handleChangeText}
         multiline={rest.multiline ?? onBone}
-        placeholderTextColor={onBone ? colors['text-2'] : colors['text-3']}
+        // The placeholder is text, so it is read at the tone text is read
+        // at. On the letter's bone panel the dark ink is the readable one.
+        placeholderTextColor={onBone ? colors.ink : colors['text-2']}
         selectionColor={colors.ember}
         cursorColor={colors.ember}
         style={[
@@ -185,8 +195,9 @@ export function Input({
             lineHeight: onBone ? typeScale['body-l'].lineHeight : typeScale.body.lineHeight,
             color: onBone ? colors.ink : colors['text-1'],
             // design.md 13.5 — the field is 56 tall and grows when it holds
-            // more than one line.
-            minHeight: isLetter ? 180 : isLetterPage ? 220 : sizes.inputHeight,
+            // more than one line. It also grows with the system font size,
+            // so the text is never cut off.
+            minHeight: isLetter ? 180 : isLetterPage ? 220 : fieldHeight,
             textAlignVertical: onBone ? 'top' : 'center',
           },
           inputStyle,
@@ -216,6 +227,13 @@ export interface SheetProps {
    * cannot dismiss. A sheet that scrolls keeps every control reachable.
    */
   scroll?: boolean;
+  /**
+   * What the close action is called.
+   *
+   * design.md 17 — the name of a control says what it does. A sheet that
+   * skips a question is not "Close", it is "Skip".
+   */
+  closeLabel?: string;
 }
 
 /**
@@ -230,7 +248,15 @@ export interface SheetProps {
  * let the platform fade the whole modal in: a hard fade of a card that is
  * supposed to rise.
  */
-export function Sheet({ visible, onClose, children, onBack, title, scroll }: SheetProps): React.ReactElement {
+export function Sheet({
+  visible,
+  onClose,
+  children,
+  onBack,
+  title,
+  scroll,
+  closeLabel = 'Close',
+}: SheetProps): React.ReactElement {
   // The modal is only taken off the screen once the sheet has left it.
   const [shown, setShown] = useState(visible);
   const lift = useSharedValue(visible ? 0 : 1);
@@ -268,7 +294,19 @@ export function Sheet({ visible, onClose, children, onBack, title, scroll }: She
           touch. */}
       <GestureHandlerRootView style={styles.backdrop}>
         <Animated.View style={[styles.scrim, scrimStyle]} pointerEvents="none" />
-        <Pressable style={styles.backdropFill} onPress={onClose} accessibilityLabel="Close" />
+        {/*
+          The scrim is a tap target for the finger and nothing else. It
+          covers the whole screen, so a screen reader that walked into it
+          would find one enormous invisible "Close" button and nothing
+          else. It is not read; the sheet's own close action is (design.md
+          17).
+        */}
+        <Pressable
+          style={styles.backdropFill}
+          onPress={onClose}
+          accessible={false}
+          importantForAccessibility="no"
+        />
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.sheetWrapper}
@@ -289,7 +327,7 @@ export function Sheet({ visible, onClose, children, onBack, title, scroll }: She
               ) : (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Close"
+                  accessibilityLabel={closeLabel}
                   onPress={onClose}
                   hitSlop={12}
                   style={styles.sheetButton}

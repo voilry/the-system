@@ -30,7 +30,7 @@ import { clearPendingUnlock, markPlanRevealShown } from '../src/engine/world';
 import { useAppLifecycle } from '../src/hooks/useAppLifecycle';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
-import { type as typeScale } from '../src/theme/typography';
+import { typeHeight } from '../src/theme/typography';
 
 /**
  * How long after the day opens the Plan reveal still plays.
@@ -53,7 +53,7 @@ const CARD_DWELL_MS = 45_000;
 
 export default function SpaceScreen(): React.ReactElement {
   const { state, actions, ready, update } = useStore();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const [context, setContext] = useState<string | undefined>(undefined);
   // The date the plan was last asked for. One attempt per day.
@@ -214,7 +214,10 @@ export default function SpaceScreen(): React.ReactElement {
       </View>
 
       <View style={styles.center}>
-        <RollingText text={view.line} style={styles.lineSlot} />
+        <RollingText
+          text={view.line}
+          style={[styles.lineSlot, { height: typeHeight('display-l', 2, fontScale) }]}
+        />
 
         <GestureDetector gesture={swipeUp}>
           <View style={styles.coreSlot}>
@@ -297,8 +300,9 @@ const styles = StyleSheet.create({
   lineSlot: {
     maxWidth: 320,
     // The line has room for two lines whether it uses one or two, so the
-    // Core never moves when the words change.
-    height: typeScale['display-l'].lineHeight * 2,
+    // Core never moves when the words change. The height is set from the
+    // type scale and the system font size, so the second line is not cut
+    // off at 130% (design.md 21.10).
     justifyContent: 'flex-end',
   },
   coreSlot: {

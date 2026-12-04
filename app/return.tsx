@@ -73,9 +73,15 @@ export default function ReturnScreen(): React.ReactElement {
       <View style={styles.body}>
         {ready ? (
           <Rise style={styles.headline}>
-            <Text variant="display-l" align="center">
-              {planning ? 'Planning.' : hasMissed ? `${missedCount} days missed.` : 'The next day.'}
-            </Text>
+            {/*
+              design.md 17 — the line changes while the screen waits for the
+              plan, and a screen reader has to hear it when it changes.
+            */}
+            <View accessible accessibilityLiveRegion="polite" accessibilityRole="text">
+              <Text variant="display-l" align="center">
+                {planning ? 'Planning.' : hasMissed ? `${missedCount} days missed.` : 'The next day.'}
+              </Text>
+            </View>
           </Rise>
         ) : null}
 

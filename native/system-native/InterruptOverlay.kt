@@ -98,6 +98,9 @@ class InterruptOverlay(
                         dp(1),
                     ).apply { bottomMargin = dp(32) }
                 setBackgroundColor(COLOR_EMBER)
+                // design.md 17 — the rule is decoration. A screen reader has
+                // nothing to say about a line that only marks a place.
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             },
         )
 
@@ -142,6 +145,10 @@ class InterruptOverlay(
         )
 
         return FrameLayout(context).apply {
+            // design.md 17 — the overlay is its own window, so it has to
+            // tell the system that its contents are worth reading. Without
+            // this the screen reader walks straight past the takeover.
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             addView(
                 column,
                 FrameLayout.LayoutParams(

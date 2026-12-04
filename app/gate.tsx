@@ -22,6 +22,7 @@ import { Core } from '../src/components/core/Core';
 import { useReducedMotion } from '../src/hooks/useReducedMotion';
 import { Glyph } from '../src/components/Glyph';
 import { Moment } from '../src/components/Moment';
+import { Progress } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { GATE_ODDS, PITY_THRESHOLD } from '../src/engine/budgets';
 import { pityProgress } from '../src/engine/gates';
@@ -233,9 +234,16 @@ export default function GateScreen(): React.ReactElement {
           </Pressable>
         </View>
 
-        <View style={styles.pityTrack}>
-          <View style={[styles.pityFill, { width: `${Math.round(progress * 100)}%` }]} />
-        </View>
+        {/*
+          design.md 13.8 — progress is a thick pill track, at least 12dp
+          tall, and never a hairline bar. The shared Progress is that track,
+          and it carries the value for a screen reader as well (design.md
+          17): the pity count is the line, the bar is how far along it is.
+        */}
+        <Progress
+          value={progress}
+          accessibilityLabel={`Pity ${state.economy.pityCount} of ${PITY_THRESHOLD}`}
+        />
 
         {showOdds ? (
           <View style={styles.odds}>
@@ -347,16 +355,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  pityTrack: {
-    height: 6,
-    borderRadius: radii['r-full'],
-    backgroundColor: colors['surface-2'],
-    overflow: 'hidden',
-  },
-  pityFill: {
-    height: '100%',
-    backgroundColor: colors['surface-3'],
-  },
   odds: {
     gap: spacing.x2,
   },
@@ -374,7 +372,10 @@ const styles = StyleSheet.create({
   },
   rarityPill: {
     paddingHorizontal: spacing.x3,
-    height: 30,
+    // design.md 21.10 — the rarity label scales with the system font size,
+    // so the pill grows instead of cutting the word off.
+    minHeight: 30,
+    paddingVertical: spacing.x1,
     justifyContent: 'center',
     borderRadius: radii['r-full'],
     backgroundColor: colors['surface-1'],

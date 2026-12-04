@@ -39,7 +39,14 @@ export default function YouScreen(): React.ReactElement {
             state="idle"
             rank={state.economy.rank}
             size={Math.round(width * 0.38)}
-            accessibilityLabel={`Rank ${state.economy.rank}, level ${state.economy.level}`}
+            // design.md 17 — the Core is one accessible element and its label
+            // describes the state. The level's progress is part of that
+            // state: the line under it is a caption, and a caption is not
+            // what a screen reader reads out.
+            //
+            // design.md 22.3 — the rank is the Core's shape, not a badge or a
+            // level bar, so there is no bar here. The words carry it.
+            accessibilityLabel={`Rank ${state.economy.rank}, level ${state.economy.level}, ${progress.into} of ${progress.needed} xp`}
           />
           <View style={styles.headerText}>
             <Text variant="display-l" color={colors.ember}>

@@ -137,22 +137,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.x6,
+    // design.md 21.10 — the label scales with the system font size, so the
+    // button has room for the label at any size. A fixed height would cut
+    // the label off at 130%.
+    paddingVertical: spacing.x2,
     overflow: 'hidden',
   },
   fullWidth: {
     width: '100%',
   },
   primary: {
-    height: sizes.primaryHeight,
+    minHeight: sizes.primaryHeight,
   },
   system: {
-    height: sizes.primaryHeight,
+    minHeight: sizes.primaryHeight,
   },
   secondary: {
-    height: sizes.secondaryHeight,
+    minHeight: sizes.secondaryHeight,
   },
   quiet: {
-    height: sizes.touchMin,
+    minHeight: sizes.touchMin,
     paddingHorizontal: spacing.x2,
   },
   disabled: {

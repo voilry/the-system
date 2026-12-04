@@ -190,9 +190,17 @@ function RankRow({
             <Glyph name="grip" size={20} color={colors['text-3']} />
           </Animated.View>
           <View style={styles.labelWrap}>
-            <Text variant="body-l">{label}</Text>
+            {/* One line, always. The rows are laid out on a fixed pitch so
+                the drag can be measured, so a label that wrapped would
+                overlap the row below it (design.md 21.10, readable at 130%
+                font scale). */}
+            <Text variant="body-l" numberOfLines={1}>
+              {label}
+            </Text>
           </View>
-          <Text variant="title" color={colors['text-3']}>
+          {/* The place is information, not decoration: it is read in the tone
+              text is read in on this surface (design.md 17). */}
+          <Text variant="title" color={colors['text-2']}>
             {rank}
           </Text>
         </Animated.View>

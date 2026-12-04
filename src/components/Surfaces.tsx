@@ -30,12 +30,24 @@ import { Text } from './Text';
 
 export type ChipTone = 'neutral' | 'selected' | 'stakes' | 'reward' | 'rarity';
 
+/**
+ * How the chip is announced.
+ *
+ * A chip that picks one of several things is a radio; a chip that turns
+ * something on is a checkbox. A screen reader says "selected" for a button,
+ * which is not the same word as "checked", and design.md 17 asks for the
+ * state to be described rather than decorated.
+ */
+export type ChipRole = 'button' | 'radio' | 'checkbox';
+
 export interface ChipProps {
   label: string;
   tone?: ChipTone;
   onPress?: () => void;
   selected?: boolean;
   glyph?: GlyphName;
+  /** How the chip is announced. */
+  role?: ChipRole;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -45,6 +57,7 @@ export function Chip({
   onPress,
   selected = false,
   glyph,
+  role = 'button',
   style,
 }: ChipProps): React.ReactElement {
   const palette = chipTone(tone, selected);
@@ -61,8 +74,8 @@ export function Chip({
 
   return (
     <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityRole={role}
+      accessibilityState={role === 'button' ? { selected } : { checked: selected }}
       // The chip is a small pill, but a tap target is never smaller than
       // 48dp (design.md 17). The hit area grows; the pill does not.
       hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
@@ -244,6 +257,13 @@ export interface ProgressProps {
   tone?: 'ember' | 'sage' | 'bone';
   height?: number;
   style?: StyleProp<ViewStyle>;
+  /**
+   * What the bar is showing.
+   *
+   * design.md 17 — a screen-reader label describes the state. A bar with no
+   * name is a shape.
+   */
+  accessibilityLabel?: string;
 }
 
 export function Progress({
@@ -251,6 +271,7 @@ export function Progress({
   tone = 'ember',
   height = sizes.progressTrack,
   style,
+  accessibilityLabel,
 }: ProgressProps): React.ReactElement {
   const clamped = Math.max(0, Math.min(1, value));
   const width = useSharedValue(clamped);
@@ -266,7 +287,14 @@ export function Progress({
   const fill = tone === 'sage' ? colors.sage : tone === 'bone' ? colors.bone : colors.ember;
 
   return (
-    <View style={[styles.track, { height, borderRadius: radii['r-full'] }, style]}>
+    <View
+      style={[styles.track, { height, borderRadius: radii['r-full'] }, style]}
+      // design.md 17 — the bar tells a screen reader how far along it is.
+      accessible={Boolean(accessibilityLabel)}
+      accessibilityRole="progressbar"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(clamped * 100) }}
+    >
       <Animated.View
         style={[styles.trackFill, { backgroundColor: fill, borderRadius: radii['r-full'] }, animatedStyle]}
       />
@@ -429,11 +457,44 @@ export function Notice({
     tone === 'reward' ? colors['on-ember-container'] : tone === 'stakes' ? colors['on-clay-container'] : colors['text-1'];
 
   return (
-    <Animated.View style={[styles.notice, { backgroundColor: background }, animatedStyle]} pointerEvents="none">
+    <Animated.View
+      style={[styles.notice, { backgroundColor: background }, animatedStyle]}
+      pointerEvents="none"
+      // design.md 17 — a screen reader has to hear it. The notice is the
+      // only thing that says the purchase went through, and a confirmation
+      // nobody hears is not a confirmation.
+      accessibilityLiveRegion="polite"
+      accessibilityRole="text"
+      accessible
+    >
       <Text variant="label" color={text}>
         {message}
       </Text>
     </Animated.View>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Radio group
+ * ------------------------------------------------------------------ */
+
+/**
+ * A set of choices where only one can be picked.
+ *
+ * design.md 17 — a screen reader says "one of three" when the choices are
+ * a group, and it only knows that from the parent. A column of radios with
+ * no group around it is a column of radios that could all be on.
+ */
+export interface RadioGroupProps {
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+}
+
+export function RadioGroup({ children, style }: RadioGroupProps): React.ReactElement {
+  return (
+    <View accessibilityRole="radiogroup" style={style}>
+      {children}
+    </View>
   );
 }
 
@@ -463,7 +524,9 @@ export function SelectableShape({
   return (
     <Pressable
       accessibilityRole="radio"
-      accessibilityState={{ selected }}
+      // design.md 17 — a radio says "checked". "Selected" is the word a
+      // button uses, and this is one of several, not a thing that is on.
+      accessibilityState={{ checked: selected }}
       onPressIn={() => {
         scale.value = withSpring(pressScale, spring('spatial-fast'));
       }}
@@ -499,7 +562,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.x2,
     paddingHorizontal: spacing.x3,
-    height: 34,
+    // design.md 21.10 — the label scales with the system font size, so the
+    // chip grows instead of cutting the label off at 130%.
+    minHeight: 34,
+    paddingVertical: spacing.x1,
     borderRadius: radii['r-full'],
   },
   currency: {

@@ -164,7 +164,14 @@ export default function MarketScreen(): React.ReactElement {
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
         {tab === 'gates' ? (
-          <Pressable accessibilityRole="button" onPress={() => router.push('/gate')} style={styles.gateRow}>
+          <Pressable
+            accessibilityRole="button"
+            // design.md 17 — the row is named and its state is given with
+            // it: the Gate and how many keys are on the shelf.
+            accessibilityLabel={`Gate, ${state.economy.keys} keys`}
+            onPress={() => router.push('/gate')}
+            style={styles.gateRow}
+          >
             <Glyph name="key" size={24} color={colors.ember} />
             <View style={styles.rowText}>
               <Text variant="title">Gate</Text>
