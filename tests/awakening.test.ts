@@ -104,6 +104,37 @@ describe('the awakening distillation', () => {
     expect(state.stats[0]?.evidence).toBe('finished runs');
   });
 
+  it('does not invent a wall of lore', () => {
+    // plan.md 7.5 — "Start with about 3 stats... Left alone, the AI would
+    // invent 15 stats and a wall of lore." The Awakening is the one
+    // distillation that starts the world, so the number is code's.
+    const stats = Array.from({ length: 12 }, (_, index) => ({
+      id: `s${index}`,
+      name: `Stat ${index}`,
+      value: index,
+      evidence: 'because',
+    }));
+    const state = applyAwakening(createWorld(NOW), output({ stats }), NOW);
+    expect(state.stats).toHaveLength(PLAN_LIMITS.initialStats);
+  });
+
+  it('still moves a stat it already knows', () => {
+    // The cap is on new stats. A stat the world already holds may move.
+    const before = createWorld(NOW);
+    before.stats = [
+      { id: 'runs', name: 'Runs', value: 3, evidence: 'finished runs', delta: 1, history: [0, 1, 3] },
+    ];
+    const stats = Array.from({ length: 6 }, (_, index) => ({
+      id: index === 0 ? 'runs' : `s${index}`,
+      name: index === 0 ? 'Runs' : `Stat ${index}`,
+      value: index === 0 ? 9 : index,
+      evidence: 'because',
+    }));
+    const state = applyAwakening(before, output({ stats }), NOW);
+    expect(state.stats.find((stat) => stat.id === 'runs')?.value).toBe(9);
+    expect(state.stats).toHaveLength(PLAN_LIMITS.initialStats);
+  });
+
   it('drops a stat that names no evidence', () => {
     const state = applyAwakening(
       createWorld(NOW),

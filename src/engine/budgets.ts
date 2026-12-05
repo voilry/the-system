@@ -40,6 +40,15 @@ export const PLAN_LIMITS = {
   maxMidDayWakesPerDay: 2,
   /** plan.md 7.5 restraint: start with about 3 stats, add at most one per week. */
   maxStats: 12,
+  /**
+   * How many stats the Awakening may introduce.
+   *
+   * plan.md 7.5: "Start with about 3 stats, add at most one per week, and
+   * only when observed behavior earns it. Left alone, the AI would invent 15
+   * stats and a wall of lore." The first distillation is the one that would
+   * invent fifteen, so the number is code's.
+   */
+  initialStats: 3,
   /** plan.md 9.4 set size is capped at about 6 to 12 items. */
   minSetSize: 6,
   maxSetSize: 12,
@@ -85,16 +94,66 @@ export const TWO_MINUTE_TARGET_MINUTES = 2;
  * Economy (plan.md 9) — code owns the curve, ceilings and odds.
  * ------------------------------------------------------------------ */
 
+/** The first level costs this much XP. */
+export const LEVEL_CURVE_BASE = 120;
+
+/** Every level costs this much more than the one before it. */
+export const LEVEL_CURVE_GROWTH = 1.35;
+
+/**
+ * The most a level may cost.
+ *
+ * The curve is exponential, so without a ceiling the numbers stop being
+ * exact long before the levels do: the hundredth level would need more XP
+ * than a 64-bit integer can hold, and the level count would freeze while
+ * the XP kept climbing. The ceiling keeps both honest. Past it every level
+ * costs the same, and the levels never stop counting.
+ */
+export const MAX_LEVEL_COST = 1_000_000;
+
 /** XP required to advance from `level` to `level + 1`. */
 export function xpForLevel(level: number): number {
-  const base = 120;
-  const growth = 1.35;
-  return Math.round(base * Math.pow(growth, Math.max(0, level - 1)));
+  const raw = Math.round(
+    LEVEL_CURVE_BASE * Math.pow(LEVEL_CURVE_GROWTH, Math.max(0, level - 1)),
+  );
+  return Math.min(raw, MAX_LEVEL_COST);
 }
 
-/** Level thresholds come from the code curve, not the AI. */
-export const LEVEL_CURVE = Array.from({ length: 100 }, (_, i) => xpForLevel(i + 1));
+/**
+ * The level where the cost of a level stops growing.
+ *
+ * Everything below it follows the curve. Everything above it costs the same,
+ * so the totals keep going in a straight line and stay exact.
+ */
+export const LEVEL_COST_CAP_LEVEL = (() => {
+  for (let level = 1; level < 10_000; level += 1) {
+    const raw = Math.round(LEVEL_CURVE_BASE * Math.pow(LEVEL_CURVE_GROWTH, level - 1));
+    if (raw >= MAX_LEVEL_COST) return level;
+  }
+  return 1;
+})();
 
+/**
+ * The XP needed to reach each level, up to the cap.
+ *
+ * `LEVEL_CURVE_TOTALS[level - 1]` is the XP at that level. Past the cap the
+ * totals keep going in a straight line, one ceiling per level.
+ */
+export const LEVEL_CURVE_TOTALS: number[] = (() => {
+  const totals: number[] = [0];
+  for (let level = 1; level < LEVEL_COST_CAP_LEVEL; level += 1) {
+    const last = totals[totals.length - 1] ?? 0;
+    totals.push(last + xpForLevel(level));
+  }
+  return totals;
+})();
+
+/**
+ * The thresholds of the ranks, in levels.
+ *
+ * The levels come from the curve above, not from the AI, and the curve has
+ * no end: a rank is a milestone the user can still reach.
+ */
 export const RANK_THRESHOLDS = [
   { rank: 'E', level: 1 },
   { rank: 'D', level: 4 },
@@ -304,6 +363,31 @@ export const SAFETY_FLOOR = {
   injuryPhrases: ['through the pain', 'ignore the pain', 'push through injury', 'despite the injury', 'sore anyway'],
   /** Fitness quests are blocked outright while an injury is reported. */
   injurySensitiveUnits: ['km', 'miles', 'reps', 'burpees', 'push-ups', 'sprints', 'kg'],
+} as const;
+
+/* ------------------------------------------------------------------ *
+ * Classes (plan.md 7.5 and 14.4)
+ * ------------------------------------------------------------------ */
+
+/**
+ * A class change is a gated act.
+ *
+ * plan.md 7.5: "Class changes are gated events that the System decides the
+ * user is ready for." The System proposes it in the weekly review; code
+ * decides whether the world is ready for it. A class is identity, so it does
+ * not turn over every week, and it is not handed over without evidence.
+ */
+export const CLASS_CHANGE_RULES = {
+  /** The days that have to pass between two classes. */
+  cooldownDays: 7,
+  /**
+   * The cleared quests that have to stand behind a *new* class.
+   *
+   * The first class is free: the world has no class yet, and the review that
+   * proposes it is already a week of evidence. Every class after that has to
+   * be paid for by work the user did since the last one.
+   */
+  evidenceQuests: 10,
 } as const;
 
 /* ------------------------------------------------------------------ *

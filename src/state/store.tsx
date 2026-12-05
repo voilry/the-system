@@ -57,6 +57,8 @@ import {
   pullGate,
   buyMarketItem,
   acceptQuest,
+  classChangeGate,
+  classIdOf,
   skipQuestion,
   spendDayBudget,
   startQuest,
@@ -506,7 +508,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         });
         if (result.ok && result.output) {
           const output = result.output as unknown as WeeklyReviewOutput;
+          // plan.md 14.4 — a class change is a gated act. The gate is asked
+          // before the review is applied, so a refusal is a signal the app
+          // records and the user can see in the event log.
+          const gate = output.class
+            ? classChangeGate(stateRef.current, classIdOf(output.class), today)
+            : undefined;
           update((previous) => applyWeeklyReview(previous, output, today));
+          if (output.class && gate && !gate.ok) {
+            update((previous) =>
+              noteSignal(previous, 'class_change_refused', gate.reason ?? 'The class change was refused', Date.now()),
+            );
+          }
           // The review rewrites the patterns and notes to self. The titles
           // and the class it awarded are the world's own list now, and the
           // mirror effect writes them down.

@@ -167,6 +167,27 @@ export function setsFromPool(pool: GatePoolItem[]): CodexSet[] {
 }
 
 /**
+ * Merge a set the AI named into a set the world already knows.
+ *
+ * plan.md 12.3: the world bible holds the sets "to prevent renaming,
+ * forgetting and contradiction". So an authored name stays, a size only
+ * grows (a smaller one would let a set of six be "finished" at three and
+ * pay its title early), and the completion line may be sharpened but never
+ * emptied.
+ */
+export function mergeCodexSet(existing: CodexSet, incoming: CodexSet): CodexSet {
+  return {
+    ...existing,
+    name: existing.authored ? existing.name : incoming.name,
+    theme: existing.authored ? existing.theme : incoming.theme,
+    size: Math.max(existing.size, incoming.size),
+    completionReward: incoming.completionReward.trim() || existing.completionReward,
+    // A set with a name of its own is authored from here on.
+    authored: existing.authored === true || incoming.name.trim().length > 0,
+  };
+}
+
+/**
  * Merge the sets the pool implies into the sets the world already knows.
  *
  * The weekly review may award a set with a name and a theme of its own

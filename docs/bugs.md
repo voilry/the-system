@@ -485,6 +485,12 @@ the history survives context loss.*
 | B-469 | engine/economy | The streak shield's rule lived in two places, and one never ran | Fixed |
 | B-470 | engine/market | The market module carried a second, unused copy of the effect rule | Fixed |
 | B-471 | engine/gates | The set completion reward was promised every week and never paid | Fixed |
+| B-472 | engine/economy | The level curve froze at 101 and the progress line went stale | Fixed |
+| B-473 | ai/prompts | The frozen prompt named tools the app does not have | Fixed |
+| B-474 | engine/economy | The weekly cap comment described a rule the code does not follow | Fixed |
+| B-475 | engine/world | A class change was not gated at all | Fixed |
+| B-476 | engine/world | A review could shrink a set, blank its line and rename it | Fixed |
+| B-477 | engine/world | The Awakening could invent a wall of lore | Fixed |
 
 ---
 
@@ -11815,3 +11821,229 @@ review and from a finished set all land in the same place.
 every entry of it is won, the title is granted when it happens, the title
 is granted once, it waits for its window, and a set that still owes entries
 is not finished.
+
+---
+
+## B-472 — The level curve froze at 101 and the progress line went stale
+
+**File:** `src/engine/budgets.ts`, `src/engine/economy.ts`, `app/you.tsx`
+**Status:** Fixed
+
+**Symptom.** The level curve was a table of a hundred entries. Past it the
+level stopped counting: `levelForXp` walked the table and gave up at 101, no
+matter how much XP the user earned. The XP floor stopped rising with it, so
+the floor a penalty may not cut through froze at the same place.
+
+The visible symptom was the line under the Core on the You screen. At level
+101 and beyond it read "12,340 of 972,360 xp" — more progress than the level
+needed, because `levelProgress` fell back to the last row of the table for
+the cost while the XP kept climbing past it. The screen said the user had
+earned more XP than the level could hold.
+
+**Root cause.** The curve was a fixed table and the level maths read the
+table's *length* as the world's highest level. The exponential curve also
+outgrows the table: the hundredth level would need more XP than a 64-bit
+integer holds, so the table was the only thing keeping the numbers finite —
+and it kept them finite by stopping the level count.
+
+**Fix.** The curve is a function with a ceiling, and the level maths reads
+the function, not a table. The cost of a level still grows by 1.35 every
+level, but it stops at a million XP, so the totals stay exact and the levels
+never stop counting. Past the cap every level costs the same and the totals
+go in a straight line.
+
+`xpAtLevel` and `levelForXp` are now closed-form over that curve: the
+totals up to the cap are a table, past it the levels are a line. The level
+of a large XP pool is found with a binary search, so a pool of a billion XP
+costs the same as a pool of a hundred.
+
+The old hundred-entry table is gone from the module. Nothing read it, and
+leaving it there would have invited the next reader to trust a table again.
+
+**Verification.** `tests/economy.test.ts` — the level keeps counting long
+past the old cap, the level floor keeps rising with the level, the progress
+line always fits inside the level it names, the cost of a level is capped,
+and the level of a level of XP round-trips for levels on both sides of the
+cap.
+
+---
+
+## B-473 — The frozen prompt named tools the app does not have
+
+**File:** `src/ai/prompts/frozen.ts`, `src/memory/tools.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md 15 calls the frozen prompt "the product's core asset",
+and plan.md 14.4 gives it a tool contract to carry. The prompt carried one,
+written by hand:
+
+> Validated: submit a plan, propose a stat, set or class. Code checks bounds
+> and requires a prior read of the world bible.
+> Gated: interrupts, hidden quests, class changes.
+
+The app had no such tools. The tool layer has `proposeStat` and
+`proposeSet`; there is no plan-submit tool (the plan is the answer the model
+gives), no class tool, and no gated class change. The "prior read of the
+world bible" was never asked for either: the layer requires a prior read of
+*the file that is being written*, which is a different rule and a stricter
+one.
+
+So the prompt told the model about a contract the app did not have. A model
+that read it would reach for tools that do not exist, and the next person to
+read the prompt would believe the app had a plan-submit path and a class
+tool.
+
+**Root cause.** The contract was written twice — once as prose in the
+prompt, once as code in the tool layer — and nothing kept the two together.
+The prompt is the one text that is cached and sent unchanged, so it is also
+the one that ages worst.
+
+**Fix.** The contract lives in the tool layer now, next to the tools, and
+the prompt writes it out from there. The prompt cannot name a tool the app
+does not have, and it cannot leave one out.
+
+The tier rules were made true as well as accurate. The validated tier now
+says what code actually checks: a proposal is accepted only after the file
+it changes has been read. The gated tier names the gated acts the app has —
+an interrupt, a hidden quest, a question card, a mid-day wake and a class
+change (B-475) — and the class change is now a real gate.
+
+**Verification.** `tests/frozenPrompt.test.ts` — the contract names every
+tool the layer has and no tool it does not, every act in the contract is
+written into the prompt, the tiers keep their order, and the prompt no
+longer promises a read of a file no tool asks for.
+
+---
+
+## B-474 — The weekly cap comment described a rule the code does not follow
+
+**File:** `src/engine/economy.ts`
+**Status:** Fixed
+
+**Symptom.** The comment above the weekly cap said the cap is "a fraction of
+the banked totals as they stood at the start of the week, so the cap does
+not shrink as the loss is applied". The code measures it against the banked
+totals *as they stand now* plus what the week has already cut.
+
+The two are not the same. The code's number grows with what the user earns
+during the week: a user who banks 500 XP on Monday has a weekly room of 25%
+of 1,500, not of 1,000.
+
+**Root cause.** The comment was written for the rule the author remembered,
+and the code was written for the rule they wanted: a loss must not shrink
+the room the next loss has. The rule is right; the sentence above it was
+wrong, and a wrong comment above a money rule is a trap for whoever reads it
+next.
+
+**Fix.** The comment says what the code does: the cap is a fraction of the
+banked totals as they stand plus what the week has already taken, so a loss
+never shrinks the room the next loss has. The rule itself did not change —
+it was already the better one.
+
+**Verification.** The comment and the code were read side by side, and the
+existing penalty tests in `tests/economy.test.ts` (the weekly cap, the clean
+sheet on a new week) still hold.
+
+---
+
+## B-475 — A class change was not gated at all
+
+**File:** `src/engine/budgets.ts`, `src/engine/world.ts`, `src/state/store.tsx`, `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md 7.5: "Class changes are gated events that the System
+decides the user is ready for." plan.md 14.4 puts class changes in the
+gated tier, with budgets and cooldowns.
+
+Nothing gated them. The weekly review could return a class every week and
+the world took it every week: the user's class was replaced as soon as the
+model wrote a different name, and the unlock window played a moment for it
+every time. A class is identity — the one thing in the app that says what
+the user has become — and it turned over as often as the review wanted.
+
+**Root cause.** The review is the only thing that may award a class, and the
+review runs once a week, so the rule looked like it was already there. It
+was not: the weekly cadence is the model's schedule, not a gate.
+
+**Fix.** The class change is gated in code.
+
+The first class is free: the world has none, and the review that proposes
+one has already read a week of days. Every class after that waits out a
+cooldown of seven days and is paid for by at least ten cleared quests since
+the last one — a class that turns over too often is not identity, and one
+that no work stands behind is a decoration.
+
+The gate is asked before the review is applied, so a refusal is a signal
+the app records and the user can see in the event log. The same class
+proposed again does not restart the clock: only the description may be
+sharpened, and the day it was earned does not move. The review prompt
+teaches the gate, so the model proposes a class only when the week earned
+one.
+
+**Verification.** `tests/progression.test.ts` — the first class is granted,
+a change inside the cooldown is refused, a change with no work behind it is
+refused, a change with both is granted, the same class does not restart the
+clock, and the id of a class is derived the same way in the gate and in the
+world.
+
+---
+
+## B-476 — A review could shrink a set, blank its line and rename it
+
+**File:** `src/engine/world.ts`, `src/engine/gatePool.ts`, `src/engine/types.ts`, `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The weekly review writes the sets the world knows. The review
+replaced a set outright: `sets[index] = set`.
+
+Three things went wrong with that. A set's size is its contract — six to
+twelve entries — and a review that wrote six where the set held twelve
+shrank it, so the set could be "finished" early and pay its completion title
+early. A review that left `completionReward` empty (the schema allows it)
+replaced the line the finished set's title carries with nothing, so the
+title the user earned had no line to say. And a set the review had named
+could be renamed by a later review, which is exactly what plan.md 12.3 says
+the world bible exists to prevent.
+
+**Root cause.** The merge was an assignment where it had to be a merge. The
+pool merge in `gatePool.ts` already knew this — it only ever grows a size —
+but the review path had its own, older copy of the rule.
+
+**Fix.** One merge rule, in `mergeCodexSet`, used by both the review and the
+Awakening. A size only grows. A completion line may be sharpened but never
+emptied. An authored name and theme stay: a set carries a flag saying the
+AI named it, and once it does, the name is not up for renaming. A set the
+pool only implied may still be named by the first review that names it.
+
+**Verification.** `tests/progression.test.ts` — a review cannot shrink a
+set, cannot blank the line the finished set carries, cannot rename an
+authored set, and may name a set the pool only implied.
+
+---
+
+## B-477 — The Awakening could invent a wall of lore
+
+**File:** `src/engine/budgets.ts`, `src/engine/world.ts`, `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md 7.5: "Start with about 3 stats, add at most one per
+week, and only when observed behavior earns it. Left alone, the AI would
+invent 15 stats and a wall of lore."
+
+The weekly review was held to the rule in code: it may move every stat it
+names but introduce only one. The Awakening was not. It took every stat the
+model wrote — the schema allowed twelve — so the one distillation that
+starts the world was the one that could invent fifteen. The prompt said
+"about three" and nothing checked.
+
+**Root cause.** The rule was implemented where it was easiest to see (the
+weekly review) and left as a sentence where it was not (the Awakening).
+
+**Fix.** The number is code's: `PLAN_LIMITS.initialStats`. The Awakening
+introduces at most three stats, and only while the world holds fewer than
+three. A stat the world already holds may still move — the cap is on new
+stats, not on the ones that are earned. The prompt says the same number the
+code enforces.
+
+**Verification.** `tests/awakening.test.ts` — twelve stats come back and
+three are written down, and a stat the world already knows still moves.

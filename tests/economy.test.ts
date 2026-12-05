@@ -7,12 +7,20 @@ import {
   closeDayStreak,
   createEconomy,
   levelForXp,
+  levelProgress,
   missedDayPenalty,
   mulberry32,
   questStakesPenalty,
   rankForLevel,
   rollTier,
+  xpAtLevel,
 } from '../src/engine/economy';
+import {
+  LEVEL_COST_CAP_LEVEL,
+  LEVEL_CURVE_TOTALS,
+  MAX_LEVEL_COST,
+  xpForLevel,
+} from '../src/engine/budgets';
 import { purchase } from '../src/engine/market';
 
 describe('level and rank', () => {
@@ -24,6 +32,46 @@ describe('level and rank', () => {
   it('levels up as xp accumulates', () => {
     expect(levelForXp(120)).toBe(2);
     expect(levelForXp(120 + 162)).toBe(3);
+  });
+
+  it('keeps counting levels long past the old hundred-level cap', () => {
+    // The curve used to be a table of a hundred entries. Past it the level
+    // froze at 101 and the progress line read "900 of 120 xp".
+    const xp = xpAtLevel(150);
+    expect(levelForXp(xp)).toBe(150);
+    expect(levelForXp(xp + 1)).toBe(150);
+    expect(levelForXp(xpAtLevel(150) + xpForLevel(150))).toBe(151);
+  });
+
+  it('keeps the level floor rising with the level', () => {
+    // The floor is what a penalty may not cut through. A floor that stops
+    // rising lets a penalty take the XP the level was earned with.
+    expect(xpAtLevel(120)).toBeGreaterThan(xpAtLevel(101));
+    expect(xpAtLevel(101)).toBeGreaterThan(xpAtLevel(100));
+  });
+
+  it('reports progress that fits inside the level', () => {
+    for (const level of [1, 2, 31, 32, 60, 150]) {
+      const base = xpAtLevel(level);
+      const progress = levelProgress(base + 1);
+      expect(progress.level).toBe(level);
+      expect(progress.into).toBe(1);
+      expect(progress.into).toBeLessThan(progress.needed);
+      expect(progress.needed).toBe(xpForLevel(level));
+    }
+  });
+
+  it('caps the cost of a level so the totals stay exact', () => {
+    expect(xpForLevel(LEVEL_COST_CAP_LEVEL)).toBe(MAX_LEVEL_COST);
+    expect(xpForLevel(LEVEL_COST_CAP_LEVEL + 50)).toBe(MAX_LEVEL_COST);
+    expect(LEVEL_CURVE_TOTALS[0]).toBe(0);
+    expect(LEVEL_CURVE_TOTALS[1]).toBe(xpForLevel(1));
+  });
+
+  it('round-trips the level of a level of xp', () => {
+    for (const level of [1, 5, 20, LEVEL_COST_CAP_LEVEL, LEVEL_COST_CAP_LEVEL + 3, 200]) {
+      expect(levelForXp(xpAtLevel(level))).toBe(level);
+    }
   });
 
   it('raises the rank with the level', () => {

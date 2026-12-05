@@ -19,6 +19,7 @@ import {
   PRICE_BOUNDS,
   SAFETY_FLOOR,
   INTERRUPT_RULES,
+  CLASS_CHANGE_RULES,
 } from '../../engine/budgets';
 import { overrideRules } from '../../engine/overrides';
 import { phaseNote } from '../../engine/taper';
@@ -448,7 +449,7 @@ Output one JSON object:
   "handoff": "one or two lines for notes to self"
 }
 
-Rules: every stat declares the evidence that moves it. At most one new stat. A new set is between 6 and 12 entries. A class change is a gated act. The voice follows the persona. Ground every pattern in the evidence above.
+Rules: every stat declares the evidence that moves it. At most one new stat. A new set is between 6 and 12 entries. A set that already exists keeps the name and the size it was given, and the size only grows. A class change is a gated act: ${CLASS_CHANGE_RULES.cooldownDays} days have to pass between two classes, and ${CLASS_CHANGE_RULES.evidenceQuests} cleared quests have to stand behind the new one. Propose one only when the week earned it. The voice follows the persona. Ground every pattern in the evidence above.
 
 A finished set grants a title, and the title is named after the set: the completionReward is the line that title carries, one sentence about what finishing the set means for the user. It is not a description of the reward — code hands out the title itself.`;
 }
@@ -498,7 +499,7 @@ Output one JSON object:
   "handoff": "one or two lines for notes to self"
 }
 
-Rules: start with about three stats. Each stat declares the evidence that moves
+Rules: start with ${PLAN_LIMITS.initialStats} stats. Each stat declares the evidence that moves
 it. Confidence starts low. Do not invent lore the letter does not support. The
 first plans must work with almost no data.
 

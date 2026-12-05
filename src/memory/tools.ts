@@ -33,6 +33,51 @@ import { normalizeText } from '../engine/validator';
 
 export type ToolTier = 'free' | 'validated' | 'gated' | 'forbidden';
 
+/**
+ * One act of the contract.
+ *
+ * An act with a `tool` is a call this layer answers. An act without one is
+ * performed by the app itself: the plan is submitted by answering it, and
+ * the class is proposed by the weekly review.
+ */
+export interface ToolContractEntry {
+  /** The act, in the words the frozen prompt uses. */
+  name: string;
+  tier: ToolTier;
+  /** The method in this layer, when the act is a call. */
+  tool?: string;
+}
+
+/**
+ * The tool contract.
+ *
+ * plan.md 14.4 — the four tiers, and what lives in each. The frozen prompt
+ * writes this list out, so the list lives here, next to the tools
+ * themselves: a tier the prompt names and the layer does not have is a tool
+ * the model reaches for and the app refuses.
+ */
+export const TOOL_CONTRACT: ToolContractEntry[] = [
+  { name: 'read a file', tier: 'free', tool: 'readFile' },
+  { name: 'read the map', tier: 'free', tool: 'readMap' },
+  { name: 'write a note to yourself', tier: 'free', tool: 'writeNote' },
+  { name: 'patch a memory section', tier: 'free', tool: 'patchMemory' },
+  { name: 'search memory by meaning', tier: 'free', tool: 'searchMemory' },
+  { name: 'submit a plan', tier: 'validated' },
+  { name: 'propose a stat', tier: 'validated', tool: 'proposeStat' },
+  { name: 'propose a set', tier: 'validated', tool: 'proposeSet' },
+  { name: 'propose a class', tier: 'validated' },
+  { name: 'fire an interrupt', tier: 'gated', tool: 'fireInterrupt' },
+  { name: 'reveal a hidden quest', tier: 'gated', tool: 'revealHiddenQuest' },
+  { name: 'ask a question', tier: 'gated', tool: 'askQuestion' },
+  { name: 'wake the model mid-day', tier: 'gated', tool: 'requestMidDayWake' },
+  { name: 'change the class', tier: 'gated' },
+  {
+    name: 'edit core/, set XP, change odds, alter penalties, states, budgets or the safety floor',
+    tier: 'forbidden',
+    tool: 'forbidden',
+  },
+];
+
 export interface ToolResult {
   ok: boolean;
   output?: string;

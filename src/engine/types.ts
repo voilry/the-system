@@ -497,6 +497,14 @@ export interface CodexSet {
   /** How many entries this set holds. Code caps the size. */
   size: number;
   completionReward: string;
+  /**
+   * The AI named this set, so the name is not up for renaming.
+   *
+   * plan.md 12.3: the world bible holds the sets "to prevent renaming,
+   * forgetting and contradiction". A set the pool implies gets a name made
+   * of its id; a set the review authored keeps the name it was given.
+   */
+  authored?: boolean;
 }
 
 export interface InterruptRuntime {
@@ -533,7 +541,8 @@ export type SignalType =
   | 'user_message'
   | 'question_answered'
   | 'user_override_set'
-  | 'day_amended';
+  | 'day_amended'
+  | 'class_change_refused';
 
 export interface Signal {
   type: SignalType;

@@ -10,13 +10,16 @@
 
 import {
   DODGE_STAKE_STEP,
-  LEVEL_CURVE,
+  LEVEL_COST_CAP_LEVEL,
+  LEVEL_CURVE_TOTALS,
+  MAX_LEVEL_COST,
   MODE_RULES,
   QUEST_STAKE_WEEKLY_CAP,
   RANK_THRESHOLDS,
   ROLL_MULTIPLIER,
   ROLL_ODDS,
   STAKE_CEILINGS,
+  xpForLevel,
 } from './budgets';
 import type { EconomyState, IntensityMode, QuestReward, Rank, RollTier } from './types';
 
@@ -42,25 +45,31 @@ export function mulberry32(seed: number): Rng {
 
 /** Total XP needed to reach a level. */
 export function xpAtLevel(level: number): number {
-  let total = 0;
-  for (let i = 0; i < level - 1; i += 1) total += LEVEL_CURVE[i] ?? 0;
-  return total;
+  if (level <= LEVEL_COST_CAP_LEVEL) return LEVEL_CURVE_TOTALS[level - 1] ?? 0;
+  // Past the cap every level costs the same, so the totals go in a line.
+  const base = LEVEL_CURVE_TOTALS[LEVEL_COST_CAP_LEVEL - 1] ?? 0;
+  return base + (level - LEVEL_COST_CAP_LEVEL) * MAX_LEVEL_COST;
 }
 
 /** The level implied by a pool of XP. */
 export function levelForXp(xp: number): number {
-  let level = 1;
-  let remaining = xp;
-  for (let i = 0; i < LEVEL_CURVE.length; i += 1) {
-    const cost = LEVEL_CURVE[i] ?? Number.POSITIVE_INFINITY;
-    if (remaining >= cost) {
-      remaining -= cost;
-      level = i + 2;
-    } else {
-      break;
-    }
+  if (!Number.isFinite(xp) || xp <= 0) return 1;
+  const capBase = LEVEL_CURVE_TOTALS[LEVEL_COST_CAP_LEVEL - 1] ?? 0;
+  if (xp >= capBase) {
+    // Past the cap the levels are a straight line: one ceiling per level.
+    return LEVEL_COST_CAP_LEVEL + Math.floor((xp - capBase) / MAX_LEVEL_COST);
   }
-  return level;
+  // Below the cap the totals are a table, and the level is the last row the
+  // XP reaches. The search is a binary one, so a large pool of XP costs the
+  // same as a small one.
+  let low = 0;
+  let high = LEVEL_CURVE_TOTALS.length - 1;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if ((LEVEL_CURVE_TOTALS[mid] ?? 0) <= xp) low = mid;
+    else high = mid - 1;
+  }
+  return low + 1;
 }
 
 /** Rank is code-owned and follows the level. */
@@ -85,7 +94,7 @@ export function rankAtIndex(index: number): Rank {
 export function levelProgress(xp: number): { level: number; into: number; needed: number } {
   const level = levelForXp(xp);
   const into = xp - xpAtLevel(level);
-  const needed = LEVEL_CURVE[level - 1] ?? LEVEL_CURVE[LEVEL_CURVE.length - 1] ?? 1;
+  const needed = xpForLevel(level);
   return { level, into, needed: needed === 0 ? 1 : needed };
 }
 
@@ -237,8 +246,9 @@ export interface PenaltyInput {
 
 /**
  * Losses are percentage-based with a cap per day and a cap per week
- * (plan.md 8). The weekly cap is tracked against the value at the start of
- * the week, expressed as a fraction of the banked totals.
+ * (plan.md 8). The weekly cap is a fraction of the banked totals, measured
+ * against what is banked now plus what has already been cut this week, so a
+ * loss never shrinks the room the next loss has.
  *
  * The loss itself knows nothing about shields: a shield absorbs a *missed
  * day*, and that rule belongs to the missed day.
@@ -252,8 +262,9 @@ export function applyPenalty(economy: EconomyState, input: PenaltyInput): Penalt
     next = { ...next, weekKey: input.weekKey, weekXpLost: 0, weekGoldLost: 0 };
   }
 
-  // Weekly caps are a fraction of the banked totals as they stood at the
-  // start of the week, so the cap does not shrink as the loss is applied.
+  // The weekly cap is a fraction of the banked totals as they stand plus
+  // what the week has already taken, so the room left does not shrink as
+  // the loss is applied.
   const xpRoom = Math.max(
     0,
     Math.floor((next.bankedXp + next.weekXpLost) * input.weeklyCutCap) - next.weekXpLost,

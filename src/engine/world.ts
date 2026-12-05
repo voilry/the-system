@@ -9,6 +9,7 @@
 
 import {
   budgetLeft,
+  CLASS_CHANGE_RULES,
   CLOSED_PLAN_LIMIT,
   DAY_BUDGET_LIMITS,
   DAY_RULES,
@@ -39,7 +40,7 @@ import {
   type Rng,
 } from './economy';
 import { performPull, toCodexEntry, duplicateToShards, guaranteedPull, poolHasRareOrBetter, activeSetPool, completedSets, type GatePoolItem, type GatePullResult } from './gates';
-import { mergeCodexSets, mergeGatePool, setsFromPool, STARTER_GATE_POOL } from './gatePool';
+import { mergeCodexSets, mergeCodexSet, mergeGatePool, setsFromPool, STARTER_GATE_POOL } from './gatePool';
 import { overrideRules } from './overrides';
 import { bookIds, uniquePlanIds } from './planIds';
 import { purchase } from './market';
@@ -52,6 +53,7 @@ import {
 } from './stateMachines';
 import {
   addDays,
+  addDaysKey,
   clockToMinutes,
   computeExpiry,
   dateKey,
@@ -2546,9 +2548,19 @@ export function applyAwakening(
           delta: existing.delta,
           history: existing.history.length > 0 ? existing.history : [entry.value],
         };
-      } else {
-        stats.push(entry);
+        continue;
       }
+      /**
+       * plan.md 7.5 — "Start with about 3 stats... Left alone, the AI would
+       * invent 15 stats and a wall of lore."
+       *
+       * The Awakening is the one distillation that starts the world, so it
+       * is the one that would invent fifteen. Code holds the line: the
+       * first stats are three, and every stat after that is earned a week
+       * at a time by the review.
+       */
+      if (stats.length >= PLAN_LIMITS.initialStats) continue;
+      stats.push(entry);
     }
     next = { ...next, stats: stats.slice(0, PLAN_LIMITS.maxStats) };
   }
@@ -2577,8 +2589,14 @@ export function applyAwakening(
     const sets = [...next.codexSets];
     for (const set of output.sets) {
       const index = sets.findIndex((existing) => existing.id === set.id);
-      if (index >= 0) sets[index] = set;
-      else sets.push(set);
+      if (index < 0) {
+        // A set the AI named is its own: the name and the theme are authored.
+        sets.push({ ...set, authored: true });
+        continue;
+      }
+      const existing = sets[index];
+      if (!existing) continue;
+      sets[index] = mergeCodexSet(existing, set);
     }
     next = { ...next, codexSets: sets };
   }
@@ -2595,6 +2613,73 @@ export function applyAwakening(
     ...next,
     profile: { ...next.profile, distilledAt: now },
   };
+}
+
+/**
+ * The quests the user cleared since a day.
+ *
+ * A cleared quest is one that was completed or partly done. The count is
+ * the evidence behind a class change: the world does not swap the user's
+ * identity because a model wrote a sentence.
+ */
+export function clearedQuestsSince(state: WorldState, since: string): number {
+  let count = 0;
+  for (const day of state.history) {
+    if (day.date <= since) continue;
+    for (const quest of day.quests) {
+      if (quest.state === 'completed' || quest.state === 'partial') count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * The id a class proposal carries.
+ *
+ * A proposal may leave the id out and name the class instead. The id is
+ * derived the same way everywhere, so the gate and the world cannot disagree
+ * about which class is being asked for.
+ */
+export function classIdOf(proposal: { id?: string; name?: string }): string {
+  const id = proposal.id?.trim() ?? '';
+  if (id.length > 0) return id;
+  return (proposal.name ?? '').trim().toLowerCase().replace(/\s+/g, '-');
+}
+
+/**
+ * Is the world ready for a new class?
+ *
+ * plan.md 7.5: "Class changes are gated events that the System decides the
+ * user is ready for." The System proposes it in the weekly review; code
+ * decides whether the world is ready for it. A class is identity, so it does
+ * not turn over every week, and it is not handed over without evidence.
+ *
+ * The first class is free: the world has none yet, and the review that
+ * proposes it has already read a week of days. Every class after that waits
+ * out the cooldown and is paid for by work the user did since the last one.
+ */
+export function classChangeGate(
+  state: WorldState,
+  nextClassId: string,
+  today: string,
+): { ok: boolean; reason?: string } {
+  const current = state.profile.class;
+  if (!current) return { ok: true };
+  if (current.id === nextClassId) {
+    return { ok: false, reason: 'The user already holds this class.' };
+  }
+  const openOn = addDaysKey(current.earnedAt, CLASS_CHANGE_RULES.cooldownDays);
+  if (today < openOn) {
+    return { ok: false, reason: `A new class opens on ${openOn}.` };
+  }
+  const cleared = clearedQuestsSince(state, current.earnedAt);
+  if (cleared < CLASS_CHANGE_RULES.evidenceQuests) {
+    return {
+      ok: false,
+      reason: `A new class needs ${CLASS_CHANGE_RULES.evidenceQuests} cleared quests since the last one. There are ${cleared}.`,
+    };
+  }
+  return { ok: true };
 }
 
 /**
@@ -2671,29 +2756,49 @@ export function applyWeeklyReview(
   // plan.md 7.5 — a class is earned through behavior patterns, not given.
   // The review is the one thing that may award one.
   if (output.class && output.class.name.trim().length > 0) {
-    const entry: ClassEntry = {
-      id: output.class.id.trim() || output.class.name.trim().toLowerCase().replace(/\s+/g, '-'),
-      name: output.class.name.trim(),
-      description: output.class.description.trim(),
-      earnedAt: today,
-    };
-    // The same class again is not a new class. The window opens only when
-    // the class the user holds actually changes — and it queues behind the
-    // titles that are already waiting, it does not take their place.
-    const changed = next.profile.class?.id !== entry.id;
-    next = {
-      ...next,
-      profile: { ...next.profile, class: entry },
-    };
-    if (changed) next = queueUnlock(next, { kind: 'class', ...entry });
+    const id = classIdOf(output.class);
+    const name = output.class.name.trim();
+    const description = output.class.description.trim();
+    const current = next.profile.class;
+    if (!current) {
+      // The first class. The review has already read a week of days, so
+      // there is nothing left to wait for.
+      const entry: ClassEntry = { id, name, description, earnedAt: today };
+      next = { ...next, profile: { ...next.profile, class: entry } };
+      next = queueUnlock(next, { kind: 'class', ...entry });
+    } else if (current.id === id) {
+      // The same class again is not a new class. The description may come
+      // back sharper; the day it was earned does not move, because a model
+      // repeating itself must not restart the clock on the gate.
+      next = {
+        ...next,
+        profile: { ...next.profile, class: { ...current, name, description } },
+      };
+    } else {
+      // plan.md 14.4 — a class change is a gated act. The gate is code's: a
+      // class that turns over too often is not identity, and one that is not
+      // paid for with work is a decoration.
+      const gate = classChangeGate(next, id, today);
+      if (gate.ok) {
+        const entry: ClassEntry = { id, name, description, earnedAt: today };
+        next = { ...next, profile: { ...next.profile, class: entry } };
+        next = queueUnlock(next, { kind: 'class', ...entry });
+      }
+    }
   }
 
   if (output.sets && output.sets.length > 0) {
     const sets = [...next.codexSets];
     for (const set of output.sets) {
       const index = sets.findIndex((existing) => existing.id === set.id);
-      if (index >= 0) sets[index] = set;
-      else sets.push(set);
+      if (index < 0) {
+        // A set the AI named is its own: the name and the theme are authored.
+        sets.push({ ...set, authored: true });
+        continue;
+      }
+      const existing = sets[index];
+      if (!existing) continue;
+      sets[index] = mergeCodexSet(existing, set);
     }
     next = { ...next, codexSets: sets };
   }

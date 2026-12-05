@@ -21,6 +21,8 @@ import {
   activatePlan,
   applyWeeklyReview,
   buyMarketItem,
+  classChangeGate,
+  classIdOf,
   clearShownUnlock,
   createWorld,
   marketPurchaseReady,
@@ -30,6 +32,7 @@ import {
 } from '../src/engine/world';
 import type { MarketStockItem } from '../src/engine/types';
 import { mulberry32 } from '../src/engine/economy';
+import { CLASS_CHANGE_RULES } from '../src/engine/budgets';
 import { validPlan } from './fixtures';
 
 const NOW = Date.UTC(2026, 0, 1, 7, 0);
@@ -101,6 +104,251 @@ describe('the unlock window', () => {
       '2026-01-08',
     );
     expect(state.pendingUnlocks?.map((unlock) => unlock.kind)).toEqual(['title', 'class']);
+  });
+});
+
+describe('the class gate', () => {
+  /** A digest of a day with cleared quests in it. */
+  function day(date: string, cleared: number) {
+    return {
+      date,
+      dayType: 'normal' as const,
+      focus: 'A day',
+      focusNeed: 'health',
+      daysMissed: 0,
+      quests: Array.from({ length: cleared }, (_, index) => ({
+        questId: `q${index}`,
+        title: `Quest ${index}`,
+        needTag: 'health',
+        state: 'completed' as const,
+        predicted: 0.8,
+        actual: 1,
+      })),
+      dungeons: [],
+      rewards: { xp: 0, gold: 0, keys: 0 },
+      penalties: { xp: 0, gold: 0, rankDrop: false },
+    };
+  }
+
+  /** A world that already holds a class, earned on a day. */
+  function withClass(earnedAt: string, cleared = 0) {
+    return {
+      ...start(),
+      profile: {
+        ...start().profile,
+        class: { id: 'builder', name: 'Builder', description: 'Ships every week.', earnedAt },
+      },
+      history: [day('2026-01-02', cleared)],
+    };
+  }
+
+  it('gives the first class without a gate', () => {
+    // The world has no class yet, and the review that proposes one has
+    // already read a week of days.
+    const state = applyWeeklyReview(
+      start(),
+      { class: { id: 'builder', name: 'Builder', description: 'Ships every week.' } },
+      '2026-01-08',
+    );
+    expect(state.profile.class?.id).toBe('builder');
+    expect(state.pendingUnlocks?.map((unlock) => unlock.kind)).toEqual(['class']);
+  });
+
+  it('refuses a new class inside the cooldown', () => {
+    // plan.md 7.5 and 14.4 — a class change is a gated act. A class that
+    // turns over every week is not identity.
+    const state = withClass('2026-01-08');
+    const gate = classChangeGate(state, 'apprentice', '2026-01-10');
+    expect(gate.ok).toBe(false);
+    expect(gate.reason).toContain('2026-01-15');
+
+    const applied = applyWeeklyReview(
+      state,
+      { class: { id: 'apprentice', name: 'Apprentice', description: 'Still learning.' } },
+      '2026-01-10',
+    );
+    expect(applied.profile.class?.id).toBe('builder');
+    expect(applied.pendingUnlocks).toBeUndefined();
+  });
+
+  it('refuses a new class that no work stands behind', () => {
+    const state = withClass('2026-01-01', 2);
+    const gate = classChangeGate(state, 'apprentice', '2026-01-20');
+    expect(gate.ok).toBe(false);
+    expect(gate.reason).toContain(String(CLASS_CHANGE_RULES.evidenceQuests));
+  });
+
+  it('lets a class change through once the gate is open', () => {
+    const state = withClass('2026-01-01', CLASS_CHANGE_RULES.evidenceQuests);
+    const gate = classChangeGate(state, 'apprentice', '2026-01-20');
+    expect(gate.ok).toBe(true);
+
+    const applied = applyWeeklyReview(
+      state,
+      { class: { id: 'apprentice', name: 'Apprentice', description: 'Still learning.' } },
+      '2026-01-20',
+    );
+    expect(applied.profile.class?.id).toBe('apprentice');
+    expect(applied.profile.class?.earnedAt).toBe('2026-01-20');
+    expect(applied.pendingUnlocks?.map((unlock) => unlock.kind)).toEqual(['class']);
+  });
+
+  it('does not let the same class restart the clock', () => {
+    // A model that repeats itself must not keep the gate open for itself.
+    const state = withClass('2026-01-01', 0);
+    const applied = applyWeeklyReview(
+      state,
+      { class: { id: 'builder', name: 'Builder', description: 'Ships every week, now.' } },
+      '2026-01-05',
+    );
+    expect(applied.profile.class?.earnedAt).toBe('2026-01-01');
+    expect(applied.profile.class?.description).toBe('Ships every week, now.');
+    // And the gate is still shut for a different class.
+    expect(classChangeGate(applied, 'apprentice', '2026-01-05').ok).toBe(false);
+  });
+
+  it('derives the id of a class the same way everywhere', () => {
+    expect(classIdOf({ id: 'c1', name: 'Builder' })).toBe('c1');
+    expect(classIdOf({ id: '  ', name: 'Night Runner' })).toBe('night-runner');
+    expect(classIdOf({ name: 'Night Runner' })).toBe('night-runner');
+  });
+});
+
+describe('the sets the AI names', () => {
+  it('does not let a review shrink a set', () => {
+    // The size is the set's contract. A review that wrote six where the set
+    // holds twelve would let the set be "finished" at six and pay its title
+    // early.
+    const state = {
+      ...start(),
+      codexSets: [
+        {
+          id: 'hall',
+          name: 'The Hall Relics',
+          theme: 'relics of the days you kept',
+          size: 12,
+          completionReward: 'Every relic in the hall is yours.',
+        },
+      ],
+    };
+    const reviewed = applyWeeklyReview(
+      state,
+      {
+        sets: [
+          {
+            id: 'hall',
+            name: 'The Hall Relics',
+            theme: 'relics of the days you kept',
+            size: 6,
+            completionReward: 'Every relic in the hall is yours.',
+          },
+        ],
+      },
+      '2026-01-08',
+    );
+    expect(reviewed.codexSets[0]?.size).toBe(12);
+  });
+
+  it('keeps the line the finished set carries', () => {
+    // The title says this line. A review that left it empty would hand the
+    // user a title with nothing to say.
+    const state = {
+      ...start(),
+      codexSets: [
+        {
+          id: 'hall',
+          name: 'The Hall Relics',
+          theme: 'relics of the days you kept',
+          size: 12,
+          completionReward: 'Every relic in the hall is yours.',
+        },
+      ],
+    };
+    const reviewed = applyWeeklyReview(
+      state,
+      {
+        sets: [
+          {
+            id: 'hall',
+            name: 'The Hall Relics',
+            theme: 'relics of the days you kept',
+            size: 12,
+            completionReward: '',
+          },
+        ],
+      },
+      '2026-01-08',
+    );
+    expect(reviewed.codexSets[0]?.completionReward).toBe('Every relic in the hall is yours.');
+  });
+
+  it('keeps the name of a set that was authored', () => {
+    // plan.md 12.3 — the world bible holds the sets so the AI cannot rename
+    // one or contradict it.
+    const state = {
+      ...start(),
+      codexSets: [
+        {
+          id: 'hall',
+          name: 'The Hall Relics',
+          theme: 'relics of the days you kept',
+          size: 12,
+          completionReward: 'Every relic in the hall is yours.',
+          authored: true,
+        },
+      ],
+    };
+    const reviewed = applyWeeklyReview(
+      state,
+      {
+        sets: [
+          {
+            id: 'hall',
+            name: 'Hall',
+            theme: 'relics',
+            size: 12,
+            completionReward: 'The hall is full.',
+          },
+        ],
+      },
+      '2026-01-08',
+    );
+    expect(reviewed.codexSets[0]?.name).toBe('The Hall Relics');
+    expect(reviewed.codexSets[0]?.theme).toBe('relics of the days you kept');
+    // The line may be sharpened.
+    expect(reviewed.codexSets[0]?.completionReward).toBe('The hall is full.');
+  });
+
+  it('lets the first review name a set the pool only implied', () => {
+    const state = {
+      ...start(),
+      codexSets: [
+        {
+          id: 'hall',
+          name: 'Hall',
+          theme: 'relics of the days you kept',
+          size: 12,
+          completionReward: 'Every entry of Hall is yours. The set is complete.',
+        },
+      ],
+    };
+    const reviewed = applyWeeklyReview(
+      state,
+      {
+        sets: [
+          {
+            id: 'hall',
+            name: 'The Hall Relics',
+            theme: 'relics of the days you kept',
+            size: 12,
+            completionReward: 'Every relic in the hall is yours.',
+          },
+        ],
+      },
+      '2026-01-08',
+    );
+    expect(reviewed.codexSets[0]?.name).toBe('The Hall Relics');
+    expect(reviewed.codexSets[0]?.authored).toBe(true);
   });
 });
 

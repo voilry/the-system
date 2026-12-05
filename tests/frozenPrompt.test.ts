@@ -21,6 +21,7 @@ import { describe, expect, it } from 'vitest';
 
 import { FROZEN_SYSTEM_PROMPT, SAFETY_FLOOR_PROMPT } from '../src/ai/prompts/frozen';
 import { SAFETY_FLOOR } from '../src/engine/budgets';
+import { MemoryTools, TOOL_CONTRACT } from '../src/memory/tools';
 
 describe('the frozen prompt', () => {
   it('says who the System is', () => {
@@ -60,6 +61,68 @@ describe('the frozen prompt', () => {
     expect(FROZEN_SYSTEM_PROMPT).toContain(
       'Personas change voice, naming and framing. They never change rules.',
     );
+  });
+});
+
+describe('the tool contract', () => {
+  /** The methods of the layer that are not tools. */
+  const INTERNALS = new Set([
+    'constructor',
+    'spend',
+    'model',
+    'index',
+    'replaceFile',
+    'readPaths',
+  ]);
+
+  it('names every tool the layer has', () => {
+    // The prompt is the contract the model reads. A tool the layer has and
+    // the prompt does not name is a tool the model cannot ask for, and a
+    // tool the prompt names and the layer does not have is a tool the model
+    // will reach for and the app will refuse.
+    const methods = Object.getOwnPropertyNames(MemoryTools.prototype).filter(
+      (name) => !INTERNALS.has(name),
+    );
+    const named = TOOL_CONTRACT.filter((entry) => entry.tool).map((entry) => entry.tool);
+    expect(new Set(named)).toEqual(new Set(methods));
+  });
+
+  it('names a method that exists', () => {
+    for (const entry of TOOL_CONTRACT) {
+      if (!entry.tool) continue;
+      expect(typeof (MemoryTools.prototype as unknown as Record<string, unknown>)[entry.tool]).toBe(
+        'function',
+      );
+    }
+  });
+
+  it('writes every act into the prompt', () => {
+    for (const entry of TOOL_CONTRACT) {
+      expect(FROZEN_SYSTEM_PROMPT).toContain(entry.name);
+    }
+  });
+
+  it('keeps the tiers in the order the plan names them', () => {
+    const free = FROZEN_SYSTEM_PROMPT.indexOf('Free:');
+    const validated = FROZEN_SYSTEM_PROMPT.indexOf('Validated:');
+    const gated = FROZEN_SYSTEM_PROMPT.indexOf('Gated:');
+    const forbidden = FROZEN_SYSTEM_PROMPT.indexOf('Forbidden:');
+    expect(free).toBeGreaterThan(0);
+    expect(free).toBeLessThan(validated);
+    expect(validated).toBeLessThan(gated);
+    expect(gated).toBeLessThan(forbidden);
+  });
+
+  it('says what code checks at the validated tier', () => {
+    // The validated tier needs a prior read of the file it changes. The
+    // prompt used to say "the world bible", which no tool ever asked for.
+    expect(FROZEN_SYSTEM_PROMPT).toContain(
+      'a proposal is only accepted after the file it changes has been read',
+    );
+  });
+
+  it('does not promise a read of a file no tool asks for', () => {
+    expect(FROZEN_SYSTEM_PROMPT).not.toContain('prior read of the world bible');
   });
 });
 

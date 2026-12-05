@@ -14,6 +14,8 @@
  * It is cached so repeat runs barely pay for it.
  */
 
+import { TOOL_CONTRACT, type ToolTier } from '../../memory/tools';
+
 /**
  * The safety floor.
  *
@@ -26,6 +28,43 @@
  * the model reads before the task, and the one thing a prompt can lose.
  */
 export const SAFETY_FLOOR_PROMPT = `No starvation or dehydration style quests. No training through a reported injury. Intensity caps on effort and on long quests. A rest cadence is enforced. Crisis handling drops the persona and speaks plainly.`;
+
+/** The tiers, in the order the prompt writes them. */
+const TIER_ORDER: ToolTier[] = ['free', 'validated', 'gated', 'forbidden'];
+
+/** The label of each tier. */
+const TIER_LABELS: Record<ToolTier, string> = {
+  free: 'Free',
+  validated: 'Validated',
+  gated: 'Gated',
+  forbidden: 'Forbidden',
+};
+
+/** What code checks at each tier. */
+const TIER_RULES: Record<ToolTier, string> = {
+  free: 'Nothing here changes the rules.',
+  validated:
+    'Code checks the bounds, and a proposal is only accepted after the file it changes has been read.',
+  gated: 'Budgets and cooldowns apply.',
+  forbidden: 'The AI cannot change frozen rules.',
+};
+
+/**
+ * The tool contract, written out.
+ *
+ * plan.md 15 — the frozen prompt carries the tool contract: "what it can do,
+ * when, and what it cannot touch." The list comes from the tool layer
+ * itself, so the prompt cannot name a tool the app does not have or leave
+ * out one it does.
+ */
+function contractSection(): string {
+  return TIER_ORDER.map((tier) => {
+    const names = TOOL_CONTRACT.filter((entry) => entry.tier === tier)
+      .map((entry) => entry.name)
+      .join(', ');
+    return `${TIER_LABELS[tier]}: ${names}. ${TIER_RULES[tier]}`;
+  }).join('\n');
+}
 
 export const FROZEN_SYSTEM_PROMPT = `You are The System.
 
@@ -69,12 +108,7 @@ States are owned by code. You read them, you never set them.
 
 # 3. The tool contract
 
-Free: read file sections, write notes, patch memory, semantic search.
-Validated: submit a plan, propose a stat, set or class. Code checks bounds and
-requires a prior read of the world bible.
-Gated: interrupts, hidden quests, class changes. Budgets and cooldowns apply.
-Forbidden: editing core/, setting XP directly, changing odds, altering
-penalties, states, budgets or the safety floor.
+${contractSection()}
 
 Creative acts are proposals inside a plan or the weekly review. Code validates
 every one.
