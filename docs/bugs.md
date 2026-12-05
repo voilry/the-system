@@ -496,6 +496,27 @@ the history survives context loss.*
 | B-480 | engine/timers | A deadline that had passed ran into the next day | Fixed |
 | B-481 | engine/world | The two-minute version's clock did not follow the quest's clock | Fixed |
 | B-482 | engine/world | The engine stamped its events with the phone's clock | Fixed |
+| B-483 | engine/validator | Six tables of ids, and none of them checked | Fixed |
+| B-484 | engine/validator | A floor could belong to another chain, or to none | Fixed |
+| B-485 | engine/validator | A quest outside a chain could carry a floor id | Fixed |
+| B-486 | engine/validator | A sealed quest could carry a floor id | Fixed |
+| B-487 | engine/validator | The chain's window could shut before a floor was due | Fixed |
+| B-488 | engine/planSchema | The chain's entry condition was a line of prose | Fixed |
+| B-489 | engine/world | The chain's entry condition was never read | Fixed |
+| B-490 | engine/validator | A chain could wait for a floor of its own chain | Fixed |
+| B-491 | engine/validator | A condition could wait for a quest the plan does not have | Fixed |
+| B-492 | engine/validator | A condition could hold from the first tick | Fixed |
+| B-493 | engine/world | The chain's reward was never paid | Fixed |
+| B-494 | engine/validator | The chain's reward was not held to the mode ceiling | Fixed |
+| B-495 | engine/validator | The chain's reward was not counted in the daily budget | Fixed |
+| B-496 | engine/world | The chain had no window: the floors were open at any hour | Fixed |
+| B-497 | engine/validator | A chain could be ranked two ranks above the user | Fixed |
+| B-498 | engine/starterPlan | The starter plan's chain was always ranked C | Fixed |
+| B-499 | engine/validator | A plan could carry a date that is not a day | Fixed |
+| B-500 | engine/validator | A sealed event could be missing its quest, its card or its window | Fixed |
+| B-501 | engine/world | The chain shut with no reason on the screen | Fixed |
+| B-502 | engine/validator | The scaled-down fallback kept the chain's full reward | Fixed |
+| B-503 | engine/validator | The window rule refused a window that wraps past midnight | Fixed |
 
 ---
 
@@ -12218,3 +12239,490 @@ too. The engine reads no clock of its own now.
 **Verification.** `tests/world.test.ts` — the engine stamps its events with
 the clock the caller passed. `tests/fuzz.test.ts` plays a day at random and
 the world's own rules still hold after every action.
+
+## B-483 — Six tables of ids, and none of them checked
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The engine keeps six tables that are keyed by an id the plan
+writes: the quest runtimes, the sealed events, the question cards, the
+contingency rules that have fired, the wake triggers that were spent, and the
+items on the market shelf. The validator checked two of them. The other four
+were free to collide, and every collision was a silent loss.
+
+A plan with two sealed events under the same id: the second is never
+delivered. Two question cards under the same id: the queue shows the card
+twice and the second answer overwrites the first. Two contingency rules under
+the same id: the first one to fire marks the other as spent, so the second
+never fires at all. Two wake triggers under the same id: the second can never
+wake the day. Two market items under the same id: buying one of them takes
+the other off the shelf for free.
+
+**Root cause.** The id checks were written per rule, one at a time, as each
+feature landed. The quest table and the dungeon table were checked; the tables
+that came later were not, because nothing said that a table keyed by id has to
+hold unique keys.
+
+**Fix.** One helper, `duplicateIdIssues`, checks a table for a repeated id
+and names the table in the message. It runs over the sealed events, the
+question cards (the plan's own and the ones inside sealed events, which share
+the queue), the contingency rules, the wake triggers and the market stock.
+The sealed quests are checked against the visible quests and against each
+other, because the quest runtime table holds them all. The tables are
+separate, so the same id in two of them is still allowed: a quest and a card
+may both be called "one".
+
+**Verification.** `tests/validator.test.ts` — "the ids of the plan" refuses
+two sealed quests, two sealed events, two question cards, two contingency
+rules, two wake triggers and two market items under one id.
+
+## B-484 — A floor could belong to another chain, or to none
+
+**File:** `src/engine/validator.ts`, `src/engine/planSchema.ts`
+**Status:** Fixed
+
+**Symptom.** A floor is tied to its chain by `floorId`, and nothing checked
+the tie. A floor could carry the id of a different chain, which moved that
+chain on when the floor was cleared, or carry no id at all, which left it a
+quest that sat in the chain's list and never advanced anything. The screen
+showed floors that led nowhere and the chain could never be walked.
+
+**Root cause.** The floor id was written by the model and read by the engine,
+but the engine never compared it with the dungeon that held the floor. The
+schema cannot make the comparison: the dungeon id is the floor's id, and only
+the whole plan knows both.
+
+**Fix.** The validator compares every floor with the dungeon that holds it:
+`floor.floorId` has to be that dungeon's id. A floor with no id and a floor
+with another chain's id are the same error, and the message says so.
+
+**Verification.** `tests/validator.test.ts` — "the chain has to be a chain"
+refuses a floor that belongs to another chain and a floor with no chain of
+its own.
+
+## B-485 — A quest outside a chain could carry a floor id
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** A quest in the day's own list could carry a `floorId`. It was
+then shown apart from the chain on the Today screen, but the engine treated
+it as part of the chain: accepting it moved the chain on, and the chain's
+floor count grew by a floor that was not in the chain's list.
+
+**Root cause.** The floor id was optional everywhere, and the only rule
+about it was on the floor side — and that rule did not exist either (B-484).
+Nothing said that the two lists are disjoint.
+
+**Fix.** A quest in the plan's own list carries no floor id. The validator
+refuses one with the path of the quest, so the model is told which quest to
+fix.
+
+**Verification.** `tests/validator.test.ts` — "the chain has to be a chain"
+refuses a quest outside a chain that carries a floor.
+
+## B-486 — A sealed quest could carry a floor id
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** A hidden quest or an interrupt could carry a floor id. It is not
+a floor — it joins the day when its event fires and it is not in any chain's
+list — but accepting it moved the chain on, so a chain could be walked by an
+interrupt that arrived out of turn.
+
+**Root cause.** The same hole as B-485, on the sealed side. The sealed
+quests were checked for their reward and their stakes, but not for the floor
+id that decides what they are.
+
+**Fix.** A sealed quest carries no floor id either.
+
+**Verification.** `tests/validator.test.ts` — "the chain has to be a chain"
+refuses a sealed quest that carries a floor.
+
+## B-487 — The chain's window could shut before a floor was due
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** A dungeon had a window, and the floors inside it had their own
+deadlines. Nothing compared them. A chain that shut at noon could hold a
+floor due at 21:00: the chain closed before the boss floor could be walked,
+and the day ended with a chain that could not be finished by construction.
+
+**Root cause.** The window and the deadline were validated one at a time —
+each one had to be a clock — and the relationship between them was never
+written down.
+
+**Fix.** The window is the outer gate and the deadline is the inner one. The
+inner one has to fit inside the outer one: a floor whose deadline falls
+after the end of the window is refused, and the message names both clocks. A
+window that wraps past midnight holds every deadline of the day, so the rule
+does not fire for a night window.
+
+**Verification.** `tests/validator.test.ts` — "the chain has to be a chain"
+refuses a chain whose window shuts before a floor is due, and accepts a
+window that wraps past midnight.
+
+## B-488 — The chain's entry condition was a line of prose
+
+**File:** `src/engine/planSchema.ts`, `src/engine/types.ts`,
+`src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** `Dungeon.entryCondition` was a string. The prompt asked the
+model for "a string, optional", and the model wrote a sentence: "after the
+first floor". Nothing could read a sentence, so the condition meant nothing
+at all — it was carried in the plan, shown in the journal, and never run.
+
+**Root cause.** The field was shaped as prose because the plan.md text for
+it reads like prose: "A dungeon is a themed chain of quests: name, rank,
+theme, entry condition and reward." The schema followed the sentence instead
+of the engine, and the engine had no rule for the condition to sit in.
+
+**Fix.** The entry condition is now one of the conditions code can evaluate —
+the same vocabulary the contingency rules, the wake triggers and the sealed
+events use. The schema takes a `ContingencyCondition`, the prompt teaches the
+condition object, and the engine reads it (B-489).
+
+**Verification.** `tests/contract.test.ts` — "the chain the model writes"
+takes a condition for its entry and refuses a line of prose. The prompt
+test asserts the template carries the condition object and no longer asks
+for a string.
+
+## B-489 — The chain's entry condition was never read
+
+**File:** `src/engine/world.ts`, `src/hooks/useAppLifecycle.ts`
+**Status:** Fixed
+
+**Symptom.** Even a condition the engine could read would have changed
+nothing: the chain opened with the plan, whatever the condition said. The
+field was decoration on the plan.
+
+**Root cause.** The dungeon state machine was written before the condition
+existed as a thing the engine could evaluate. The first floor was unlocked
+by the floor order alone.
+
+**Fix.** The chain has a door now, and two things hold it: the window it
+belongs to and the entry condition it waits for. A chain with a condition
+starts `locked` and is opened by `openDungeons` when the condition holds —
+the same door a chain without a condition walks through on its first floor.
+The first floor is locked while the door is shut, and a floor the user
+already took on keeps its work: the chain closing at noon does not take back
+a job that was accepted at nine.
+
+**Verification.** `tests/dungeon.test.ts` — "the entry condition of the chain"
+keeps the chain shut until the condition holds, opens it when the condition
+holds, starts it locked and opens it when the moment comes, and says which
+gate is holding it.
+
+## B-490 — A chain could wait for a floor of its own chain
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** An entry condition of the shape "wait until quest X is
+completed" could name a floor of the chain it belongs to. The chain would
+then wait for a floor that cannot be taken on, because the chain is shut
+until the condition holds: a door waiting for itself.
+
+**Root cause.** The condition vocabulary was shared with the contingency
+rules, where "wait for quest X" is a good rule. It was applied to the chain
+without the one check that the chain's case needs.
+
+**Fix.** The validator refuses an entry condition that names a floor of the
+same chain. A condition that waits for a quest outside the chain is fine,
+and the chain opens when that quest is cleared.
+
+**Verification.** `tests/validator.test.ts` — "conditions that can never
+fire" refuses an entry condition that waits for a floor of its own chain and
+accepts one that waits for a quest outside the chain.
+
+## B-491 — A condition could wait for a quest the plan does not have
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** A condition of the shape "wait until quest X is completed" could
+name a quest that the plan does not carry. The rule waits forever, and
+nothing says so: the day simply never fires that event, and the plan's
+decision line claims the day was written with a trigger in it.
+
+**Root cause.** The condition was checked for its clock and nothing else.
+The set of quests the plan names was known — the validator builds it for the
+reply-line check — but it was not used to check the conditions.
+
+**Fix.** One helper, `conditionIssues`, checks every condition in the plan:
+the clock has to be a clock, the count has to be a count, and a rule that
+waits for a quest has to name a quest this plan carries — visible or sealed.
+
+**Verification.** `tests/validator.test.ts` — "conditions that can never
+fire" refuses a condition that waits for a quest the plan does not have.
+
+## B-492 — A condition could hold from the first tick
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** "After 0 minutes of scrolling" and "after a streak of -5 days"
+are true from the first tick. A contingency rule with such a condition fires
+the moment the day starts, and a wake trigger with one rewrites the day at
+once. The plan meant something else and the app did what it was told.
+
+**Root cause.** The counts were read but never bounded. The wake trigger
+had its own rule against a condition that is always true, but only for the
+`always` type, and only for triggers.
+
+**Fix.** Every condition that counts has to count at least one: scroll
+minutes, idle minutes, completion count, streak days. The rule lives with
+the other condition rules, so it applies to the contingency rules, the wake
+triggers, the sealed events and the chain's entry condition alike.
+
+**Verification.** `tests/validator.test.ts` — "conditions that can never
+fire" refuses a count that is already true.
+
+## B-493 — The chain's reward was never paid
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** `Dungeon.reward` was written by the model, carried in the plan,
+and never reached the user. The floors paid their own rewards, one by one,
+and the chain's own reward — the bonus for walking the whole chain — was
+money the app promised and never paid.
+
+**Root cause.** The field was added with the chain and the payment path was
+never written. Nothing in the completion path read `dungeon.reward`.
+
+**Fix.** A cleared chain pays its reward: the boss floor clears, the chain
+moves to `cleared`, and the chain's reward is paid on top of the floor's. The
+bonus is flat — no roll on it, and no bought boost on it — because the plan
+wrote the number and the number is the number. A chain that was half walked
+pays nothing: a half-done boss floor moves the chain's state, but the money
+is for a chain that was walked.
+
+**Verification.** `tests/dungeon.test.ts` — "the reward of the chain" pays
+the bonus when the chain is cleared and pays nothing for a chain that was
+only half walked.
+
+## B-494 — The chain's reward was not held to the mode ceiling
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The reward of a quest is held to the ceiling of the mode, and
+the reward of a chain was not. A chain could carry a reward many times the
+size of a floor's, and it passed validation. Now that the chain pays it
+(B-493), the plan would have been a way to mint money.
+
+**Root cause.** The chain's reward sat outside the per-quest loop, and that
+loop was where the economy bounds were written.
+
+**Fix.** The chain's reward is held to the same ceiling as a quest's reward
+in the mode the day runs in.
+
+**Verification.** `tests/dungeon.test.ts` — "the ceilings of the chain" holds
+the chain reward to the ceiling of the mode.
+
+## B-495 — The chain's reward was not counted in the daily budget
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The daily reward budget counts every quest of the day, sealed
+ones included. The chain's reward was not in that sum, so a day could pay
+out more than the budget allows: the floors of the chain, the sealed quests
+and the chain bonus together, over the cap.
+
+**Root cause.** The budget summed the quest rewards. The chain's reward is
+not a quest reward — it is paid on the chain — so the sum did not see it.
+
+**Fix.** The chain's rewards are part of the daily total now, and the
+message says so: the budget is for the whole day, chain bonuses included.
+
+**Verification.** `tests/validator.test.ts` — "the reward of the chain" counts
+the chain reward in the daily budget.
+
+## B-496 — The chain had no window: the floors were open at any hour
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The chain carried a window, and the engine never read it. A
+floor could be taken on at three in the morning, and the chain did not shut
+when its window closed. The window was a line in the plan and nowhere else.
+
+**Root cause.** The window was introduced for the sealed events, where the
+engine read it, and the chain inherited the field when the chain's shape was
+written. The chain's gate was the floor order alone.
+
+**Fix.** The window is the chain's outer gate. `windowOpen` reads a window
+the way the app writes one — HH:mm, local clock — and a window that wraps
+past midnight is a night window: it opens in the evening and shuts in the
+morning. A broken clock never opens. The first floor waits for the window,
+and a floor the user already took on keeps its work when the window shuts.
+
+**Verification.** `tests/dungeon.test.ts` — "the window of the chain" opens
+and shuts at its own times, reads a window that wraps past midnight, never
+opens on a broken clock, keeps the first floor shut outside the window and
+does not shut a floor the user already took on.
+
+## B-497 — A chain could be ranked two ranks above the user
+
+**File:** `src/engine/validator.ts`, `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** The letter beside the chain's name is on the screen, so it is a
+claim about the user. The validator did not know the user's rank and could
+not check the claim: a chain ranked S was written for a user at rank E, and
+the day asked for something the user had no way into.
+
+**Root cause.** The rank of the chain was a free field. The rule that ties
+it to the user — "dungeon rank scales with the user's level" — was in the
+plan and in the design, and nowhere in the code.
+
+**Fix.** The validation context carries the user's rank, the planner passes
+it, and the validator refuses a chain more than one rank above the user's
+own. One rank above is a stretch worth walking; two is a different system.
+Without a known rank the rule stays out of the way.
+
+**Verification.** `tests/validator.test.ts` — "the rank of the chain" refuses
+a chain two ranks above the user, accepts one rank above, and accepts any
+rank when the user is not known.
+
+## B-498 — The starter plan's chain was always ranked C
+
+**File:** `src/engine/starterPlan.ts`, `src/state/store.tsx`,
+`src/engine/planBook.ts`
+**Status:** Fixed
+
+**Symptom.** The starter plan is the day the app runs when no model is
+there. Its chain was written with the rank C, whatever the user had reached,
+so a new user opened the app and saw a C-rank chain over their name.
+
+**Root cause.** The rank was hardcoded where the starter plan was written,
+and the starter plan was written before the rank was anything but a letter.
+
+**Fix.** The starter plan takes the rank the user holds, and the store and
+the plan book pass it. A new user gets an E-rank chain, and the letter on
+the screen means what it says.
+
+**Verification.** `tests/dungeon.test.ts` — "a chain that is not a chain"
+asserts the rank of a chain follows the user's level.
+
+## B-499 — A plan could carry a date that is not a day
+
+**File:** `src/engine/validator.ts`, `src/engine/timers.ts`
+**Status:** Fixed
+
+**Symptom.** "2026-02-30" has the right shape and is not a day. A plan
+keyed by it is a plan the world can never find again: the day comes and
+goes and the plan sits in the book under a key nothing will ever match.
+
+**Root cause.** The plan's date was checked for shape, never for existence,
+and the date helpers lived in two places: the engine wrote them in one
+module and the validator had its own copy of the check.
+
+**Fix.** `isDateKey` and `isClock` live in `src/engine/timers.ts`, with the
+engine's own rule for what a day is, and the validator uses them. A plan
+whose date is not a day is refused.
+
+**Verification.** `tests/validator.test.ts` — "the day itself" rejects a date
+that is not a day. `tests/invariants.test.ts` still covers the invariants
+module, which re-exports the two helpers.
+
+## B-500 — A sealed event could be missing its quest, its card or its window
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The validator checked the interrupts and the hidden quests for
+their window and their condition, but it walked the wrong list: the sealed
+events are one list, and the checks were written for the interrupts inside
+it. A sealed question with no card was caught by a different rule, but a
+hidden-quest event with no quest at all, or an event whose window was a
+broken clock, passed validation and then never fired.
+
+**Root cause.** The checks were written per kind inside a loop that was
+supposed to be per event, so the kinds that were not named there were never
+checked for the things the event needs.
+
+**Fix.** The loop runs over the sealed events themselves, and each kind is
+held to its own shape: a hidden quest and an interrupt carry a quest, a
+question carries a card, and every event carries a window whose clocks are
+clocks. The conditions of the sealed events go through the same condition
+rules as everything else.
+
+**Verification.** `tests/validator.test.ts` — "the day itself" rejects a
+hidden quest event with no quest and a sealed event with a broken window
+clock.
+
+## B-501 — The chain shut with no reason on the screen
+
+**File:** `src/engine/world.ts`, `src/domain/lines.ts`, `app/today.tsx`,
+`app/quest.tsx`
+**Status:** Fixed
+
+**Symptom.** A locked floor showed one line: "The floor above has to be
+cleared first." That line was true for every locked floor, including the
+first floor of a chain that was waiting for its window or for its entry
+condition. The user was told the wrong thing, and a door with no reason
+behind it is a door the app cannot explain.
+
+**Root cause.** The screen had one reason for one lock. The engine knew
+which lock it was — the floor order — and knew nothing else, because the
+other two gates did not exist (B-489, B-496).
+
+**Fix.** The engine says which gate is holding the chain: `chainWaitReason`
+returns `window` or `condition`, and the screen turns that into a line: "The
+chain opens at 18:00." or "The chain opens after 7 days in a row." The Today
+screen and the quest screen both show it, and the quest screen no longer
+says "the floor above" when the truth is the window.
+
+**Verification.** `tests/dungeon.test.ts` — "the entry condition of the
+chain" asserts the reason the engine gives for a shut chain, for the window
+and for the condition.
+
+## B-502 — The scaled-down fallback kept the chain's full reward
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** When a plan is rejected and the validator scales it down, the
+floors were scaled and the chain's reward was left as it was. The scaled
+plan then carried a reward the day could not afford, and it was refused by
+the very budget rule the scaling was there to satisfy.
+
+**Root cause.** The scaling function was written before the chain's reward
+was paid (B-493), so it had nothing to scale.
+
+**Fix.** The chain's reward is scaled with the rest of the day, and held to
+the ceiling of the mode like every other reward.
+
+**Verification.** `tests/validator.test.ts` — "scaleDownPlan" covers the
+scaled plan; the chain reward now moves with the factor.
+
+## B-503 — The window rule refused a window that wraps past midnight
+
+**File:** `src/engine/validator.ts`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The validator refused any window whose end was not after its
+start. A night window — one that opens at 22:00 and shuts at 04:00 — was
+refused, even though the engine has always read that shape correctly for
+the sealed events. The one rule that would have refused a night chain was
+the one rule that refused every night chain.
+
+**Root cause.** The rule was written as a string comparison, and a string
+comparison cannot tell "later today" from "tomorrow". The engine's own
+window reader, which does tell the difference, was not used.
+
+**Fix.** The rule now refuses only the window that is empty — one that opens
+and shuts at the same minute — and lets the night window through. The engine
+reads it with `windowOpen`, the same reader the sealed events use, so the
+validator and the engine agree on what a window is.
+
+**Verification.** `tests/validator.test.ts` — "the chain has to be a chain"
+accepts a window that wraps past midnight. `tests/dungeon.test.ts` — "the
+window of the chain" reads a window that wraps past midnight.

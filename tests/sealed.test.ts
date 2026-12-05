@@ -34,12 +34,14 @@ import {
 import type { Plan, Quest } from '../src/engine/types';
 import { validPlan } from './fixtures';
 
-const NOW = Date.UTC(2026, 0, 1, 7, 0);
+const NOW = new Date(2026, 0, 1, 7, 0).getTime();
 const AT = (hour: number, minute = 0) => new Date(2026, 0, 1, hour, minute).getTime();
 
 function interruptQuest(id: string): Quest {
+  const base = validPlan().dungeons[0]!.floors[0]!;
+  const { floorId: _floorId, ...quest } = base;
   return {
-    ...validPlan().dungeons[0]!.floors[0]!,
+    ...quest,
     id,
     title: 'Stand up',
     objective: 'Twenty squats before the meeting.',

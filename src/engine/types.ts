@@ -131,11 +131,18 @@ export interface Dungeon {
   name: string;
   rank: Rank;
   theme: string;
-  entryCondition?: string;
+  /**
+   * plan.md 7.2 — the chain waits for its entry condition.
+   *
+   * The condition is one the engine can evaluate. The chain stays locked
+   * until it holds.
+   */
+  entryCondition?: ContingencyCondition;
+  /** Paid when the chain is cleared. The floor rewards are paid one by one. */
   reward: QuestReward;
   /** 2 to 5 floors. The last is the boss floor. */
   floors: Quest[];
-  /** HH:mm strings. */
+  /** HH:mm strings. The window in which the chain can be entered. */
   window: { start: string; end: string };
 }
 

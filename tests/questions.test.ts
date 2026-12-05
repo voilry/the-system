@@ -19,7 +19,7 @@ import { journalAnswer } from '../src/memory/journal';
 import { createMemoryFiles, migrateMemory } from '../src/memory/files';
 import { validPlan } from './fixtures';
 
-const NOW = Date.UTC(2026, 0, 1, 7, 0);
+const NOW = new Date(2026, 0, 1, 7, 0).getTime();
 
 const choice: QuestionCard = {
   id: 'c1',
@@ -188,7 +188,7 @@ describe('what the plan reads', () => {
     // The day the user answered is their day, not the day it was in
     // Greenwich. An answer given late at night east of Greenwich belongs to
     // the new day.
-    const at = Date.UTC(2026, 0, 1, 23, 30);
+    const at = new Date(2026, 0, 1, 23, 30).getTime();
     const world = answerQuestion(worldWithCard(), 'c1', 'morning', at);
     const notes = recentAnswers(world);
     expect(notes[0]?.date).toBe(dateKey(new Date(at)));

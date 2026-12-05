@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PLAN_LIMITS, TIMER_BOUNDS } from '../src/engine/budgets';
 import { jaccardSimilarity, scaleDownPlan, validatePlan } from '../src/engine/validator';
-import { validPlan } from './fixtures';
+import { looseQuest, validPlan } from './fixtures';
 
 const context = { mode: 'standard' as const };
 
@@ -138,7 +138,7 @@ describe('validatePlan', () => {
       kind: 'interrupt',
       window: { start: '13:00', end: '14:00' },
       condition: { type: 'scroll-minutes-after', minutes: 45, after: '25:00' },
-      quest: JSON.parse(JSON.stringify(plan.dungeons[0]!.floors[0])),
+      quest: looseQuest(),
     });
     const result = validatePlan(plan, context);
     expect(result.ok).toBe(false);
@@ -203,7 +203,7 @@ describe('validatePlan', () => {
     // A sealed quest arrives unannounced, often at the worst moment. It is
     // the last place the floor has to hold.
     const plan = validPlan();
-    const hidden = JSON.parse(JSON.stringify(plan.dungeons[0]!.floors[0]!));
+    const hidden = looseQuest();
     hidden.id = 'hidden-1';
     hidden.title = 'Drink nothing';
     hidden.objective = 'Drink nothing but water for a day.';
@@ -221,7 +221,7 @@ describe('validatePlan', () => {
 
   it('refuses a training load in a sealed quest while an injury is reported', () => {
     const plan = validPlan();
-    const hidden = JSON.parse(JSON.stringify(plan.dungeons[0]!.floors[0]!));
+    const hidden = looseQuest();
     hidden.id = 'hidden-2';
     hidden.title = 'Twenty reps';
     hidden.objective = 'Twenty reps of anything, now.';
@@ -243,7 +243,7 @@ describe('validatePlan', () => {
   it('bounds the timer of a sealed quest', () => {
     // The hidden quest is a quest like any other: the same bounds apply.
     const plan = validPlan();
-    const hidden = JSON.parse(JSON.stringify(plan.dungeons[0]!.floors[0]!));
+    const hidden = looseQuest();
     hidden.id = 'hidden-3';
     hidden.timer = { kind: 'start-within', minutes: 600 };
     plan.sealed.push({
@@ -260,7 +260,7 @@ describe('validatePlan', () => {
   it('counts a sealed quest in the effort cap', () => {
     // The day promises more work than the cap allows.
     const plan = validPlan();
-    const hidden = JSON.parse(JSON.stringify(plan.dungeons[0]!.floors[0]!));
+    const hidden = looseQuest();
     hidden.id = 'hidden-4';
     hidden.timer = { kind: 'start-within', minutes: 120 };
     hidden.target = { value: 20, unit: 'pages' };
@@ -279,7 +279,7 @@ describe('validatePlan', () => {
   it('keeps a sealed quest out of the anti-repetition rule', () => {
     // A hidden quest that repeats yesterday's quest is still a repeat.
     const plan = validPlan();
-    const hidden = JSON.parse(JSON.stringify(plan.dungeons[0]!.floors[0]!));
+    const hidden = looseQuest();
     hidden.id = 'hidden-5';
     plan.sealed.push({
       id: 'h5',
@@ -608,6 +608,320 @@ describe('validatePlan', () => {
     const result = validatePlan(plan, context);
     expect(result.ok).toBe(false);
     expect(result.issues.some((issue) => issue.message.includes('share its id'))).toBe(true);
+  });
+});
+
+describe('the ids of the plan', () => {
+  /**
+   * Every id is a key in a table the engine keeps. Two entries with the same
+   * id in one table are one entry, and the second is swallowed.
+   */
+  it('rejects two sealed quests that share an id', () => {
+    const plan = validPlan();
+    plan.sealed.push(
+      {
+        id: 'e1',
+        kind: 'hidden-quest',
+        window: { start: '13:00', end: '14:00' },
+        quest: looseQuest({ id: 'same', title: 'First' }),
+      },
+      {
+        id: 'e2',
+        kind: 'hidden-quest',
+        window: { start: '13:00', end: '14:00' },
+        quest: looseQuest({ id: 'same', title: 'Second' }),
+      },
+    );
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.message.includes('Two sealed quests'))).toBe(true);
+  });
+
+  it('rejects two sealed events that share an id', () => {
+    const plan = validPlan();
+    plan.sealed.push(
+      {
+        id: 'same',
+        kind: 'hidden-quest',
+        window: { start: '13:00', end: '14:00' },
+        quest: looseQuest({ id: 'h1', title: 'First' }),
+      },
+      {
+        id: 'same',
+        kind: 'hidden-quest',
+        window: { start: '15:00', end: '16:00' },
+        quest: looseQuest({ id: 'h2', title: 'Second' }),
+      },
+    );
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.message.includes('Two sealed events'))).toBe(true);
+  });
+
+  it('rejects two question cards that share an id', () => {
+    const plan = validPlan();
+    plan.questionCards.push(
+      {
+        id: 'same',
+        type: 'short-text',
+        prompt: 'One?',
+        reason: 'learning: one',
+      },
+      {
+        id: 'same',
+        type: 'short-text',
+        prompt: 'Two?',
+        reason: 'learning: two',
+      },
+    );
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.message.includes('Two question cards'))).toBe(true);
+  });
+
+  it('rejects two contingency rules that share an id', () => {
+    // The mark that says a rule has fired is keyed by the rule id, so two
+    // rules under one id are one rule: firing the first spends the second.
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'e1',
+      kind: 'hidden-quest',
+      window: { start: '13:00', end: '14:00' },
+      quest: looseQuest({ id: 'h1' }),
+    });
+    plan.contingencies.push(
+      { id: 'same', condition: { type: 'always' }, effect: { type: 'reveal', refId: 'e1' } },
+      { id: 'same', condition: { type: 'always' }, effect: { type: 'reveal', refId: 'e1' } },
+    );
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.message.includes('Two contingency rules'))).toBe(true);
+  });
+
+  it('rejects two wake triggers that share an id', () => {
+    // The list of spent triggers is keyed by id. Two triggers under one id
+    // are one trigger, and the second can never fire.
+    const plan = validPlan();
+    plan.wakeTriggers.push(
+      { id: 'same', reason: 'plan-authored', condition: { type: 'time-after', time: '12:00' } },
+      { id: 'same', reason: 'plan-authored', condition: { type: 'time-after', time: '14:00' } },
+    );
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.message.includes('Two wake triggers'))).toBe(true);
+  });
+
+  it('rejects two market items that share an id', () => {
+    // The shelf is keyed by id, and the bought mark is too: buying one of
+    // them takes the other off the shelf for free.
+    const plan = validPlan();
+    const item = {
+      name: 'A shield',
+      type: 'streak-shield' as const,
+      price: 100,
+      currency: 'gold' as const,
+      description: 'One missed day.',
+    };
+    plan.marketStock.push({ id: 'same', ...item }, { id: 'same', ...item });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.message.includes('Two market items'))).toBe(true);
+  });
+});
+
+describe('the chain has to be a chain', () => {
+  it('rejects a floor that belongs to another chain', () => {
+    const plan = validPlan();
+    plan.dungeons[0]!.floors[0]!.floorId = 'other';
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.message.includes('belongs to the dungeon'))).toBe(true);
+  });
+
+  it('rejects a floor with no chain of its own', () => {
+    const plan = validPlan();
+    delete plan.dungeons[0]!.floors[0]!.floorId;
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.message.includes('belongs to the dungeon'))).toBe(true);
+  });
+
+  it('rejects a quest outside a chain that carries a floor', () => {
+    const plan = validPlan();
+    plan.quests.push({ ...plan.dungeons[0]!.floors[0]!, id: 'q9', floorId: 'd1' });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'quests.q9.floorId')).toBe(true);
+  });
+
+  it('rejects a sealed quest that carries a floor', () => {
+    // An interrupt is not a floor. A floor id on one of them opens the
+    // chain for a quest that was never part of it.
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'e1',
+      kind: 'hidden-quest',
+      window: { start: '13:00', end: '14:00' },
+      quest: { ...plan.dungeons[0]!.floors[0]!, id: 'h1' },
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'sealed.e1.quest.floorId')).toBe(true);
+  });
+
+  it('rejects a chain whose window shuts before a floor is due', () => {
+    // The window is the outer gate and the deadline is the inner one. The
+    // inner one has to fit inside the outer one.
+    const plan = validPlan();
+    plan.dungeons[0]!.window = { start: '06:00', end: '12:00' };
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'dungeons.d1.window')).toBe(true);
+  });
+
+  it('accepts a window that wraps past midnight', () => {
+    // A night window is a window that opens in the evening and shuts in the
+    // morning. The engine reads it that way.
+    const plan = validPlan();
+    plan.dungeons[0]!.window = { start: '22:00', end: '04:00' };
+    plan.dungeons[0]!.floors[1]!.timer = { kind: 'start-within', minutes: 45 };
+    const result = validatePlan(plan, context);
+    expect(result.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
+  });
+});
+
+describe('the rank of the chain', () => {
+  it('rejects a chain two ranks above the user', () => {
+    const plan = validPlan();
+    plan.dungeons[0]!.rank = 'C';
+    const result = validatePlan(plan, { mode: 'standard', userRank: 'E' });
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'dungeons.d1.rank')).toBe(true);
+  });
+
+  it('accepts a chain one rank above the user', () => {
+    const plan = validPlan();
+    plan.dungeons[0]!.rank = 'D';
+    const result = validatePlan(plan, { mode: 'standard', userRank: 'E' });
+    expect(result.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
+  });
+
+  it('accepts any rank when the user is not known', () => {
+    // The rule needs the user's rank. Without it there is nothing to hold
+    // the chain against, and the rule stays out of the way.
+    const plan = validPlan();
+    plan.dungeons[0]!.rank = 'S';
+    const result = validatePlan(plan, { mode: 'standard' });
+    expect(result.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
+  });
+});
+
+describe('conditions that can never fire', () => {
+  it('rejects a condition that waits for a quest the plan does not have', () => {
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'e1',
+      kind: 'hidden-quest',
+      window: { start: '13:00', end: '14:00' },
+      quest: looseQuest({ id: 'h1' }),
+    });
+    plan.contingencies.push({
+      id: 'c1',
+      condition: { type: 'quest-completed', questId: 'nothing' },
+      effect: { type: 'reveal', refId: 'e1' },
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'contingencies.c1.condition')).toBe(true);
+  });
+
+  it('rejects a count that is already true', () => {
+    // "After 0 minutes of scrolling" and "after a streak of -5 days" hold
+    // from the first tick. A rule that is true from the start fires at once.
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'e1',
+      kind: 'hidden-quest',
+      window: { start: '13:00', end: '14:00' },
+      quest: looseQuest({ id: 'h1' }),
+    });
+    plan.contingencies.push({
+      id: 'c1',
+      condition: { type: 'streak-at-least', days: -5 },
+      effect: { type: 'reveal', refId: 'e1' },
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.message.includes('count of at least one'))).toBe(true);
+  });
+
+  it('rejects an entry condition that waits for a floor of its own chain', () => {
+    // The chain would wait for its own door.
+    const plan = validPlan();
+    plan.dungeons[0]!.entryCondition = { type: 'quest-completed', questId: 'f1' };
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'dungeons.d1.entryCondition')).toBe(true);
+  });
+
+  it('accepts an entry condition that waits for a quest outside the chain', () => {
+    const plan = validPlan();
+    plan.quests.push(looseQuest({ id: 'q9', title: 'Call home' }));
+    plan.replyLines.q9 = plan.replyLines.f1!;
+    plan.dungeons[0]!.entryCondition = { type: 'quest-completed', questId: 'q9' };
+    const result = validatePlan(plan, context);
+    expect(result.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
+  });
+});
+
+describe('the day itself', () => {
+  it('rejects a date that is not a day', () => {
+    // The plan book is keyed by date, so a key that is not a date is a plan
+    // the world can never find again.
+    const plan = validPlan();
+    plan.date = '2026-02-30';
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'date')).toBe(true);
+  });
+
+  it('rejects a hidden quest event with no quest', () => {
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'e1',
+      kind: 'hidden-quest',
+      window: { start: '13:00', end: '14:00' },
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'sealed.e1.quest')).toBe(true);
+  });
+
+  it('rejects a sealed event with a broken window clock', () => {
+    // The window is read when the day runs. A broken clock means the event
+    // never fires and nobody can say why.
+    const plan = validPlan();
+    plan.sealed.push({
+      id: 'e1',
+      kind: 'hidden-quest',
+      window: { start: 'banana', end: '14:00' },
+      quest: looseQuest({ id: 'h1' }),
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'sealed.e1.window')).toBe(true);
+  });
+});
+
+describe('the reward of the chain', () => {
+  it('counts the chain reward in the daily budget', () => {
+    // The chain reward is paid when the chain is cleared, so it is part of
+    // what the day hands out.
+    const plan = validPlan();
+    plan.dungeons[0]!.reward = { xp: 700, gold: 350, keys: 5 };
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'quests.reward')).toBe(true);
   });
 });
 

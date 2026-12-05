@@ -33,7 +33,7 @@ import {
 import type { Plan, Quest, QuestionCard } from '../src/engine/types';
 import { validPlan } from './fixtures';
 
-const NOW = Date.UTC(2026, 0, 1, 7, 0);
+const NOW = new Date(2026, 0, 1, 7, 0).getTime();
 const AT = (hour: number, minute = 0) => new Date(2026, 0, 1, hour, minute).getTime();
 
 function card(id: string): QuestionCard {

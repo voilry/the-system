@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildStarterPlan } from '../src/engine/starterPlan';
+import type { Rank } from '../src/engine/types';
 import { scaleDownPlan, validatePlan } from '../src/engine/validator';
 import { validPlan } from './fixtures';
 
@@ -57,6 +58,31 @@ describe('starter plans', () => {
     });
     const floors = plan.dungeons[0]!.floors;
     expect(floors[floors.length - 1]?.isBoss).toBe(true);
+  });
+
+  it('is ranked where the user stands', () => {
+    // The letter beside the chain's name is on the screen, so it is a claim
+    // about the user. A new user gets an E-rank chain, and the letter says
+    // so.
+    const starter = (rank?: Rank) =>
+      buildStarterPlan({ date: '2026-01-01', goals: [], persona: 'system', mode: 'standard', ...(rank ? { rank } : {}) });
+    expect(starter().dungeons[0]!.rank).toBe('E');
+    expect(starter('C').dungeons[0]!.rank).toBe('C');
+    expect(starter('S').dungeons[0]!.rank).toBe('S');
+  });
+
+  it('passes the rank rule with the rank it was given', () => {
+    // The starter chain may be one rank above the user's own. A user at E
+    // walks a D-rank chain; the starter plan at C would be two ranks up.
+    const plan = buildStarterPlan({
+      date: '2026-01-01',
+      goals: [],
+      persona: 'system',
+      mode: 'standard',
+      rank: 'C',
+    });
+    const result = validatePlan(plan, { mode: 'standard', userRank: 'C' });
+    expect(result.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
   });
 
   it('keeps a lighter version of the last plan marked as a fallback', () => {

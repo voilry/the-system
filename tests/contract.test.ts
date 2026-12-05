@@ -277,6 +277,44 @@ describe('the nightly prompt', () => {
     // by the quest id.
     expect(nightly).toContain('replyLines map');
   });
+
+  it('teaches the entry condition of the chain as a condition', () => {
+    // plan.md 7.2 — a chain has an entry condition, and code reads it. The
+    // template used to ask for a line of prose, and a line of prose is
+    // nothing code can evaluate.
+    expect(nightly).toContain('"entryCondition": {');
+    expect(nightly).not.toContain('"entryCondition": "string');
+  });
+
+  it('says where the user stands when the chain is ranked', () => {
+    // plan.md 7.2 — the rank of the chain follows the rank of the user, and
+    // the letter is on the screen.
+    const ranked = nightlyPlanningPrompt({
+      date: '2026-01-02',
+      mode: 'standard',
+      persona: 'system',
+      daysMissed: 0,
+      recentQuestTitles: [],
+      maxDailyEffortMinutes: 180,
+      userRank: 'C',
+    });
+    expect(ranked).toContain('The user is C.');
+  });
+});
+
+describe('the chain the model writes', () => {
+  it('takes a condition for its entry, not a line of prose', () => {
+    // The schema and the engine agree: the entry condition is one of the
+    // conditions code can evaluate.
+    const chain = validPlan().dungeons[0]!;
+    expect(
+      DungeonSchema.safeParse({ ...chain, entryCondition: { type: 'streak-at-least', days: 7 } })
+        .success,
+    ).toBe(true);
+    expect(DungeonSchema.safeParse({ ...chain, entryCondition: 'after the first quest' }).success).toBe(
+      false,
+    );
+  });
 });
 
 describe('the identity vote', () => {

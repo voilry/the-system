@@ -28,6 +28,18 @@ export function quest(overrides: Partial<Quest> = {}): Quest {
   };
 }
 
+/**
+ * A quest that belongs to no chain.
+ *
+ * Sealed content is not a floor: a hidden quest joins the day when its
+ * event fires and an interrupt arrives out of turn, and neither moves the
+ * chain on.
+ */
+export function looseQuest(overrides: Partial<Quest> = {}): Quest {
+  const { floorId: _floorId, isBoss: _isBoss, ...base } = quest();
+  return { ...base, ...overrides };
+}
+
 export function validPlan(overrides: Partial<Plan> = {}): Plan {
   const floorOne = quest({ id: 'f1', floorId: 'd1' });
   const floorTwo = quest({
@@ -51,10 +63,14 @@ export function validPlan(overrides: Partial<Plan> = {}): Plan {
       {
         id: 'd1',
         name: 'The Hollow Court',
-        rank: 'C',
+        // The chain is ranked where the user stands, and a fresh world is
+        // rank E.
+        rank: 'E',
         theme: 'court',
         reward: { xp: 60, gold: 30, keys: 1 },
-        window: { start: '06:00', end: '12:00' },
+        // The window has to cover the chain it holds: the boss floor is due
+        // at 21:00, so the chain stays open until after it.
+        window: { start: '06:00', end: '22:00' },
         floors: [floorOne, floorTwo],
       },
     ],
@@ -93,7 +109,7 @@ export function validPlan(overrides: Partial<Plan> = {}): Plan {
 }
 
 export function worldWithPlan(plan: Plan = validPlan()): WorldState {
-  const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+  const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
   world.plans[plan.date] = plan;
   world.activePlanDate = plan.date;
   return world;
@@ -176,10 +192,10 @@ export function richPlan(overrides: Partial<Plan> = {}): Plan {
       {
         id: 'd1',
         name: 'The Hollow Court',
-        rank: 'C',
+        rank: 'E',
         theme: 'court',
         reward: { xp: 60, gold: 30, keys: 1 },
-        window: { start: '06:00', end: '12:00' },
+        window: { start: '06:00', end: '22:00' },
         floors: [floorOne, floorTwo, floorThree],
       },
     ],

@@ -18,7 +18,7 @@
 
 import { bookIds, uniquePlanIds } from './planIds';
 import { buildStarterPlan } from './starterPlan';
-import type { DayRuntime, IntensityMode, PersonaId, Plan, PlanState, UserOverride } from './types';
+import type { DayRuntime, IntensityMode, PersonaId, Plan, PlanState, Rank, UserOverride } from './types';
 
 /**
  * The plans for a window of days, with the gaps filled in.
@@ -40,6 +40,8 @@ export function plansForWindow(
     goals: string[];
     persona: PersonaId;
     mode: IntensityMode;
+    /** The rank the user holds, so the starter chain is ranked with them. */
+    rank?: Rank;
     /** The override the user set, if one is on. */
     override?: UserOverride;
   },
@@ -53,6 +55,7 @@ export function plansForWindow(
         goals: profile.goals,
         persona: profile.persona,
         mode: profile.mode,
+        ...(profile.rank ? { rank: profile.rank } : {}),
         ...(profile.override ? { override: profile.override } : {}),
       }),
     );

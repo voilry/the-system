@@ -433,7 +433,7 @@ export function focusQuest(state: WorldState, now: number): Quest | undefined {
     all.find((quest) => state.questRuntimes[quest.id]?.state === 'accepted') ??
     own.find(
       (quest) =>
-        state.questRuntimes[quest.id]?.state === 'offered' && !isFloorLocked(state, quest),
+        state.questRuntimes[quest.id]?.state === 'offered' && !isFloorLocked(state, quest, now),
     )
   );
 }

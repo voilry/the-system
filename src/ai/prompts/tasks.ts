@@ -23,7 +23,7 @@ import {
 } from '../../engine/budgets';
 import { overrideRules } from '../../engine/overrides';
 import { phaseNote } from '../../engine/taper';
-import type { DayDigest, IntensityMode, PersonaId, UserOverride, WorldPhase } from '../../engine/types';
+import type { DayDigest, IntensityMode, PersonaId, Rank, UserOverride, WorldPhase } from '../../engine/types';
 
 export function nightlyPlanningPrompt(options: {
   date: string;
@@ -52,6 +52,13 @@ export function nightlyPlanningPrompt(options: {
    * for the first time.
    */
   rewrite?: boolean;
+  /**
+   * plan.md 7.2 — the rank the user holds.
+   *
+   * The chain's rank follows the user's, so the model is told where the
+   * user stands before it writes the letter beside the chain's name.
+   */
+  userRank?: Rank;
   /**
    * Why the day changed.
    *
@@ -135,6 +142,11 @@ ${outputShape}
 # Bounds code will enforce
 
 - One active dungeon. ${PLAN_LIMITS.minFloors} to ${PLAN_LIMITS.maxFloors} floors. The boss floor is last.
+- Every floor carries the id of the dungeon that holds it. A quest outside a dungeon carries no floor id, and neither does a sealed quest.
+- The chain opens in its window and shuts at the end of it. The window has to cover every deadline inside it: a floor due at 21:00 cannot live in a chain that shuts at noon.
+- The chain may carry an entry condition. It is a condition code can evaluate, written in the same vocabulary as the sealed conditions below, and the chain stays shut until it holds. Do not write a condition that waits for a floor of the chain itself: the chain would wait for its own door.
+- The chain's reward is paid when the chain is cleared, on top of the reward of each floor. It is at most xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys}, and it counts against the daily budget.
+${options.userRank ? `- The chain is ranked where the user stands. The user is ${options.userRank}. The chain may be one rank above that and no more.` : ''}
 - At most ${PLAN_LIMITS.maxStandaloneQuests} quests outside a dungeon.
 - Total daily effort at most ${options.maxDailyEffortMinutes} minutes, sealed quests included. A sealed quest joins the day when its window opens, so its minutes are part of the total.
 - Timer minutes between ${TIMER_BOUNDS['start-within'].min} and ${TIMER_BOUNDS['start-within'].max} for start-within, ${TIMER_BOUNDS['finish-by'].min} and ${TIMER_BOUNDS['finish-by'].max} for finish-by. A finish-by quest also carries a deadline clock time.
@@ -143,7 +155,7 @@ ${outputShape}
 - An interrupt is small and immediate: at most ${INTERRUPT_RULES.maxQuestMinutes} minutes and ${INTERRUPT_RULES.maxQuestTargetValue} repetitions.
 - Per quest reward at most xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys}.
 - Per quest stake at most xp ${stakes.xp}, gold ${stakes.gold}, keys ${stakes.keys}. The stake is what the user loses for dodging it, so it never sits above the reward it is measured against.
-- The whole day pays at most xp ${dailyCeiling.xp}, gold ${dailyCeiling.gold}, keys ${dailyCeiling.keys}, sealed quests included.
+- The whole day pays at most xp ${dailyCeiling.xp}, gold ${dailyCeiling.gold}, keys ${dailyCeiling.keys}, sealed quests and the chain reward included.
 - At most ${PLAN_LIMITS.maxInterruptEventsPerDay} interrupts and ${PLAN_LIMITS.maxQuestionCardsPerDay} question cards a day.
 - Every quest needs a measurable target, a timer inside the bounds, a verification method, a cue, a two-minute version, an identity vote and a need tag.
 - Every quest needs a set of reply lines in the replyLines map, keyed by the quest id. A quest sealed behind an event needs them there too.
@@ -170,8 +182,9 @@ ${options.override ? overrideContentRules(options.override) : ''}
 
 # Sealed conditions code can evaluate
 
-A sealed event may carry a condition. You write the condition; plain code
-decides whether it holds. These are the only ones:
+A sealed event may carry a condition, and so may the chain of the day. You
+write the condition; plain code decides whether it holds. These are the only
+ones:
 - { "type": "scroll-minutes-after", "minutes": 45, "after": "13:00" } — the user has spent that many minutes in social apps today.
 - { "type": "idle-minutes-after", "minutes": 60, "after": "13:00" } — the user has gone that long without touching the phone.
 - { "type": "time-after", "time": "18:00" } and { "type": "time-before", "time": "09:00" }
@@ -181,7 +194,9 @@ decides whether it holds. These are the only ones:
 - { "type": "streak-at-least", "days": 7 }
 - { "type": "always" }
 The times are local clock times, HH:mm. A condition with no time field fires
-as soon as its window opens.
+as soon as its window opens. A count is at least one, and a condition that
+waits for a quest names a quest of this day: a rule that waits for a quest
+that does not exist is a rule that never fires.
 
 # What a contingency does
 
@@ -221,7 +236,7 @@ function planTemplate(date: string): string {
       "name": "string",
       "rank": "E | D | C | B | A | S",
       "theme": "string",
-      "entryCondition": "string, optional",
+      "entryCondition": { "type": "always | scroll-minutes-after | idle-minutes-after | time-after | time-before | completion-count | all-quests-done-by | quest-completed | streak-at-least" },
       "reward": { "xp": 0, "gold": 0, "keys": 0 },
       "window": { "start": "HH:mm", "end": "HH:mm" },
       "floors": [

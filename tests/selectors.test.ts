@@ -228,7 +228,7 @@ describe('the space', () => {
   });
 
   it('says why it is holding back when an override is on', () => {
-    const state = setOverride(active(), 'sick', Date.UTC(2026, 0, 1, 7, 0));
+    const state = setOverride(active(), 'sick', new Date(2026, 0, 1, 7, 0).getTime());
     const view = spaceView(state, NOW);
     expect(view.line).toBe('Everything is optional today.');
     expect(view.caption).toBe('Sick');

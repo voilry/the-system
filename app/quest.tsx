@@ -18,10 +18,11 @@ import { Rise } from '../src/components/motion';
 import { CurrencyChip, Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { currentPlan, isBossQuest } from '../src/domain/selectors';
+import { chainGateLine } from '../src/domain/lines';
 import { replyLine, replyMomentFor } from '../src/domain/replies';
 import { questStakesFor } from '../src/engine/economy';
 import { formatClock, questProgress, questTimerLabel, remainingMinutes, remainingSeconds as remainingSecondsOf } from '../src/engine/timers';
-import { chainBroken, findQuest, isFloorLocked } from '../src/engine/world';
+import { chainBroken, chainWaitReason, findQuest, isFloorLocked } from '../src/engine/world';
 import { haptics } from '../src/services/haptics';
 import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
@@ -111,10 +112,16 @@ export default function QuestScreen(): React.ReactElement {
   // A quest that is already closed is not locked. The engine locks the floors
   // under a broken chain, and the floor the user put down is one of them —
   // but a finished quest has nothing left to lock.
-  const locked = !closed && isFloorLocked(state, quest);
+  const locked = !closed && isFloorLocked(state, quest, now);
   // The chain this floor belongs to broke. The reason a floor is closed is
   // not always the same one, and the screen says the true one.
   const broken = chainBroken(state, quest);
+  // A chain that is shut says when it opens, or what it waits for. The
+  // floor under it is locked for that reason, not for the floor above it.
+  const gate = useMemo(
+    () => (dungeon ? chainGateLine(dungeon, chainWaitReason(state, dungeon, now), now) : undefined),
+    [dungeon, state, now],
+  );
   // The two-minute version is a smaller quest with its own title, target and
   // clock. Once it is taken, the screen shows the smaller thing.
   const small = runtime?.usedTwoMinute === true;
@@ -295,7 +302,9 @@ export default function QuestScreen(): React.ReactElement {
       <View style={styles.actions}>
         {locked && !running && !done ? (
           <Text variant="caption" color={colors['text-3']} align="center">
-            {broken ? 'The chain broke here.' : 'The floor above has to be cleared first.'}
+            {broken
+              ? 'The chain broke here.'
+              : (gate ?? 'The floor above has to be cleared first.')}
           </Text>
         ) : null}
         {closed ? (

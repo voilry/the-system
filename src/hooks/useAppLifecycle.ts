@@ -16,6 +16,7 @@ import {
   evaluateSealedEvents,
   markMissedDays,
   noteSignal,
+  openDungeons,
   usageFactsFor,
   wakeTriggerFiring,
   type EventContext,
@@ -207,7 +208,10 @@ export function useAppLifecycle(): void {
         .catch(() => undefined)
         .then(() => {
           actions.expireOverdue();
-          update((previous) => evaluateSealedEvents(previous, eventContext(previous, Date.now())));
+          update((previous) => {
+            const opened = openDungeons(previous, Date.now());
+            return evaluateSealedEvents(opened, eventContext(opened, Date.now()));
+          });
         });
     };
 
@@ -254,7 +258,12 @@ export function useAppLifecycle(): void {
       // it spent. The call to the model happens after, outside the updater.
       let fired: { date: string; reason: string } | undefined;
       update((previous) => {
-        const next = evaluateSealedEvents(previous, eventContext(previous, Date.now()));
+        // The chain opens when its moment comes: the window it belongs to and
+        // the entry condition it waits for. The sealed content is evaluated
+        // first, because a chain may wait for a quest that a sealed event
+        // only just brought into the day.
+        const opened = openDungeons(previous, Date.now());
+        const next = evaluateSealedEvents(opened, eventContext(opened, Date.now()));
         const trigger = wakeTriggerFiring(next, eventContext(next, Date.now()));
         if (!trigger || !next.activePlanDate) return next;
         fired = { date: next.activePlanDate, reason: trigger.reason };

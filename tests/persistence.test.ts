@@ -78,7 +78,7 @@ describe('the world on the device', () => {
     // The memory and the world are two files. One of them being broken is
     // one broken thing, not the whole history: the days, the levels and the
     // plans live in the world.
-    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
     devices.ordinary.set(WORLD_KEY, JSON.stringify(world));
     devices.ordinary.set(MEMORY_KEY, '{ this is not json');
 
@@ -91,7 +91,7 @@ describe('the world on the device', () => {
   });
 
   it('keeps the world when the memory is not a list of files', async () => {
-    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
     devices.ordinary.set(WORLD_KEY, JSON.stringify(world));
     devices.ordinary.set(MEMORY_KEY, JSON.stringify({ files: [] }));
 
@@ -112,7 +112,7 @@ describe('the world on the device', () => {
     // One broken field is one broken field. A world whose stats came back
     // in the wrong shape used to cost the whole world: the levels, the
     // days and the money with it.
-    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
     world.economy.gold = 500;
     const broken = { ...world, stats: { not: 'a list' } } as unknown as typeof world;
     devices.ordinary.set(WORLD_KEY, JSON.stringify(broken));
@@ -128,7 +128,7 @@ describe('the world on the device', () => {
   it('keeps the world when a day of it is broken', async () => {
     // A history that is not a list used to reach the code that reads the
     // days and crash there.
-    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
     const broken = { ...world, history: 'not a list' } as unknown as typeof world;
     devices.ordinary.set(WORLD_KEY, JSON.stringify(broken));
 
@@ -141,7 +141,7 @@ describe('the world on the device', () => {
   it('keeps the unlocks that were earned and never shown', async () => {
     // The window is a queue now. A world saved before the queue existed
     // carries one unlock, and it still has its moment waiting for it.
-    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
     const saved = {
       ...world,
       pendingUnlocks: [
@@ -158,7 +158,7 @@ describe('the world on the device', () => {
   });
 
   it('reads the unlock of a world that was saved before the queue', async () => {
-    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
     const saved = {
       ...world,
       pendingUnlock: { kind: 'title', id: 't1', name: 'Dawn Runner', description: 'Ran before six.' },
@@ -172,7 +172,7 @@ describe('the world on the device', () => {
   });
 
   it('reads the title of a world that was saved before the window', async () => {
-    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
     const saved = {
       ...world,
       pendingTitle: { id: 't1', name: 'Dawn Runner', description: 'Ran before six.', earnedAt: '2026-01-01' },
@@ -189,7 +189,7 @@ describe('the world on the device', () => {
     // A purse that went negative, a card queued twice and a day record
     // keyed wrongly: the world is put back together when it is read, so a
     // half-written file costs the field and not the history.
-    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
     world.economy.gold = 500;
     const broken = {
       ...world,
@@ -211,7 +211,7 @@ describe('the world on the device', () => {
   it('repairs a day that was written before the need tags existed', async () => {
     // plan.md 10.4 — the review checks the balance of the needs, and a day
     // written before the tag existed cannot say which need it served.
-    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
     world.history = [
       {
         date: '2026-01-01',
@@ -244,7 +244,7 @@ describe('the world on the device', () => {
     // A file without a body is an empty body. The file stays, so the map
     // still advertises it, and the migration gives it the sections the code
     // writes to.
-    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
     devices.ordinary.set(WORLD_KEY, JSON.stringify(world));
     devices.ordinary.set(
       MEMORY_KEY,
@@ -261,7 +261,7 @@ describe('the world on the device', () => {
   it('drops a memory file without a path', async () => {
     // A file without a path is not a file. It is dropped, and the rest of
     // the memory is untouched.
-    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
     devices.ordinary.set(WORLD_KEY, JSON.stringify(world));
     devices.ordinary.set(
       MEMORY_KEY,
@@ -331,7 +331,7 @@ describe('the write to the device', () => {
   });
 
   it('says when the device took the write', async () => {
-    const ok = await saveWorld(createWorld(Date.UTC(2026, 0, 1, 7, 0)), createMemoryFiles(0));
+    const ok = await saveWorld(createWorld(new Date(2026, 0, 1, 7, 0).getTime()), createMemoryFiles(0));
     expect(ok).toBe(true);
   });
 
@@ -339,7 +339,7 @@ describe('the write to the device', () => {
     // The app keeps running when the write fails, so the failure has to be
     // said somewhere the user looks. Nothing is being written down.
     devices.ordinaryBroken = true;
-    const ok = await saveWorld(createWorld(Date.UTC(2026, 0, 1, 7, 0)), createMemoryFiles(0));
+    const ok = await saveWorld(createWorld(new Date(2026, 0, 1, 7, 0).getTime()), createMemoryFiles(0));
     expect(ok).toBe(false);
   });
 });

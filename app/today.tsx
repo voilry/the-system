@@ -21,8 +21,9 @@ import { Dock, Screen } from '../src/components/Shell';
 import { routeFor } from '../src/domain/routes';
 import { Text } from '../src/components/Text';
 import { beforeWakeTime, currentPlan, lastOpenDate } from '../src/domain/selectors';
+import { chainGateLine } from '../src/domain/lines';
 import { dateKey, formatTimeOfDay, questTimerLabel } from '../src/engine/timers';
-import { chainBroken, isFloorLocked, bossFloorId } from '../src/engine/world';
+import { chainBroken, chainWaitReason, isFloorLocked, bossFloorId } from '../src/engine/world';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 import { staggerDelay } from '../src/theme/motion';
@@ -41,6 +42,13 @@ export default function TodayScreen(): React.ReactElement {
   // plan.md 7.2 — a chain that broke mid-day says so. The floors under it
   // are closed, and the screen does not pretend the day is still a chain.
   const broken = dungeon ? chainBroken(state, dungeon.floors[0]) : false;
+
+  // plan.md 7.2 — a chain that is shut says why. The reason is the
+  // engine's: the window it belongs to, or the moment it waits for.
+  const gate = useMemo(
+    () => (dungeon ? chainGateLine(dungeon, chainWaitReason(state, dungeon, now), now) : undefined),
+    [dungeon, state, now],
+  );
 
   // The boss floor is the engine's answer: the flagged one, or the last
   // floor when none is flagged. The screen asks, so the biggest floor on
@@ -67,7 +75,7 @@ export default function TodayScreen(): React.ReactElement {
   const isLocked = (quest: Quest): boolean => {
     if (!dungeon || !quest.floorId) return false;
     if (state.questRuntimes[quest.id]?.state === 'declined') return false;
-    return isFloorLocked(state, quest);
+    return isFloorLocked(state, quest, now);
   };
 
   const current = quests.find((quest) => {
@@ -132,6 +140,14 @@ export default function TodayScreen(): React.ReactElement {
           // The chain broke. One line, no scolding: the facts are enough.
           <Text variant="caption" color={colors.clay}>
             The chain broke.
+          </Text>
+        ) : null}
+
+        {gate ? (
+          // The chain is shut for now. The screen says when it opens, or
+          // what it is waiting for, so the lock is not a mystery.
+          <Text variant="caption" color={colors['text-2']}>
+            {gate}
           </Text>
         ) : null}
 

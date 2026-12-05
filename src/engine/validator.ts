@@ -23,12 +23,16 @@ import {
 } from './budgets';
 import { PlanSchema } from './planSchema';
 import { effortCapMinutes } from './overrides';
+import { rankIndex } from './economy';
+import { isClock, isDateKey } from './timers';
 import type {
+  ContingencyCondition,
   IntensityMode,
   MarketStockItem,
   Plan,
   Quest,
   QuestReward,
+  Rank,
   UserOverride,
   ValidationIssue,
   ValidationResult,
@@ -68,6 +72,14 @@ export interface ValidationContext {
    * lighter day, and code holds the line even when the model ignores it.
    */
   override?: UserOverride;
+  /**
+   * The rank the user holds today.
+   *
+   * plan.md 7.2 — "Dungeon rank scales with the user's level". The letter
+   * beside the dungeon's name is on the screen, so it has to mean something:
+   * a chain far above the user's rank is a chain the user cannot walk.
+   */
+  userRank?: Rank;
   /** Maximum allowed similarity against recent quests. */
   maxSimilarity?: number;
 }
@@ -99,7 +111,7 @@ export function jaccardSimilarity(a: string, b: string): number {
   return union === 0 ? 0 : intersection / union;
 }
 
-const isValidClock = (value: string): boolean => /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+const isValidClock = (value: string): boolean => isClock(value);
 
 /**
  * The clock inside a condition, if it has one.
@@ -125,6 +137,65 @@ function conditionClockIssue(
       return isValidClock(condition.before) ? undefined : 'Condition times must be HH:mm';
     default:
       return undefined;
+  }
+}
+
+/**
+ * The number a condition counts on, if it counts on one.
+ *
+ * A count of zero or less is a condition that is already true: "after 0
+ * minutes of scrolling" and "after a streak of -5 days" hold from the first
+ * tick. A rule that is true from the start is a rule that fires at once, and
+ * the plan meant something else.
+ */
+function conditionCount(condition: ContingencyCondition): number | undefined {
+  switch (condition.type) {
+    case 'scroll-minutes-after':
+    case 'idle-minutes-after':
+      return condition.minutes;
+    case 'completion-count':
+      return condition.count;
+    case 'streak-at-least':
+      return condition.days;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Every way a condition can be a condition that never fires.
+ *
+ * The clock has to be a clock, the count has to be a count, and a rule that
+ * waits for a quest the plan does not have waits forever. All three are
+ * checked in one place, because the same conditions drive the contingency
+ * rules, the wake triggers, the sealed events and the entry condition of a
+ * dungeon.
+ */
+function conditionIssues(
+  condition: ContingencyCondition | undefined,
+  path: string,
+  questIds: ReadonlySet<string>,
+  issues: ValidationIssue[],
+): void {
+  if (!condition) return;
+  const clockIssue = conditionClockIssue(condition);
+  if (clockIssue) {
+    issues.push({ path, message: clockIssue, severity: 'error' });
+  }
+  const count = conditionCount(condition);
+  if (count !== undefined && count < 1) {
+    issues.push({
+      path,
+      message: 'A condition needs a count of at least one',
+      severity: 'error',
+    });
+  }
+  if (condition.type === 'quest-completed' && !questIds.has(condition.questId)) {
+    issues.push({
+      path,
+      message: 'The condition waits for a quest this plan does not have',
+      severity: 'error',
+    });
   }
 }
 
@@ -193,6 +264,36 @@ function carriedQuests(plan: Plan): Array<{
         : [],
     ),
   ];
+}
+
+/**
+ * Every id in the plan is a key in a table the engine keeps.
+ *
+ * The quest runtimes are keyed by quest id, the question queue by card id,
+ * the fired rules by rule id, the spent triggers by trigger id and the shelf
+ * by item id. Two entries with the same id in one table are one entry: the
+ * second is swallowed, the work it carries never reaches the user, and the
+ * day quietly loses a piece of itself.
+ *
+ * The tables are separate, so the same id in two of them is not a collision.
+ * A quest and a card may both be called "one" without the engine confusing
+ * them.
+ */
+function duplicateIdIssues(
+  entries: Array<{ id: string; path: string; label: string }>,
+  issues: ValidationIssue[],
+): void {
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    if (seen.has(entry.id)) {
+      issues.push({
+        path: `${entry.path}.id`,
+        message: `Two ${entry.label} share the id ${entry.id}`,
+        severity: 'error',
+      });
+    }
+    seen.add(entry.id);
+  }
 }
 
 /**
@@ -342,19 +443,122 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
 
   /* ---------------- identity ---------------- */
 
-  const ids = new Set<string>();
+  /**
+   * Every id is a key in a table the engine keeps.
+   *
+   * The quest runtimes are keyed by quest id, so the visible quests and the
+   * sealed ones share one table: a hidden quest that takes the id of a floor
+   * overwrites that floor, and the floor the user was about to walk is gone.
+   * The same holds for the cards in the queue, the rules that fired, the
+   * triggers that were spent and the items on the shelf.
+   */
+  const questIdOwners = new Map<string, string>();
   for (const quest of quests) {
-    if (ids.has(quest.id)) {
+    if (questIdOwners.has(quest.id)) {
       issues.push({ path: `quests.${quest.id}.id`, message: 'Duplicate quest id', severity: 'error' });
+      continue;
     }
-    ids.add(quest.id);
+    questIdOwners.set(quest.id, `quests.${quest.id}`);
   }
-  const dungeonIds = new Set<string>();
-  for (const dungeon of plan.dungeons) {
-    if (dungeonIds.has(dungeon.id)) {
-      issues.push({ path: `dungeons.${dungeon.id}.id`, message: 'Duplicate dungeon id', severity: 'error' });
+  const visibleQuestIds = new Set(questIdOwners.keys());
+  const sealedQuestIds = new Set<string>();
+  for (const event of plan.sealed) {
+    if (!event.quest) continue;
+    const path = `sealed.${event.id}.quest`;
+    if (visibleQuestIds.has(event.quest.id)) {
+      issues.push({
+        path: `${path}.id`,
+        message: 'A sealed quest cannot share its id with a quest of the day',
+        severity: 'error',
+      });
+      continue;
     }
-    dungeonIds.add(dungeon.id);
+    if (sealedQuestIds.has(event.quest.id)) {
+      issues.push({
+        path: `${path}.id`,
+        message: `Two sealed quests share the id ${event.quest.id}`,
+        severity: 'error',
+      });
+      continue;
+    }
+    sealedQuestIds.add(event.quest.id);
+  }
+  /**
+   * Every quest the plan names, visible or sealed.
+   *
+   * A condition that waits for a quest outside this set waits for a quest
+   * that does not exist, and the rule it belongs to never fires.
+   */
+  const planQuestIds = new Set([...visibleQuestIds, ...sealedQuestIds]);
+
+  duplicateIdIssues(
+    plan.dungeons.map((dungeon) => ({
+      id: dungeon.id,
+      path: `dungeons.${dungeon.id}`,
+      label: 'dungeons',
+    })),
+    issues,
+  );
+  duplicateIdIssues(
+    plan.sealed.map((event) => ({ id: event.id, path: `sealed.${event.id}`, label: 'sealed events' })),
+    issues,
+  );
+  duplicateIdIssues(
+    [
+      ...plan.questionCards.map((card) => ({
+        id: card.id,
+        path: `questionCards.${card.id}`,
+        label: 'question cards',
+      })),
+      ...plan.sealed.flatMap((event) =>
+        event.question
+          ? [
+              {
+                id: event.question.id,
+                path: `sealed.${event.id}.question`,
+                label: 'question cards',
+              },
+            ]
+          : [],
+      ),
+    ],
+    issues,
+  );
+  duplicateIdIssues(
+    plan.contingencies.map((rule) => ({
+      id: rule.id,
+      path: `contingencies.${rule.id}`,
+      label: 'contingency rules',
+    })),
+    issues,
+  );
+  duplicateIdIssues(
+    plan.wakeTriggers.map((trigger) => ({
+      id: trigger.id,
+      path: `wakeTriggers.${trigger.id}`,
+      label: 'wake triggers',
+    })),
+    issues,
+  );
+  duplicateIdIssues(
+    plan.marketStock.map((item) => ({
+      id: item.id,
+      path: `marketStock.${item.id}`,
+      label: 'market items',
+    })),
+    issues,
+  );
+
+  /* ---------------- the day itself ---------------- */
+
+  // The plan book is keyed by date, so a key that is not a date is a plan
+  // the world can never find again.
+  if (!isDateKey(plan.date)) {
+    issues.push({
+      path: 'date',
+      message: 'The day is not a date that exists',
+      severity: 'error',
+    });
   }
 
   /* ---------------- decision note ---------------- */
@@ -407,16 +611,12 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
         severity: 'error',
       });
     }
-    // The clock inside the condition is read when the day runs.
-    const clockIssue = conditionClockIssue(trigger.condition);
-    if (clockIssue) {
-      issues.push({
-        path: `wakeTriggers.${trigger.id}.condition`,
-        message: clockIssue,
-        severity: 'error',
-      });
-    }
+    // The condition is read when the day runs. A condition that can never
+    // hold, or that holds from the first tick, is a trigger that misfires.
+    conditionIssues(trigger.condition, `wakeTriggers.${trigger.id}.condition`, planQuestIds, issues);
   }
+
+  /* ---------------- dungeon shape ---------------- */
 
   for (const dungeon of plan.dungeons) {
     if (dungeon.floors.length < PLAN_LIMITS.minFloors || dungeon.floors.length > PLAN_LIMITS.maxFloors) {
@@ -443,11 +643,156 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
         message: 'Window times must be HH:mm',
         severity: 'error',
       });
-    }
-    if (dungeon.window.start >= dungeon.window.end) {
+    } else if (dungeon.window.start === dungeon.window.end) {
+      // A window that opens and shuts at the same minute is a window that
+      // never opens. A window that wraps past midnight is a night window,
+      // and the engine reads it as one.
       issues.push({
         path: `dungeons.${dungeon.id}.window`,
-        message: 'Window must end after it starts',
+        message: 'The window cannot be empty',
+        severity: 'error',
+      });
+    }
+
+    /**
+     * The chain has to be a chain.
+     *
+     * A floor belongs to the dungeon that holds it. A floor with no floor
+     * of its own is a quest that sits in the list but never moves the
+     * dungeon on, and a floor that points at another dungeon moves that
+     * one instead. Either way the chain cannot be walked, and the screen
+     * shows floors that lead nowhere.
+     */
+    for (const floor of dungeon.floors) {
+      if (floor.floorId !== dungeon.id) {
+        issues.push({
+          path: `dungeons.${dungeon.id}.floors.${floor.id}.floorId`,
+          message: 'A floor belongs to the dungeon that holds it',
+          severity: 'error',
+        });
+      }
+    }
+
+    /**
+     * The window has to cover the chain it holds.
+     *
+     * A floor that is due at 21:00 cannot live in a chain that shuts at
+     * noon: the chain would close before the boss floor could be walked.
+     * The window is the outer gate and the deadline is the inner one, and
+     * the inner one has to fit inside the outer one.
+     */
+    for (const floor of dungeon.floors) {
+      const deadline = floor.timer.deadline;
+      if (!deadline || !isValidClock(deadline)) continue;
+      if (!isValidClock(dungeon.window.end)) continue;
+      // A window that wraps past midnight holds every deadline of the day.
+      if (dungeon.window.start < dungeon.window.end && deadline > dungeon.window.end) {
+        issues.push({
+          path: `dungeons.${dungeon.id}.window`,
+          message: `The chain shuts at ${dungeon.window.end}, before the floor due at ${deadline}`,
+          severity: 'error',
+        });
+      }
+    }
+
+    /**
+     * The chain's own reward.
+     *
+     * The reward is paid when the chain is cleared, so it is a real payout
+     * and it sits inside the same ceiling as a quest's reward. It is also
+     * part of what the day pays, and the daily budget counts it.
+     */
+    if (
+      dungeon.reward.xp > ceilings.xp ||
+      dungeon.reward.gold > ceilings.gold ||
+      dungeon.reward.keys > ceilings.keys
+    ) {
+      issues.push({
+        path: `dungeons.${dungeon.id}.reward`,
+        message: `The chain's reward exceeds the ${mode} ceiling (xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys})`,
+        severity: 'error',
+      });
+    }
+
+    /**
+     * plan.md 7.2 — the rank of the chain follows the rank of the user.
+     *
+     * The letter sits beside the dungeon's name on the screen, so it is a
+     * claim about the user. A chain two ranks above the user's own is a
+     * chain the user has not earned the way into yet, and one rank above
+     * is a stretch worth walking.
+     */
+    if (context.userRank !== undefined) {
+      const distance = rankIndex(dungeon.rank) - rankIndex(context.userRank);
+      if (distance > 1) {
+        issues.push({
+          path: `dungeons.${dungeon.id}.rank`,
+          message: `The chain is ranked ${dungeon.rank} and the user is ${context.userRank}. A chain may be one rank above the user's own`,
+          severity: 'error',
+        });
+      }
+    }
+
+    /**
+     * The entry condition of the chain.
+     *
+     * It is the same condition vocabulary the rest of the plan uses, and it
+     * is read by code: the chain stays locked until it holds. A condition
+     * that can never hold is a chain that never opens.
+     *
+     * A condition that waits for a floor of the chain itself is a chain
+     * waiting for its own door: the floor cannot be taken on, and the floor
+     * cannot be cleared.
+     */
+    conditionIssues(
+      dungeon.entryCondition,
+      `dungeons.${dungeon.id}.entryCondition`,
+      planQuestIds,
+      issues,
+    );
+    const entryCondition = dungeon.entryCondition;
+    if (
+      entryCondition?.type === 'quest-completed' &&
+      dungeon.floors.some((floor) => floor.id === entryCondition.questId)
+    ) {
+      issues.push({
+        path: `dungeons.${dungeon.id}.entryCondition`,
+        message: 'The chain cannot wait for a floor of its own chain',
+        severity: 'error',
+      });
+    }
+  }
+
+  /**
+   * A quest outside a dungeon is outside a dungeon.
+   *
+   * The floor id is what ties a quest to a chain. A standalone quest that
+   * carries one is a floor that is not in any list: the screen shows it
+   * apart from the chain and the chain never counts it.
+   */
+  for (const quest of plan.quests) {
+    if (quest.floorId !== undefined) {
+      issues.push({
+        path: `quests.${quest.id}.floorId`,
+        message: 'A quest outside a dungeon carries no floor',
+        severity: 'error',
+      });
+    }
+  }
+
+  /**
+   * A sealed quest is not a floor.
+   *
+   * A hidden quest joins the day when its event fires and an interrupt
+   * arrives out of turn. Neither is a floor of the chain, and a floor id on
+   * one of them moves the chain on when it is accepted — the chain would
+   * open for a quest that was never part of it.
+   */
+  for (const event of plan.sealed) {
+    if (event.quest?.floorId !== undefined) {
+      issues.push({
+        path: `sealed.${event.id}.quest.floorId`,
+        message: 'A sealed quest carries no floor',
         severity: 'error',
       });
     }
@@ -579,10 +924,15 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
    *
    * The sealed quests are counted with the rest: a hidden quest joins the
    * day when its window opens and an interrupt brings its own quest with it.
-   * The budget is for the whole day, not for the part of it the user can see
-   * from the start.
+   * The chain's own reward is counted too: it is paid when the chain is
+   * cleared, so it is part of what the day hands out. The budget is for the
+   * whole day, not for the part of it the user can see from the start.
    */
-  const totals = sumRewards([...quests, ...sealed].map((quest) => quest.reward));
+  const totals = sumRewards([
+    ...quests.map((quest) => quest.reward),
+    ...sealed.map((quest) => quest.reward),
+    ...plan.dungeons.map((dungeon) => dungeon.reward),
+  ]);
   const dailyCeiling = {
     xp: ceilings.xp * DAILY_REWARD_MULTIPLIER[mode],
     gold: ceilings.gold * DAILY_REWARD_MULTIPLIER[mode],
@@ -591,7 +941,7 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
   if (totals.xp > dailyCeiling.xp || totals.gold > dailyCeiling.gold || totals.keys > dailyCeiling.keys) {
     issues.push({
       path: 'quests.reward',
-      message: `Daily reward total exceeds the ${mode} daily budget (xp ${dailyCeiling.xp}, gold ${dailyCeiling.gold}, keys ${dailyCeiling.keys}), sealed quests included`,
+      message: `Daily reward total exceeds the ${mode} daily budget (xp ${dailyCeiling.xp}, gold ${dailyCeiling.gold}, keys ${dailyCeiling.keys}), sealed quests and chain rewards included`,
       severity: 'error',
     });
   }
@@ -606,30 +956,44 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
       severity: 'error',
     });
   }
-  for (const interrupt of interrupts) {
-    if (!interrupt.quest) {
-      issues.push({ path: `sealed.${interrupt.id}`, message: 'An interrupt needs a quest', severity: 'error' });
-      continue;
-    }
-    // The timer and the target of an interrupt are bounded above, with the
-    // visible quests, in the per-quest loop.
-    if (!isValidClock(interrupt.window.start) || !isValidClock(interrupt.window.end)) {
+  /**
+   * Every sealed event has to be able to arrive.
+   *
+   * The kind says what the event carries: a hidden quest and an interrupt
+   * carry a quest, a question carries a card. An event of the wrong shape is
+   * an event the engine walks past — it sits in the plan, it holds a window
+   * and a condition, and nothing ever happens.
+   *
+   * The window is read when the day runs, so a broken clock there means the
+   * event never fires and nobody can say why.
+   */
+  for (const event of plan.sealed) {
+    if (event.kind === 'question') {
+      if (!event.question) {
+        issues.push({
+          path: `sealed.${event.id}.question`,
+          message: 'A sealed question needs a card',
+          severity: 'error',
+        });
+      }
+    } else if (!event.quest) {
       issues.push({
-        path: `sealed.${interrupt.id}.window`,
+        path: `sealed.${event.id}.quest`,
+        message:
+          event.kind === 'interrupt'
+            ? 'An interrupt needs a quest'
+            : 'A hidden quest needs a quest',
+        severity: 'error',
+      });
+    }
+    if (!isValidClock(event.window.start) || !isValidClock(event.window.end)) {
+      issues.push({
+        path: `sealed.${event.id}.window`,
         message: 'Window times must be HH:mm',
         severity: 'error',
       });
     }
-    // The condition clocks are read by code when the day runs. A broken
-    // clock means the event never fires and nobody can say why.
-    const clockIssue = conditionClockIssue(interrupt.condition);
-    if (clockIssue) {
-      issues.push({
-        path: `sealed.${interrupt.id}.condition`,
-        message: clockIssue,
-        severity: 'error',
-      });
-    }
+    conditionIssues(event.condition, `sealed.${event.id}.condition`, planQuestIds, issues);
   }
 
   /**
@@ -644,16 +1008,6 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
    */
   for (const quest of sealed) {
     questEconomyIssues(quest, `sealed.${quest.id}.quest`, mode, issues);
-    // A sealed quest that shares an id with a quest of the day is the same
-    // quest in two places: the runtime table is keyed by id, so one of them
-    // is swallowed and the day counts it twice.
-    if (ids.has(quest.id)) {
-      issues.push({
-        path: `sealed.${quest.id}.quest.id`,
-        message: 'A sealed quest cannot share its id with a quest of the day',
-        severity: 'error',
-      });
-    }
   }
 
   const totalQuestions = plan.questionCards.length + plan.sealed.filter((event) => event.kind === 'question').length;
@@ -705,15 +1059,9 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
         severity: 'error',
       });
     }
-    // The clock inside the condition is read when the day runs.
-    const clockIssue = conditionClockIssue(rule.condition);
-    if (clockIssue) {
-      issues.push({
-        path: `contingencies.${rule.id}.condition`,
-        message: clockIssue,
-        severity: 'error',
-      });
-    }
+    // The condition is read when the day runs. A condition that can never
+    // hold, or that holds from the first tick, is a rule that misfires.
+    conditionIssues(rule.condition, `contingencies.${rule.id}.condition`, planQuestIds, issues);
   }
 
   /* ---------------- reply lines ---------------- */
@@ -1171,8 +1519,21 @@ export function scaleDownPlan(previous: Plan, mode: IntensityMode, override?: Us
     };
   };
 
+  /**
+   * The chain's reward is scaled with the rest of the day.
+   *
+   * The fallback is paid out of the same daily budget as everything else,
+   * and the chain's reward is part of that budget. A chain that keeps its
+   * full reward in a day that was scaled down would push the day over the
+   * cap the validator checks.
+   */
   const dungeons = previous.dungeons.map((dungeon) => ({
     ...dungeon,
+    reward: {
+      xp: Math.min(ceilings.xp, Math.round(dungeon.reward.xp * factor)),
+      gold: Math.min(ceilings.gold, Math.round(dungeon.reward.gold * factor)),
+      keys: Math.min(ceilings.keys, dungeon.reward.keys),
+    },
     floors: dungeon.floors.map(scaleQuest),
   }));
 

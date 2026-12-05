@@ -29,7 +29,7 @@ import {
 } from '../src/engine/world';
 import { validPlan } from './fixtures';
 
-const NOW = Date.UTC(2026, 0, 1, 7, 0);
+const NOW = new Date(2026, 0, 1, 7, 0).getTime();
 
 describe('the phases', () => {
   it('move in order', () => {

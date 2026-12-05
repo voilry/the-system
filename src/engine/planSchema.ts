@@ -66,17 +66,14 @@ export const QuestSchema = z.object({
   isBoss: z.boolean().optional(),
 });
 
-export const DungeonSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1).max(80),
-  rank: RankSchema,
-  theme: z.string().min(1).max(120),
-  entryCondition: z.string().max(160).optional(),
-  reward: QuestRewardSchema,
-  floors: z.array(QuestSchema).min(2).max(5),
-  window: z.object({ start: z.string().min(1), end: z.string().min(1) }),
-});
-
+/**
+ * The conditions code can evaluate.
+ *
+ * The model writes the condition; the phone decides whether it holds. The
+ * same vocabulary drives the contingency rules, the wake triggers, the
+ * sealed events and the entry condition of a dungeon, so a rule is written
+ * once and means the same thing everywhere.
+ */
 export const ContingencyConditionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('all-quests-done-by'), time: z.string() }),
   z.object({ type: z.literal('quest-completed'), questId: z.string() }),
@@ -88,6 +85,25 @@ export const ContingencyConditionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('streak-at-least'), days: z.number() }),
   z.object({ type: z.literal('always') }),
 ]);
+
+export const DungeonSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1).max(80),
+  rank: RankSchema,
+  theme: z.string().min(1).max(120),
+  /**
+   * plan.md 7.2 — a dungeon is a chain with an entry condition.
+   *
+   * The condition is one the engine can evaluate, not a line of prose: the
+   * chain waits until it holds. A condition the code cannot read is a
+   * condition that never opens, so the shape is the one the engine runs.
+   */
+  entryCondition: ContingencyConditionSchema.optional(),
+  /** Paid when the chain is cleared. The floor rewards are paid one by one. */
+  reward: QuestRewardSchema,
+  floors: z.array(QuestSchema).min(2).max(5),
+  window: z.object({ start: z.string().min(1), end: z.string().min(1) }),
+});
 
 /**
  * The contingency effects the engine runs.

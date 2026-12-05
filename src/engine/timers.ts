@@ -36,6 +36,38 @@ export function dateKey(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * A date key, the way the app writes one: YYYY-MM-DD, and a day that exists.
+ *
+ * The shape check is not enough: "2026-02-30" has the right shape and is not
+ * a day. A plan is keyed by its date, so a key that is not a date is a plan
+ * the world can never find again.
+ */
+export function isDateKey(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  if (year === undefined || month === undefined || day === undefined) return false;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(year, month - 1, day);
+  return (
+    date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day
+  );
+}
+
+/** A clock time, the way the app writes one: HH:mm. */
+export function isClock(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{2}:\d{2}$/.test(value)) return false;
+  const [hours, minutes] = value.split(':').map(Number);
+  if (hours === undefined || minutes === undefined) return false;
+  return hours >= 0 && hours <= 23 && minutes >= 0 && minutes <= 59;
+}
+
+/** The local clock of a moment, as minutes since midnight. */
+export function minutesOfDay(now: number): number {
+  const local = new Date(now);
+  return local.getHours() * 60 + local.getMinutes();
+}
+
 /** Shift a local date key by a number of days. */
 export function addDaysKey(key: string, days: number): string {
   const parts = key.split('-').map(Number);

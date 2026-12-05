@@ -13,7 +13,7 @@
 import { PLAN_LIMITS, TIMER_BOUNDS } from './budgets';
 import { STARTER_GATE_POOL } from './gatePool';
 import { overrideRules } from './overrides';
-import type { PersonaId, Plan, Quest, ReplyLineSet, UserOverride } from './types';
+import type { PersonaId, Plan, Quest, Rank, ReplyLineSet, UserOverride } from './types';
 
 const PERSONA_LINES: Record<PersonaId, ReplyLineSet> = {
   system: {
@@ -110,6 +110,14 @@ export interface StarterPlanInput {
   mode: 'standard' | 'hard' | 'no-mercy';
   /** Scales effort and rewards up or down. */
   intensity?: number;
+  /**
+   * The rank the user holds today.
+   *
+   * plan.md 7.2 — the rank of the chain follows the rank of the user, and
+   * the letter beside the chain's name is on the screen. The starter day is
+   * no different: a new user walks an E-rank chain, and the letter says so.
+   */
+  rank?: Rank;
   /**
    * The override the user set for the day.
    *
@@ -245,7 +253,8 @@ export function buildStarterPlan(input: StarterPlanInput): Plan {
       {
         id: 'starter-d1',
         name: 'The Long Hall',
-        rank: 'C',
+        // The chain is ranked where the user stands.
+        rank: input.rank ?? 'E',
         theme: 'the day ahead',
         reward: rewardFor(60),
         window: { start: '06:00', end: '22:00' },

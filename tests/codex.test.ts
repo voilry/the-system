@@ -27,7 +27,7 @@ import {
 import { createMemoryFiles } from '../src/memory/files';
 import { journalCodex } from '../src/memory/journal';
 
-const NOW = Date.UTC(2026, 0, 1, 7, 0);
+const NOW = new Date(2026, 0, 1, 7, 0).getTime();
 
 function worldWithKeys(keys: number): WorldState {
   const world = createWorld(NOW);

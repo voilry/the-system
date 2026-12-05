@@ -293,6 +293,8 @@ function buildValidationContext(
     sharedUsage: state.settings.sharedUsage,
     sharedHealth: state.settings.sharedHealth,
     override,
+    // plan.md 7.2 — the chain is ranked where the user stands.
+    userRank: state.economy.rank,
   };
 }
 
@@ -533,6 +535,8 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     ...(input.rewrite && input.rewriteReason ? { rewriteReason: input.rewriteReason } : {}),
     ...(calibration ? { calibration: calibration.line } : {}),
     phase: state.profile.worldPhase,
+    // plan.md 7.2 — the chain is ranked where the user stands.
+    userRank: state.economy.rank,
   });
 
   const system = [

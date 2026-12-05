@@ -97,7 +97,7 @@ describe('clock helpers', () => {
 
   it('fills the ring between the acceptance and the deadline', () => {
     const finish = quest({ timer: { kind: 'finish-by', minutes: 45, deadline: '21:00' } });
-    const accepted = Date.UTC(2026, 0, 1, 20, 0);
+    const accepted = new Date(2026, 0, 1, 20, 0).getTime();
     const runtime = {
       questId: finish.id,
       state: 'in-progress' as const,

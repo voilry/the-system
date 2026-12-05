@@ -166,7 +166,11 @@ try {
         // The days the model did not write are filled in the same way the
         // store fills them in: the night written in the background is the
         // night the app would have written.
-        plans = plansForWindow(plans, dates, world.profile);
+        plans = plansForWindow(plans, dates, {
+          ...world.profile,
+          // The starter chain is ranked where the user stands.
+          rank: world.economy.rank,
+        });
 
         const [first, ...rest] = plans;
         // The plan is for tomorrow. It waits in the book for its date: the

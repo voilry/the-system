@@ -659,7 +659,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           const plans = plansForWindow(
             result.plans ?? (result.plan ? [result.plan] : []),
             dates,
-            { ...current.profile, ...(override ? { override } : {}) },
+            {
+              ...current.profile,
+              // The starter chain is ranked where the user stands.
+              rank: current.economy.rank,
+              ...(override ? { override } : {}),
+            },
           );
 
           update((previous) => {
@@ -724,6 +729,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
               goals: current.profile.goals,
               persona: current.profile.persona,
               mode: current.profile.mode,
+              rank: current.economy.rank,
               ...(override ? { override } : {}),
             }),
           );
@@ -986,6 +992,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
             goals: current.profile.goals,
             persona: current.profile.persona,
             mode: current.profile.mode,
+            rank: current.economy.rank,
             ...(current.settings.override ? { override: current.settings.override } : {}),
           });
           if (planWaits(current, today, now())) {

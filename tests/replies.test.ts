@@ -15,7 +15,7 @@ import { activatePlan, acceptQuest, completeQuest, createWorld, declineQuest, pa
 import { mulberry32 } from '../src/engine/economy';
 import { validPlan } from './fixtures';
 
-const NOW = Date.UTC(2026, 0, 1, 7, 0);
+const NOW = new Date(2026, 0, 1, 7, 0).getTime();
 
 function start() {
   return activatePlan(createWorld(NOW), validPlan(), NOW);

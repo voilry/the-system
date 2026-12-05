@@ -28,7 +28,7 @@ import {
 import type { WorldState } from '../src/engine/world';
 import { validPlan } from './fixtures';
 
-const NOW = Date.UTC(2026, 0, 1, 7, 0);
+const NOW = new Date(2026, 0, 1, 7, 0).getTime();
 
 /** A world with something in the purse, so a stake can actually be taken. */
 function start(mode: IntensityMode = 'standard'): WorldState {

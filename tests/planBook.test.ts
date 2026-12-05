@@ -16,7 +16,7 @@ import { activatePlan, createWorld } from '../src/engine/world';
 import type { Plan } from '../src/engine/types';
 import { validPlan } from './fixtures';
 
-const NOW = Date.UTC(2026, 0, 1, 7, 0);
+const NOW = new Date(2026, 0, 1, 7, 0).getTime();
 
 function tomorrowPlan(): Plan {
   return validPlan({ id: 'plan-2', date: '2026-01-02' });

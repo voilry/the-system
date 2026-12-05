@@ -123,7 +123,7 @@ describe('planNextDay', () => {
     );
 
     const result = await planNextDay({
-      state: createWorld(Date.UTC(2026, 0, 1, 7, 0)),
+      state: createWorld(new Date(2026, 0, 1, 7, 0).getTime()),
       settings,
       date: '2026-01-01',
       dates: ['2026-01-01', '2026-01-02'],
@@ -154,7 +154,7 @@ describe('planNextDay', () => {
     );
 
     const result = await planNextDay({
-      state: createWorld(Date.UTC(2026, 0, 1, 7, 0)),
+      state: createWorld(new Date(2026, 0, 1, 7, 0).getTime()),
       settings,
       date: '2026-01-01',
       dates: ['2026-01-01', '2026-01-02'],
@@ -171,7 +171,7 @@ describe('planNextDay', () => {
     );
 
     const result = await planNextDay({
-      state: createWorld(Date.UTC(2026, 0, 1, 7, 0)),
+      state: createWorld(new Date(2026, 0, 1, 7, 0).getTime()),
       settings,
       date: '2026-01-01',
       dates: ['2026-01-01', '2026-01-02'],
@@ -191,7 +191,7 @@ describe('planNextDay', () => {
       .mockResolvedValueOnce(answer(JSON.stringify({ plans: [planFor('2026-01-01', 'First day.')] })));
 
     const result = await planNextDay({
-      state: createWorld(Date.UTC(2026, 0, 1, 7, 0)),
+      state: createWorld(new Date(2026, 0, 1, 7, 0).getTime()),
       settings,
       date: '2026-01-01',
       dates: ['2026-01-01'],
@@ -229,7 +229,7 @@ describe('planNextDay', () => {
       );
 
     const result = await planNextDay({
-      state: createWorld(Date.UTC(2026, 0, 1, 7, 0)),
+      state: createWorld(new Date(2026, 0, 1, 7, 0).getTime()),
       settings,
       date: '2026-01-01',
       dates: ['2026-01-01', '2026-01-02'],
@@ -254,7 +254,7 @@ describe('planNextDay', () => {
     );
 
     const result = await planNextDay({
-      state: createWorld(Date.UTC(2026, 0, 1, 7, 0)),
+      state: createWorld(new Date(2026, 0, 1, 7, 0).getTime()),
       settings,
       date: '2026-01-01',
       dates: ['2026-01-01'],
@@ -279,7 +279,7 @@ describe('planNextDay', () => {
     client.completePlan.mockResolvedValue(answer(JSON.stringify({ plans: [first, second] })));
 
     const result = await planNextDay({
-      state: createWorld(Date.UTC(2026, 0, 1, 7, 0)),
+      state: createWorld(new Date(2026, 0, 1, 7, 0).getTime()),
       settings,
       date: '2026-01-01',
       dates: ['2026-01-01', '2026-01-02'],
@@ -294,7 +294,7 @@ describe('planNextDay', () => {
     // plan.md 6.3b — the fallback is yesterday's day, made lighter. It
     // repeats the dungeon on purpose, so the anti-repetition cannot refuse
     // it: the day must never go dark.
-    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
     const yesterday = planFor('2025-12-31', 'Yesterday.');
     world.lastPlan = yesterday;
     world.history = [
@@ -353,7 +353,7 @@ describe('planNextDay', () => {
       .mockResolvedValueOnce(answer(JSON.stringify({ plans: [planFor('2026-01-01', 'First day.')] })));
 
     const result = await planNextDay({
-      state: createWorld(Date.UTC(2026, 0, 1, 7, 0)),
+      state: createWorld(new Date(2026, 0, 1, 7, 0).getTime()),
       settings,
       date: '2026-01-01',
       dates: ['2026-01-01'],
@@ -371,7 +371,7 @@ describe('planNextDay', () => {
     client.completePlan.mockRejectedValue(new AIError('Planner request failed with 401', 401, '{}'));
 
     const result = await planNextDay({
-      state: createWorld(Date.UTC(2026, 0, 1, 7, 0)),
+      state: createWorld(new Date(2026, 0, 1, 7, 0).getTime()),
       settings,
       date: '2026-01-01',
       dates: ['2026-01-01'],
@@ -387,7 +387,7 @@ describe('planNextDay', () => {
     client.completePlan.mockRejectedValue(new Error('the connection dropped'));
 
     const result = await planNextDay({
-      state: createWorld(Date.UTC(2026, 0, 1, 7, 0)),
+      state: createWorld(new Date(2026, 0, 1, 7, 0).getTime()),
       settings,
       date: '2026-01-01',
       dates: ['2026-01-01'],
@@ -400,7 +400,7 @@ describe('planNextDay', () => {
   it('leaves the day alone when the call was cancelled', async () => {
     // A cancelled call is not a failed plan. The day stays as it is: no
     // fallback, no starter plan.
-    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
     world.lastPlan = planFor('2025-12-31', 'Yesterday.');
 
     client.completePlan.mockRejectedValue(
@@ -433,7 +433,7 @@ describe('the weekly review', () => {
     client.completePlan.mockResolvedValue(answer(JSON.stringify({ nonsense: true })));
 
     const result = await runWeeklyReview({
-      state: createWorld(Date.UTC(2026, 0, 8, 7, 0)),
+      state: createWorld(new Date(2026, 0, 8, 7, 0).getTime()),
       settings,
       daysSinceReview: 7,
     });
@@ -448,7 +448,7 @@ describe('the weekly review', () => {
     client.completePlan.mockRejectedValue(new Error('the connection dropped'));
 
     const result = await runWeeklyReview({
-      state: createWorld(Date.UTC(2026, 0, 8, 7, 0)),
+      state: createWorld(new Date(2026, 0, 8, 7, 0).getTime()),
       settings,
       daysSinceReview: 7,
     });

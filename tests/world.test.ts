@@ -33,7 +33,7 @@ import {
 } from '../src/engine/world';
 import { validPlan } from './fixtures';
 
-const NOW = Date.UTC(2026, 0, 1, 7, 0);
+const NOW = new Date(2026, 0, 1, 7, 0).getTime();
 
 function start(plan = validPlan()) {
   return activatePlan(createWorld(NOW), plan, NOW);
@@ -367,11 +367,13 @@ describe('the days that cross', () => {
   it('does not take on a quest whose deadline has passed', () => {
     // "By 08:00" and it is 23:00: the quest is over. It cannot be taken
     // on, and the user is not charged for a quest they never had the time
-    // for.
+    // for. The chain is still open at that hour, so the deadline is the
+    // only thing that closes the door.
     const plan = validPlan({
       dungeons: [
         {
           ...validPlan().dungeons[0]!,
+          window: { start: '06:00', end: '23:59' },
           floors: [
             {
               ...validPlan().dungeons[0]!.floors[0]!,
