@@ -189,8 +189,9 @@ Every file, with a one-line purpose.
 
 | Path | Purpose |
 |---|---|
-| `src/state/store.tsx` | React store over the pure engine, with actions and persistence. The quest actions answer with what the quest did to the rank, computed from the live world. It writes the world down when the app goes to the background, so a debounced save the platform cancelled does not cost the session. |
+| `src/state/store.tsx` | React store over the pure engine, with actions and persistence. The quest actions answer with what the quest did to the rank, computed from the live world. It writes the world down when the app goes to the background, so a debounced save the platform cancelled does not cost the session. The planning calls go through the queue, so two callers never buy two model calls for the same day. |
 | `src/state/persistence.ts` | AsyncStorage persistence of the world and memory; SecureStore for the API key; the migration that repairs a world — and the plans and the days inside it — written by an older build. The world and the memory are read on their own, so one broken file is one broken file, and every collection inside the world is read defensively, so one broken field is one broken field. The write answers: a device that refused it is said out loud. The ordinary store never holds the key: the plain copy an older build left there is taken out and thrown away. |
+| `src/state/planQueue.ts` | The planning queue: one model call at a time, and one call per day. A request for a day that is already being written joins that call. Pure, so the rule can be held by a test. |
 
 ### `src/services/` — the IO around the engine
 
@@ -198,9 +199,10 @@ Every file, with a one-line purpose.
 |---|---|
 | `src/services/notifications.ts` | Channels, the morning notice, the open-day notice, the interrupt notice, tap handling. The channels are private, so the lock screen shows the app's name and not the System's line, and the exact-alarm permission is asked for where the notices are turned on. |
 | `src/services/haptics.ts` | The one place a haptic is fired. Owns the on/off preference so the Settings switch is honest, and the heavy-success beat of design.md 9. |
-| `src/services/scheduler.ts` | The background auto-run task that closes and plans the night. |
-| `src/services/signals.ts` | Reads the usage and health digests when the day closes. The usage window is the day itself. |
-| `src/services/interrupts.ts` | Delivers an interrupt: native overlay, then route, with the notification beside the route and never in front of it. |
+| `src/services/scheduler.ts` | The background auto-run task that closes and plans the night. It writes in two phases: the close goes down before the model is asked anything, and the plans are staged into the world read again afterwards, so a killed task never costs a day and the app's own work is never thrown away. |
+| `src/services/signals.ts` | Reads the usage and health digests when the day closes. The usage window is the day itself. The reads are bounded: a bridge that does not answer must not keep the user on the Complete Day screen. |
+| `src/services/interrupts.ts` | Delivers an interrupt: native overlay, then route, with the notification beside the route and never in front of it. The overlay and the notification are bounded, so a device that does not answer cannot swallow the interrupt. |
+| `src/services/deadline.ts` | The bounded wait: every device call the day depends on is given a deadline and a fallback. A promise that never settles is not an error, and the day must not wait for one. |
 | `src/services/navigation.ts` | The one way out of a screen: back when there is history, the Space when there is not. |
 | `src/services/touch.ts` | The touch bus: every touch in the app, so the dock can hear the user come back to the screen. |
 
@@ -228,6 +230,7 @@ Every file, with a one-line purpose.
 | Path | Purpose |
 |---|---|
 | `src/domain/selectors.ts` | Pure view models: the Space line, the primary action, the close state, the plan on show, the plan the reveal shows, which floor of a chain is the boss, and whether a plan waits in the book or goes on the stage. |
+| `src/domain/planning.ts` | The questions the store asks before it calls the model: may this day be planned, may this day be rewritten, how many wakes the day has spent, and which days one call covers. Pure, so the rules the app acts on are held by tests. |
 | `src/domain/replies.ts` | The reply-line picker: which pre-written line the System says after a quest ends. |
 | `src/domain/lines.ts` | The System's own lines: the interrupt line, written by the plan or derived from the condition. |
 | `src/domain/currency.ts` | The amounts in plain text, for the overlay and the notification: "40 xp · 20 gold · 1 key". |
@@ -259,6 +262,7 @@ Every file, with a one-line purpose.
 | Path | Purpose |
 |---|---|
 | `tests/fixtures.ts` | A valid plan, a full plan with a chain, hidden content, an interrupt, cards, a shelf and a Gate pool, and a minimal world for the tests. |
+| `tests/planning.test.ts` | The planning guards, the planning queue and the bounded wait: what the app asks the model, when it may ask, and how many calls one day may buy. |
 | `tests/invariants.test.ts` | The world's rules about itself: every rule broken on purpose, and the rule that catches it named. Plus the repair that puts a broken world back together. |
 | `tests/fuzz.test.ts` | A day and a week driven at random with a fixed seed, and the world asked after every action whether it is still a world. |
 | `tests/validator.test.ts` | Schema, bounds, budgets, safety floor, anti-repetition, fallback. |
@@ -345,17 +349,17 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 5.1 The loop | done | `activatePlan` → play → `closeDay` → plan → the plan waits in the book for its date. A plan written for a later day is staged, not activated: the day opens when the user comes back for it. |
 | 5.2 What Complete Day means | done | `closeDay` seals the day; the tally is per quest; the debrief is optional free text. The screen never claims the day is closed before the button that closes it has been pressed. **Pass 35 held the close.** A day is closed once: the close refuses a day that is already closed, because the digest is the record the planner and the review read and a second close wrote the day down twice. A day also goes live once — going live again would hand the day fresh runtimes and throw away the work the user had done. |
 | 5.3 Day states | done | `planned → active → closed`, plus `missed` in `stateMachines.ts`. Unfinished quests expire at the close and the stakes apply, but a floor the System kept locked expires without a stake: it does not bill for a door it kept closed. **Pass 35 held the transition.** The engine refuses to open a day that is already live or already closed, and refuses to close a day twice: going live again would hand the day fresh runtimes and throw away the work the user had done, and closing twice would write the day's digest down twice. |
-| 5.4 Auto-run and notifications | done | The daily notices are scheduled; the background task closes the day at or after the auto-run time, journals it and plans the next one, falling back to the starter plan if the provider is unreachable; the battery exemption is offered in Settings. Best effort by design. The worker settles the day the user actually left open, not the calendar day. It reads the auto-run setting before it closes anything, it writes the world down even when the model call fails, and Settings says whether the worker is really registered. The morning notice is armed only while the morning it announces has a plan behind it, so the first thing the user reads is never a lie, and the notices can be turned off in Settings: the setting takes the scheduled notices back. |
+| 5.4 Auto-run and notifications | done | The daily notices are scheduled; the background task closes the day at or after the auto-run time, journals it and plans the next one, falling back to the starter plan if the provider is unreachable; the battery exemption is offered in Settings. Best effort by design. The worker settles the day the user actually left open, not the calendar day. It reads the auto-run setting before it closes anything, it writes the world down even when the model call fails, and Settings says whether the worker is really registered. The morning notice is armed only while the morning it announces has a plan behind it, so the first thing the user reads is never a lie, and the notices can be turned off in Settings: the setting takes the scheduled notices back. **Pass 36 held the promise down.** The worker writes in two phases: the close goes down before the model is asked anything, so a background task killed mid-call cannot cost a day, and the plans are staged into the world read again afterwards, so whatever the app wrote while the model was thinking is not thrown away. |
 | 5.5 Missed days and return flow | done | `markMissedDays`, `app/return.tsx`, one planning call with `days_missed`. A day that was never opened is missed even when a plan was written for it, because a written plan does not open the day. A day closed in the past does not plan for a day in the past: the next day the user can live is today. |
 | 6.1 What a plan contains | done | Every field is in `src/engine/types.ts` and the zod schema. |
-| 6.2 Plan length | done | `settings.planLengthDays` is a user setting (one or two days). The planner asks for one or two days, the answer carries a list, and the second day waits for its date. The days are matched by the date each plan claims, and a day the model did not write is filled in by the starter plan, so the book always holds every day of the request — in the app and in the background worker alike, because one function fills the window for both. Two days can sit in the book at once, so their ids are kept apart by `src/engine/planIds.ts`, and the book itself is `src/engine/planBook.ts`. **Deviation** — logged in section 5. |
+| 6.2 Plan length | done | `settings.planLengthDays` is a user setting (one or two days). The planner asks for one or two days, the answer carries a list, and the second day waits for its date. The days are matched by the date each plan claims, and a day the model did not write is filled in by the starter plan, so the book always holds every day of the request — in the app and in the background worker alike, because one function fills the window for both. Two days can sit in the book at once, so their ids are kept apart by `src/engine/planIds.ts`, and the book itself is `src/engine/planBook.ts`. **Pass 36 held the calls.** One model call at a time, and one call per day: the tick asks for today's plan every thirty seconds, and a request for a day that is already being written joins that call instead of queueing a second one, so a slow model cannot make the queue grow faster than it drains. **Deviation** — logged in section 5. |
 | 6.3 The nightly planning flow | done | Digest → pre-digest → prompt → validate → retry → fallback, in `src/ai/planner.ts`. The digest names every quest the day held, sealed content included. The plan carries the decision line and the journal writes it into `ops/decisions-log.md`. The warnings the validator raised on the last plan travel with the world and are handed to the next prompt. The prompt teaches every market effect shape the schema accepts, so a stock the code can honour survives the night, and every contingency effect the engine runs. The days are matched by the date the plan claims, not by the position of the answer, and the retry prompt carries the errors of the attempt it is fixing. The stats the System invented are in the prompt, with the evidence that moves them, and the dungeons that ran recently are in it, so the model writes the day from the progress that came before it. |
 | 6.3b If the planning call fails | done | `scaleDownPlan` runs the lighter version of the previous plan; `buildStarterPlan` covers the first run. The fallback carries the average of its own quest predictions and the stakes of the mode it is built for, so it passes the validator it exists to satisfy: the target follows the timer, the scale factor follows the effort cap of the day it runs in, and the sealed content is scaled and reserved with it. A mid-day rewrite has no fallback: the day stays as it is. |
 | 6.4 Mid-day AI wakes | done | The plan's wake triggers are evaluated by the same condition evaluator the contingency rules use. A trigger rewrites the rest of the day once, inside the budget, and the plan becomes `amended`. The user can also wake the System by setting an override. **Pass 35 held the rewrite.** The rewrite is namespaced against the book, so it cannot write its quests over another day's quests; it spends the day's own wake budget, so the third rewrite of a day is refused by the engine and not only by the screen; and it never asks a card the user already skipped. |
 | 6.5 Random-time behaviour | done | Sealed events carry a window; code rolls the exact moment inside it. |
 | 7.1 Quests | done | Full anatomy, eight states, two timer kinds, quiet-hour pausing, three verification methods. A finish-by quest shows its deadline, not its length, and the two-minute version has its own two-minute clock. A quest can be dodged: the quest screen offers the way out of a quest without doing it, the stakes are on the screen first, and the engine records what the dodge actually cost. The price of a dodge is one number, owned by the engine: what the mode takes of the written stake, raised by the dodges so far. The celebration shows what the quest actually paid, after the roll and the boost. The quiet hours are measured against the span and not to the hour, so a window that starts inside the night gets exactly the minutes it was promised, and the time left on the screen is the awake time that is left. |
 | 7.2 Dungeons | done | 2–5 floors, boss last, one active dungeon, collapse and reopen. The floor lock lives in the engine, so a locked floor cannot be accepted or started by any path. The chain's own states run: taking a floor enters the dungeon, clearing a floor moves it on, the boss floor is entered as `boss` and clearing it ends the chain. A chain that is broken by a dodge, or that was not cleared when the day closed, collapses — and the digest says so, so the planner can reopen it smaller. |
-| 7.3 Hidden, event and interrupt quests | done | Sealed events, contingencies, interrupt cap, decline cooldown, quiet hours, native overlay delivery. A sealed quest is a quest like any other once it is revealed: it can be accepted, run, completed and paid, and it counts in the day it belongs to. It is also bounded like any other quest: the safety floor, the timer bounds, the anti-repetition and the copy rules reach it, so a hidden quest cannot ask for twenty reps while an injury is reported. All three kinds of sealed event fire on their own schedule when they have no rule. The usage conditions — scrolling and idling — are evaluated against the real minutes the phone read, and the System line names the real number. Quiet hours hold every path that fires an interrupt, including the one a contingency rule triggers. |
+| 7.3 Hidden, event and interrupt quests | done | Sealed events, contingencies, interrupt cap, decline cooldown, quiet hours, native overlay delivery. A sealed quest is a quest like any other once it is revealed: it can be accepted, run, completed and paid, and it counts in the day it belongs to. It is also bounded like any other quest: the safety floor, the timer bounds, the anti-repetition and the copy rules reach it, so a hidden quest cannot ask for twenty reps while an injury is reported. All three kinds of sealed event fire on their own schedule when they have no rule. The usage conditions — scrolling and idling — are evaluated against the real minutes the phone read, and the System line names the real number. Quiet hours hold every path that fires an interrupt, including the one a contingency rule triggers. **Pass 36 held the delivery.** The overlay and the notification are bounded: a device that does not answer falls back to the takeover route, which is the path that always works. |
 | 7.4 Question cards | done | Five input types, hidden learning reason, daily cap, a real delivery path: the plan's cards are queued on activation, the Space shows them over the top, and a skipped card is never asked again. A card that was already waiting survives a rewrite. One card is asked at a time: the cards are live UI, not a form, and the day does not open with three sheets in a row. The next card waits for the Space to have been in front of the user for a while, and a card is never pushed over another screen, so the queue is drained without a stack and without a card that is never asked. A sealed question is a card like any other and is checked the same way. The answer is not a dead end: it is filed in the memory at the location its hidden reason names, and the last answers are given to the planner, so the next day is written from what the user said. A ranking is filed with its places, so the order the user set survives into the memory and into the next plan. A written answer is capped by code, because the file it is filed into has a budget of its own. The day an answer belongs to is the user's local day, like every other day in the app. |
 | 7.5 Stats, ranks, classes and titles | done | Ranks from the code curve; stat evidence is declared; at most one stat per week is enforced by the cap and by the code that applies the review: the review may move every stat it names, but it may only introduce one. The first stats come from the awakening distillation, so they exist from day one. Classes are earned through behavior: the weekly review may award one, the unlock window opens once, and the world bible keeps the list. |
 | 7.6 Personas and voice | done | The System, Sarcastic and Cute; style guides in `core/personas/`. The pre-written reply lines (plan.md 6.1) are picked and shown when a quest ends: on time, late, partial, streak, personal best or dodged. |
@@ -765,6 +769,10 @@ Choices the documents did not specify, or where a lean was needed.
 | 321 | A broken world is repaired when it is read, not when it crashes. | The migration already filled in what a newer version added. It now also puts the world back together when it is broken in a way no version wrote: a negative purse, a record keyed wrongly, a card queued twice. The repairs are the ones that cannot lose anything — a number that is negative becomes zero — and what cannot be repaired without guessing is reported rather than settled. |
 | 322 | The engine is the one that decides. | Three rules were enforced by the screen and not by the engine: a day goes live once, a day is closed once, and a rewrite spends the day's own budget. The engine is the stage, and the stage is what decides; a caller that is called correctly is a hope, not a rule. |
 | 323 | The random day is played with a fixed seed. | The fuzz plays a day and a week with the actions a user can take, in an order nobody would choose, and asks after every action whether the world is still a world. The seed is fixed, so a failure is a failure that can be played again — the same seed, the same day, the same order. |
+| 324 | One model call at a time, and one call per day. | Two rules, not one. A second caller for a day that is already being written joins that call instead of queueing a second one: the tick asks every thirty seconds, and a call that takes ninety seconds to time out means a queue that grows faster than it drains. The queue is a rule, so it lives outside the view and a test holds it. |
+| 325 | Every device call the day depends on has a deadline. | A promise that never settles is not an error, and the thing waiting for it waits forever. The day cannot be held hostage by a bridge that does not answer: the usage and health reads give up after four seconds, the overlay and the notification after one and two. The fallback is the shape the caller already knows how to read — a refused digest, a false overlay. |
+| 326 | The rules the store acts on live outside the store. | "May this day be planned?" and "may this day be rewritten?" were written inside two action functions, where no test could reach them, and the engine kept its own copy of the same rules. The two drifted: the store read the day's counter and the engine read the counter and the ledger, and the app asked the model for a rewrite the engine would refuse. One place answers now. |
+| 327 | The worker writes in two phases. | The close goes down before the model is asked anything, because a background task that is killed mid-call must not take a closed day with it. The plans are staged into the world read again afterwards, so whatever the app wrote while the model was thinking is still there. If the app has the day open again, the app owns the world and the worker puts nothing down. |
 
 ---
 
@@ -807,7 +815,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 996 tests, 55 files, all passing. |
+| Engine | `npm test` | 1019 tests, 56 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -835,24 +843,39 @@ Choices the documents did not specify, or where a lean was needed.
 | 33 | The security and privacy pass: plan.md §16.4 and §16.1 — the key, the network, the files on the device, the permissions and what is logged — read against what the app actually does. | **Done.** B-424…B-432. The answer was "the app was careful and the platform was not asked": Expo wrote `android:allowBackup` as true, so the letter and the days were being copied into the cloud backup; the endpoint was checked for shape and not for encryption, so a plain http address would have carried the key and the letter in the clear; the key was saved with every error swallowed; the app declared the exact-alarm permission reserved for alarm clocks and never asked for the one it needs; the interrupt read itself out on a locked screen; and the Settings screen never said where the day goes. Nothing in the app logged anything, the signals were read only in the foreground and only with the user's consent, and the package names never crossed the bridge. |
 | 34 | The test-coverage pass: every module in `src/` read against the tests, and every rule that lived inside a view moved out of it so a test could hold it. | **Done.** B-433…B-444. The answer was "the engine was well covered and the rest of the app was not": of 78 modules, 59 were touched by a test and nineteen were not — and the nineteen were the ones that touch the device or draw the screen. The notices, the bridge, the haptics and the interrupt delivery were correct and held by nothing; the tone rules, the answer rules, the dock's routes, the plan-waits rule and the font-family rule were written inside the components that use them; the override's line in Settings did not say what the rules did; the safety floor was written down twice; a persona guide never said that the voice does not change the rules; and a ranking could show the same option twice. |
 | 35 | The engine-invariants pass: the world's rules about itself, and a day played at random. | **Done.** B-445…B-451. The answer was "the engine could be written but not asked": the world had no way to say whether it was still a world, so a purse that went negative, a day that was open and closed at once or a card queued twice were states nothing forbade. The new module holds the rules about the world's own shape, and the random day — a fixed seed, the actions a user can take, an order nobody would choose — asked after every step. It found six real defects: a rewrite wrote its quests over another day's quests, a day could be closed twice and be written down twice, a day could be opened twice and the work thrown away, a rewrite asked a card the user had skipped, a rewrite spent more mid-day wakes than the day allowed, and a card could be answered and skipped at once. |
+| 36 | The orchestration pass: the store, the lifecycle and the worker — the parts that call out to the device and to the model. | **Done.** B-452…B-457. The answer was "the rules were in the right place and the waits were not": the tick queued a planning call every thirty seconds and the queue grew faster than it drained, so a slow model meant calling the model forever without ever writing a day; the day could not be closed while a usage or health read was hanging; the interrupt could be swallowed by a device that did not answer; the store's wake guard read a different number than the engine, so the app paid for a rewrite the engine refused; the background worker did not write the closed day down before it asked the model, and it wrote its minute-old copy over the app's work; and the rules the store acts on were held by nothing at all. |
 
-After pass 35 the engine is held by its own rules and by a random day, and
-what remains is not another reading pass: the Kotlin compile, the on-device
-pass and the live-model runs are all blocked on hardware and tooling.
+After pass 36 the engine is held by its own rules and by a random day, the
+orchestration is held by its own rules and by its own tests, and what
+remains is not another reading pass: the Kotlin compile, the on-device pass
+and the live-model runs are all blocked on hardware and tooling.
 
-**Pass 35 is the engine-invariants pass.** The engine was pure and well
-covered by hand-written tests, but it could not be asked whether its own
-result was a world. A world is a hundred decisions in combination, and the
-combination was never the thing under test. `src/engine/invariants.ts` now
-holds the rules about the world's own shape — the purse, the day, the
-quests, the book, the cards, the ledger, the records — and the migration
-repairs the world as it reads it, so a half-written file costs the field
-and not the history. Then the day itself was played at random: a fixed
-seed, the actions a user can take, an order nobody would choose, and the
-world asked after every action whether it was still a world. That is how
-the six defects of this pass were found — among them a rewrite that wrote
-its quests over another day's quests, and a day that could be closed
-twice and so be written down twice.
+**Pass 36 is the orchestration pass.** The engine was the part of the app
+that was most carefully built, and it was the part that had been read most
+often. The parts around it — the store that dispatches, the lifecycle that
+watches the phone, the worker that runs in the background — had been left as
+they were written. This pass read them against what they actually do.
+
+The findings were all of one kind: **a wait with no end, and a rule written
+twice.** The tick asks for today's plan every thirty seconds, and the
+planning calls were serialised but never capped per day, so a model that
+was slow to answer made the queue grow faster than it drained: the app
+called the model forever and the day was never written. The day could not be
+closed while a usage read was hanging, because nothing bounded it. The
+interrupt could be swallowed by a bridge that did not answer. The store
+checked the day's wake counter while the engine checked the counter and the
+ledger together, so the app bought a rewrite the engine threw away. The
+background worker promised in its own comment to write the closed day down
+before it asked the model anything, and did not; it also wrote back a copy
+of the world taken a minute earlier, over whatever the app had written in
+the meantime.
+
+The fixes follow the same shape as pass 35's: the rules moved out of the
+callers and into modules a test can hold — `src/domain/planning.ts` for the
+questions the store asks, `src/state/planQueue.ts` for the calls, and
+`src/services/deadline.ts` for the waits — and the two places that write
+the world now write it in two phases, so a killed background task cannot
+cost a day and the app's own work is never thrown away.
 
 **Pass 34 is the test-coverage pass.** Every module in `src/` was read
 against the tests that touch it. The engine was in good shape; the rest of
@@ -958,7 +981,7 @@ ranking could show the same option twice.
    build. The next step is one dispatch with `target: debug`.
 2. **The audit pass is finished.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 451 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 457 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen, pass 27 closed the
    conformance sweep against `docs/plan.md` §-by-§, pass 29 read the
    background, the motion and the components against design.md §4.4, §8, §10,
@@ -970,8 +993,10 @@ ranking could show the same option twice.
    layout rules, pass 33 read plan.md §16.4 and §16.1: the key, the
    network, the files on the device, the permissions and what is logged,
    pass 34 read every module against the tests that touch it and moved
-   the rules that had been written inside a view out of it, and pass 35
-   gave the world rules about itself and played a day at random.
+   the rules that had been written inside a view out of it, pass 35
+   gave the world rules about itself and played a day at random, and
+   pass 36 read the orchestration: the store, the lifecycle and the
+   worker, and every wait that reaches out to the device.
    What is left is the on-device pass: the drag gestures, the morning flow,
    130% font scale and reduced motion.
 3. **The mid-day rewrite is written but never exercised against a real
@@ -1323,3 +1348,16 @@ ranking could show the same option twice.
     file — a negative purse, a day keyed wrongly, a card queued twice — and
     open the app: it must open, the broken parts must be put back, and the
     history must still be there.
+109. The day closes with a slow phone. Grant Usage Access and Health Connect
+    on a device where the health provider is slow: Complete Day must still
+    close the day, and the digest must simply have no health numbers.
+110. The interrupt arrives with a slow phone. Make the overlay permission
+    slow to answer: the takeover must still open, with the System's line and
+    the quest.
+111. One night, one call. Point the app at a provider that answers slowly,
+    leave it open for five minutes: the app must not call the model over and
+    over, and the planning line must come off when the call ends.
+112. The background worker and the app. Turn auto-run on, leave the app open
+    at the auto-run time, and clear a quest in the same minute: the worker's
+    write must not throw the cleared quest away, and the closed day must
+    stay closed.

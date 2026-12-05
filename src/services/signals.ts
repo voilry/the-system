@@ -12,6 +12,18 @@
 
 import type { HealthDigest, UsageDigest } from '../engine/types';
 import { readHealthSummary, readUsageDigest } from '../native';
+import { withDeadline } from './deadline';
+
+/**
+ * How long the device is given to answer.
+ *
+ * The day is closed when the user closes it, and the close waits for these
+ * two reads. A bridge that does not answer must not keep the user on the
+ * Complete Day screen: the digest is a summary, and a day without one is a
+ * whole day. Four seconds is long enough for a slow Health Connect and short
+ * enough that the screen does not feel stuck.
+ */
+const SIGNAL_DEADLINE_MS = 4000;
 
 /**
  * The usage digest: six categories of minutes, never an app list. The
@@ -34,7 +46,13 @@ export async function collectUsageDigest(
   const end = Math.min(new Date(`${date}T23:59:59.999`).getTime(), Date.now());
   if (!Number.isFinite(start) || end <= start) return undefined;
 
-  const raw = await readUsageDigest(start, end);
+  const raw = await withDeadline(
+    readUsageDigest(start, end),
+    SIGNAL_DEADLINE_MS,
+    // The shape the bridge itself gives when it refuses. A read that ran out
+    // of time reads exactly like a read that was not permitted.
+    { granted: false, categories: {}, socialMinutes: 0, totalMinutes: 0, longestIdleMinutes: 0 },
+  );
   if (!raw.granted) return undefined;
 
   return {
@@ -67,7 +85,11 @@ export async function collectHealthDigest(
   const end = Math.min(new Date(`${date}T23:59:59.999`).getTime(), Date.now());
   if (!Number.isFinite(start) || end <= start) return undefined;
 
-  const raw = await readHealthSummary(start, end);
+  const raw = await withDeadline(
+    readHealthSummary(start, end),
+    SIGNAL_DEADLINE_MS,
+    { granted: false },
+  );
   if (!raw.granted) return undefined;
 
   return {

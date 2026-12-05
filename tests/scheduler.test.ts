@@ -38,7 +38,13 @@ vi.mock('expo-background-task', () => ({
 }));
 
 vi.mock('../src/state/persistence', () => ({
-  loadWorld: vi.fn(async () => ({ world: worker.world, memory: worker.memory })),
+  // The device holds one copy of the world: a read gives back what was
+  // written last.
+  loadWorld: vi.fn(async () => {
+    const last = worker.saved[worker.saved.length - 1];
+    if (last) return { world: last.world, memory: last.memory };
+    return { world: worker.world, memory: worker.memory };
+  }),
   loadProviderSettings: vi.fn(async () => ({
     baseUrl: 'https://api.example.com/v1',
     apiKey: 'sk-test',
@@ -94,15 +100,76 @@ describe('the auto-run worker', () => {
     });
   });
 
+  /** What the device holds after the worker has run. */
+  function lastWorld(): WorldState {
+    const saved = worker.saved[worker.saved.length - 1];
+    if (!saved) throw new Error('the worker wrote nothing down');
+    return saved.world as WorldState;
+  }
+
   it('closes the day even when the model cannot be reached', async () => {
     // The day was lived. The model being down is the model's problem: a
     // planning failure never costs the user a day.
     const result = await runWorker();
 
     expect(result).toBe(1);
-    expect(worker.saved).toHaveLength(1);
-    const saved = worker.saved[0]?.world as WorldState;
-    expect(saved.days[TODAY]?.state).toBe('closed');
+    expect(lastWorld().days[TODAY]?.state).toBe('closed');
+  });
+
+  it('writes the close down before it asks the model', async () => {
+    // The model call can take a minute, and a background task that is killed
+    // mid-call must not take the closed day with it. The first write is the
+    // closed day, and it happens before the model is asked anything.
+    const order: string[] = [];
+    worker.planNextDay.mockImplementation(async () => {
+      order.push(`the model was asked after ${worker.saved.length} writes`);
+      throw new Error('the model is unreachable');
+    });
+
+    await runWorker();
+
+    const first = worker.saved[0]?.world as WorldState;
+    expect(first.days[TODAY]?.state).toBe('closed');
+    // The close is on the device before the call starts.
+    expect(order).toEqual(['the model was asked after 1 writes']);
+    expect(worker.saved).toHaveLength(2);
+  });
+
+  it('does not throw away what the app wrote while the model was thinking', async () => {
+    // The call takes a minute. The app may have written the world in the
+    // meantime: a setting changed, a quest cleared. The worker's copy is
+    // stale, and saving it would throw the user's work away.
+    worker.planNextDay.mockImplementation(async () => {
+      const closed = worker.saved[worker.saved.length - 1]?.world as WorldState;
+      worker.saved.push({
+        world: { ...closed, settings: { ...closed.settings, wakeTime: '05:00' } },
+        memory: worker.memory,
+      });
+      throw new Error('the model is unreachable');
+    });
+
+    await runWorker();
+
+    // The setting the app changed is still there, and the next day was
+    // written on top of it.
+    expect(lastWorld().settings.wakeTime).toBe('05:00');
+    expect(lastWorld().plans[TOMORROW]).toBeDefined();
+  });
+
+  it('leaves the world alone when the app has the day open again', async () => {
+    // The app is in front of the user and it owns the world. The worker puts
+    // nothing down over it.
+    worker.planNextDay.mockImplementation(async () => {
+      const open = openWorld(true);
+      worker.saved.push({ world: open, memory: worker.memory });
+      throw new Error('the model is unreachable');
+    });
+
+    await runWorker();
+
+    expect(worker.saved).toHaveLength(2);
+    expect(lastWorld().days[TODAY]?.state).toBe('active');
+    expect(lastWorld().plans[TOMORROW]).toBeUndefined();
   });
 
   it('writes the next day when the model cannot be reached', async () => {
@@ -110,9 +177,8 @@ describe('the auto-run worker', () => {
     // next day.
     await runWorker();
 
-    const saved = worker.saved[0]?.world as WorldState;
-    expect(saved.plans[TOMORROW]).toBeDefined();
-    expect(saved.plans[TOMORROW]?.state).toBe('validated');
+    expect(lastWorld().plans[TOMORROW]).toBeDefined();
+    expect(lastWorld().plans[TOMORROW]?.state).toBe('validated');
   });
 
   it('fills in the day the model did not write', async () => {
@@ -136,9 +202,8 @@ describe('the auto-run worker', () => {
 
     await runWorker();
 
-    const saved = worker.saved[0]?.world as WorldState;
-    expect(saved.plans[TOMORROW]?.focus).toBe(written.focus);
-    expect(saved.plans[addDaysKey(TOMORROW, 1)]).toBeDefined();
+    expect(lastWorld().plans[TOMORROW]?.focus).toBe(written.focus);
+    expect(lastWorld().plans[addDaysKey(TOMORROW, 1)]).toBeDefined();
   });
 
   it('does not close anything when the user turned auto-run off', async () => {
@@ -165,8 +230,7 @@ describe('the auto-run worker', () => {
     await runWorker();
 
     // The world was written back untouched: no day was closed.
-    const saved = worker.saved[0]?.world as WorldState | undefined;
-    expect(saved?.days[TODAY]?.state).toBe('active');
+    expect(lastWorld().days[TODAY]?.state).toBe('active');
   });
 
   it('is the task the app registers', () => {

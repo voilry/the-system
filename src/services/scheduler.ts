@@ -37,7 +37,9 @@ export const AUTO_RUN_TASK = 'the-system-auto-run';
  *
  * Everything the worker closes is written down before it asks for anything.
  * A day that was closed and not saved is a day that happens twice, so the
- * close is never lost to a failure further down the line.
+ * close is never lost to a failure further down the line — and the model
+ * call can take a minute, which is long enough for the operating system to
+ * kill a background task.
  */
 try {
   TaskManager.defineTask(AUTO_RUN_TASK, async () => {
@@ -97,6 +99,11 @@ try {
         // day down a second time when it comes back.
         world = { ...world, journaledThrough: result.digest.date };
 
+        // The close is written down before the model is asked anything. The
+        // call can take a minute, and a background task that is killed
+        // mid-call must not take the closed day with it.
+        await saveWorld(world, memory);
+
         // The next day is the day after the day that was closed. A day
         // closed in the past — the user was away — does not bring yesterday
         // back: the next day is today.
@@ -133,6 +140,26 @@ try {
             plans = [];
           }
         }
+
+        /**
+         * The world is read again before the plans are written.
+         *
+         * The model call took a minute, and the app may have written the
+         * world in the meantime: a quest cleared, a setting changed, a day
+         * closed by hand. The worker's copy is stale, and saving it would
+         * throw the user's work away.
+         *
+         * If the app has the day open again, the app owns the world now: the
+         * worker puts nothing down, and the day is planned by the app that
+         * is in front of the user.
+         */
+        const fresh = await loadWorld();
+        if (!fresh) return BackgroundTask.BackgroundTaskResult.Success;
+        if (fresh.world.days[openDate]?.state !== 'closed') {
+          return BackgroundTask.BackgroundTaskResult.Success;
+        }
+        world = fresh.world;
+        memory = fresh.memory;
 
         // The world never goes dark. Without a plan, the starter plan runs.
         //

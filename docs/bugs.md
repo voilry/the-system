@@ -465,6 +465,12 @@ the history survives context loss.*
 | B-449 | engine/world | A rewrite spent more mid-day wakes than the day allowed | Fixed |
 | B-450 | engine/world | A card could be answered and skipped at the same time | Fixed |
 | B-451 | engine | The world had no way to say whether it was still a world | Fixed |
+| B-452 | state/store | The tick queued a planning call every thirty seconds, and the queue grew without bound | Fixed |
+| B-453 | services/signals | A signal read that never answered kept the day from closing | Fixed |
+| B-454 | services/interrupts | The interrupt delivery could wait forever on the device | Fixed |
+| B-455 | state/store | The store's wake guard read a different number than the engine | Fixed |
+| B-456 | services/scheduler | The worker did not write the closed day down before it asked the model, and it wrote its stale copy over the app's work | Fixed |
+| B-457 | state/store | The rules the store acts on were held by nothing | Fixed |
 
 ---
 
@@ -11181,3 +11187,185 @@ purpose and the rule that catches it is named. `tests/fuzz.test.ts` plays
 a day and a week at random, with a fixed seed so a failure can be played
 again, and asks after every action whether the world is still a world.
 That is how B-445…B-450 were found.
+
+---
+
+## B-452 — The tick queued a planning call every thirty seconds, and the queue grew without bound
+
+**File:** `src/state/store.tsx`, `src/state/planQueue.ts`
+**Status:** Fixed
+
+**Symptom.** The app asks the model for a plan from more than one place: the
+night, the morning, the screen that says there is nothing scheduled, and the
+tick that keeps the day honest every thirty seconds. The calls were
+serialised behind one promise, so a request that arrived while another was
+running waited its turn instead of being swallowed.
+
+With a model that is slow to answer, that rule was the problem. A call has a
+ninety-second deadline, and the tick asks every thirty seconds: the queue
+grew by one call every thirty seconds and drained by one every ninety, so it
+grew. The app called the model forever, the planning indicator never came
+off, and the day was never written — every call in the queue found the day
+still missing and went to the model again.
+
+**Root cause.** "One call at a time" and "one call per day" are two different
+rules, and only the first one was written down. The second one was missing:
+a request for a day that was already being written queued a second call
+instead of joining the one in flight.
+
+**Fix.** The queue is now explicit and lives outside the view
+(`src/state/planQueue.ts`): one call at a time, and one call per day. A
+request for a day that is already being written joins that call and shares
+its result, so the tick's second, third and fourth asks cost nothing and end
+when the first call ends. The queue drains: the day's entry is removed when
+the call settles, and the next request for that day starts a fresh call.
+
+**Verification.** `tests/planning.test.ts` — three callers, one call; the
+queue is empty afterwards; a second call for the same day is possible once
+the first is done; a failing call does not stop the next one.
+
+---
+
+## B-453 — A signal read that never answered kept the day from closing
+
+**File:** `src/services/signals.ts`, `src/services/deadline.ts`
+**Status:** Fixed
+
+**Symptom.** Complete Day reads the shared usage digest and the health
+summary before it closes the day, so the day's record carries the facts. The
+two reads go to the device, and the day waited for them without a deadline.
+A bridge that never answered — a Health Connect provider that hung, a
+device that had killed the process the module was in — left the user on the
+Complete Day screen with a day that could not be closed and no way to say
+why.
+
+**Root cause.** The native wrappers treat a refused call as "not granted",
+but they cannot treat a call that never settles as anything at all. Nothing
+in the path bounded the wait.
+
+**Fix.** Every device call the day depends on is bounded
+(`src/services/deadline.ts`). A read that runs out of time reads exactly
+like a read that was not permitted: no usage, no health, and the day closes.
+Four seconds is long enough for a slow Health Connect and short enough that
+the screen does not feel stuck.
+
+**Verification.** `tests/signals.test.ts` — a bridge that never answers
+gives no digest, and the day is not held.
+
+---
+
+## B-454 — The interrupt delivery could wait forever on the device
+
+**File:** `src/services/interrupts.ts`, `src/services/deadline.ts`
+**Status:** Fixed
+
+**Symptom.** The interrupt is the System talking, and it has to arrive. The
+delivery asks the device whether the overlay is allowed, shows it, posts a
+notification and then opens the takeover route. The first three steps are
+calls to the device, and the delivery waited for them without a deadline: a
+bridge that did not answer left the interrupt undelivered, and the route
+that always works was never opened.
+
+**Root cause.** The same missing bound as B-453, on the other path that
+reaches the device. The notification was wrapped in a `catch`, which handles
+a refusal and not a promise that never settles.
+
+**Fix.** The overlay attempt and the notification are both given a deadline
+and a fallback: the overlay falls back to "not shown", the notification falls
+back to "not sent", and the takeover route opens either way. A failure in the
+overlay no longer takes the delivery down with it.
+
+**Verification.** `tests/interrupts.test.ts` — an overlay that never answers
+ends in the takeover, and a notification that never answers ends in the
+takeover.
+
+---
+
+## B-455 — The store's wake guard read a different number than the engine
+
+**File:** `src/state/store.tsx`, `src/domain/planning.ts`
+**Status:** Fixed
+
+**Symptom.** A mid-day wake is budgeted at two a day. The engine refused a
+third one by reading the day's ledger and the day's counter together. The
+store checked only the counter before it asked the model, so a day whose
+counter said one and whose ledger said two passed the store's check, the
+model was asked for a rewrite, and the engine threw the answer away. The
+user was told nothing, and the call was paid for.
+
+**Root cause.** The same number was written down twice, and the two copies
+were not the same number.
+
+**Fix.** One place now answers the question: `canRequestReplan` in
+`src/domain/planning.ts` reads the counter and the ledger, and the store and
+the engine agree on it. The rule is asked again after the call has waited
+its turn, because the world moves while the call waits.
+
+**Verification.** `tests/planning.test.ts` — a day whose ledger says two
+wakes are spent is refused even when its counter says none, and the day that
+is running is the only one that can be rewritten.
+
+---
+
+## B-456 — The worker did not write the closed day down before it asked the model, and it wrote its stale copy over the app's work
+
+**File:** `src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** Two things went wrong in the background worker, and both were
+about the same minute.
+
+The first: the worker's own comment promised that everything it closes is
+written down before it asks for anything, because a day that was closed and
+not saved is a day that happens twice. The code did not do it. The close and
+the plan were written once, at the very end, after the model call — and the
+model call can take ninety seconds, which is long enough for the operating
+system to kill a background task. The day was then lived twice.
+
+The second: the worker read the world at the start, held that copy through
+the model call, and wrote it back at the end. The app may have written the
+world in the meantime — a quest cleared, a setting changed — and the
+worker's stale copy threw that work away.
+
+**Root cause.** The write was one write at the end, and the copy the worker
+wrote was a snapshot taken a minute earlier.
+
+**Fix.** The worker writes in two phases. The close is written down first,
+before the model is asked anything, so a killed task cannot take the closed
+day with it. Then the model is asked, and the world is read again before the
+plans are written: the plans are staged into the fresh copy, so whatever the
+app wrote while the model was thinking is still there. If the app has the
+day open again, the app owns the world and the worker puts nothing down.
+
+**Verification.** `tests/scheduler.test.ts` — the close is on the device
+before the model is asked; a setting the app changed while the model was
+thinking is still there in the last write, with the next day written on top
+of it; and when the app has the day open again the worker leaves it alone.
+
+---
+
+## B-457 — The rules the store acts on were held by nothing
+
+**File:** `src/state/store.tsx`, `src/domain/planning.ts`
+**Status:** Fixed
+
+**Symptom.** The store is the largest file in the app and it holds no
+renderer test: the rules it acts on — may this day be planned, may this day
+be rewritten — were written inline, inside two action functions, where no
+test could reach them. The engine had the same rules in its own words, and
+the two could drift apart without anything saying so. They did drift: see
+B-455.
+
+**Root cause.** A rule that lives inside a function that calls out to the
+device is a rule nobody can hold. The app is one user on one phone, and the
+rules that decide what the app asks the model for are the rules that decide
+what the user pays for.
+
+**Fix.** The questions moved to `src/domain/planning.ts`, beside the other
+questions about the world: `canRequestPlan`, `canRequestReplan`,
+`planWindow` and `wakesSpent`. They are pure, so a test asks them directly,
+and the store asks the same questions the engine does. The queue that keeps
+the calls apart moved to `src/state/planQueue.ts` for the same reason.
+
+**Verification.** `tests/planning.test.ts` — every guard is broken on
+purpose and the answer is named.

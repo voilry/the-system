@@ -16,11 +16,13 @@ const native = vi.hoisted(() => ({
   shown: true,
   overlay: [] as Array<Record<string, unknown>>,
   hidden: 0,
+  hang: false,
 }));
 
 const notifications = vi.hoisted(() => ({
   sent: [] as Array<Record<string, unknown>>,
   fail: false,
+  hang: false,
 }));
 
 const router = vi.hoisted(() => ({
@@ -31,6 +33,8 @@ vi.mock('../src/native', () => ({
   isOverlayGranted: vi.fn(async () => native.overlayGranted),
   showInterruptOverlay: vi.fn(async (payload: Record<string, unknown>) => {
     native.overlay.push(payload);
+    // A bridge that never answers. The delivery must not wait for it.
+    if (native.hang) return new Promise<boolean>(() => undefined);
     return native.shown;
   }),
   hideInterruptOverlay: vi.fn(async () => {
@@ -40,6 +44,7 @@ vi.mock('../src/native', () => ({
 
 vi.mock('../src/services/notifications', () => ({
   notifyInterrupt: vi.fn(async (payload: Record<string, unknown>) => {
+    if (notifications.hang) return new Promise<void>(() => undefined);
     if (notifications.fail) throw new Error('the notification was refused');
     notifications.sent.push(payload);
   }),
@@ -141,8 +146,10 @@ describe('the delivery', () => {
     native.overlayGranted = true;
     native.shown = true;
     native.overlay.length = 0;
+    native.hang = false;
     notifications.sent.length = 0;
     notifications.fail = false;
+    notifications.hang = false;
     router.pushed.length = 0;
   });
 
@@ -212,5 +219,50 @@ describe('the delivery', () => {
       pathname: '/interrupt',
       params: { interruptId: 'e1' },
     });
+  });
+
+  it('takes over when the overlay never answers', async () => {
+    // The overlay is the strongest path, and it talks to the device. A
+    // bridge that does not answer must not swallow the interrupt: the
+    // takeover is the delivery.
+    native.hang = true;
+    vi.useFakeTimers();
+    try {
+      const delivery = deliverInterrupt({
+        id: 'e1',
+        reward: '',
+        stakes: '',
+        systemLine: 'Now.',
+        questLine: 'A quest.',
+      });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await delivery).toBe('route');
+      expect(router.pushed).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('takes over when the notification never answers', async () => {
+    // The notification is a nudge that rides along with the takeover. A
+    // notice that is late is not a notice, and the takeover must not wait
+    // for one.
+    native.overlayGranted = false;
+    notifications.hang = true;
+    vi.useFakeTimers();
+    try {
+      const delivery = deliverInterrupt({
+        id: 'e1',
+        reward: '',
+        stakes: '',
+        systemLine: 'Now.',
+        questLine: 'A quest.',
+      });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await delivery).toBe('route');
+      expect(router.pushed).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

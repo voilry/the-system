@@ -18,8 +18,20 @@ import { currencyLine } from '../domain/currency';
 import { systemLineFor } from '../domain/lines';
 import { hideInterruptOverlay, isOverlayGranted, showInterruptOverlay } from '../native';
 import { notifyInterrupt } from './notifications';
+import { withDeadline } from './deadline';
 
 const EVENT_NAME = 'SystemNativeInterruptDecision';
+
+/**
+ * How long the device is given to answer.
+ *
+ * The interrupt is the System talking, and it has to arrive. The overlay is
+ * the strongest path and the takeover route is the one that always works, so
+ * neither of them may wait forever: a bridge that does not answer must not
+ * swallow the interrupt.
+ */
+const OVERLAY_DEADLINE_MS = 1500;
+const NOTICE_DEADLINE_MS = 2000;
 
 export interface InterruptDelivery {
   id: string;
@@ -72,25 +84,44 @@ export function buildDelivery(
  * taking the takeover down with it.
  */
 export async function deliverInterrupt(delivery: InterruptDelivery): Promise<'overlay' | 'route' | 'notification'> {
-  if (await isOverlayGranted()) {
-    const shown = await showInterruptOverlay({
-      id: delivery.id,
-      systemLine: delivery.systemLine,
-      questLine: delivery.questLine,
-      reward: delivery.reward,
-      stakes: delivery.stakes,
-    });
+  // The overlay is the strongest path. It is also the one that talks to the
+  // device, so it is given a deadline and a failure: a bridge that does not
+  // answer must not take the takeover down with it.
+  try {
+    const shown = await withDeadline(
+      (async () => {
+        if (!(await isOverlayGranted())) return false;
+        return showInterruptOverlay({
+          id: delivery.id,
+          systemLine: delivery.systemLine,
+          questLine: delivery.questLine,
+          reward: delivery.reward,
+          stakes: delivery.stakes,
+        });
+      })(),
+      OVERLAY_DEADLINE_MS,
+      false,
+    );
     if (shown) return 'overlay';
+  } catch {
+    // The overlay is not available. The takeover is the delivery.
   }
 
   try {
-    await notifyInterrupt({
-      systemLine: delivery.systemLine,
-      questLine: delivery.questLine,
-      reward: delivery.reward,
-      stakes: delivery.stakes,
-      interruptId: delivery.id,
-    });
+    // The notification is a nudge that rides along with the takeover. It is
+    // given a deadline too: a notice that is late is not a notice, and the
+    // takeover must not wait for one.
+    await withDeadline(
+      notifyInterrupt({
+        systemLine: delivery.systemLine,
+        questLine: delivery.questLine,
+        reward: delivery.reward,
+        stakes: delivery.stakes,
+        interruptId: delivery.id,
+      }),
+      NOTICE_DEADLINE_MS,
+      undefined,
+    );
   } catch {
     // The notification is a nudge. The takeover is the delivery.
   }

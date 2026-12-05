@@ -23,15 +23,19 @@ const bridge = vi.hoisted(() => ({
   },
   health: { granted: true, steps: 4200, sleepMinutes: 430 },
   calls: [] as Array<{ kind: string; start: number; end: number }>,
+  hang: false,
 }));
 
 vi.mock('../src/native', () => ({
   readUsageDigest: vi.fn(async (start: number, end: number) => {
     bridge.calls.push({ kind: 'usage', start, end });
+    // A bridge that never answers.
+    if (bridge.hang) return new Promise<typeof bridge.usage>(() => undefined);
     return bridge.usage;
   }),
   readHealthSummary: vi.fn(async (start: number, end: number) => {
     bridge.calls.push({ kind: 'health', start, end });
+    if (bridge.hang) return new Promise<typeof bridge.health>(() => undefined);
     return bridge.health;
   }),
 }));
@@ -93,6 +97,7 @@ describe('the health digest', () => {
   beforeEach(() => {
     bridge.calls.length = 0;
     bridge.health.granted = true;
+    bridge.hang = false;
   });
 
   it('is not read when the user did not share it', async () => {
@@ -114,5 +119,29 @@ describe('the health digest', () => {
     bridge.health.granted = false;
     const digest = await collectHealthDigest(DAY, true);
     expect(digest).toBeUndefined();
+  });
+});
+
+describe('a bridge that does not answer', () => {
+  beforeEach(() => {
+    bridge.calls.length = 0;
+    bridge.hang = false;
+  });
+
+  it('does not keep the day from closing', async () => {
+    // The day is closed when the user closes it, and the close waits for the
+    // two reads. A bridge that does not answer must not keep the user on the
+    // Complete Day screen: a day without a digest is a whole day.
+    bridge.hang = true;
+    vi.useFakeTimers();
+    try {
+      const usage = collectUsageDigest(DAY, true);
+      const health = collectHealthDigest(DAY, true);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await usage).toBeUndefined();
+      expect(await health).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

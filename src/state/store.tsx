@@ -31,7 +31,7 @@ import { planNextDay, runWeeklyReview, type PlannerResult } from '../ai/planner'
 import type { DebriefInput, Plan, Rank, WeeklyReviewOutput } from '../engine/types';
 import type { Rng } from '../engine/economy';
 import { rankIndex } from '../engine/economy';
-import { DAY_BUDGET_LIMITS, PLAN_LIMITS, type LiveBudget } from '../engine/budgets';
+import { DAY_BUDGET_LIMITS, type LiveBudget } from '../engine/budgets';
 import { runAwakening } from '../ai/awakening';
 import { MemoryTools, TOOL_LIMITS } from '../memory/tools';
 import {
@@ -74,8 +74,9 @@ import {
 import { buildStarterPlan } from '../engine/starterPlan';
 import { plansForWindow, stagePlans } from '../engine/planBook';
 import { answerLabel, findQuestionCard } from '../engine/questions';
-import { dateKey, dateWindow, daysBetween } from '../engine/timers';
+import { dateKey, daysBetween } from '../engine/timers';
 import { staleOpenDate, planWaits } from '../domain/selectors';
+import { canRequestPlan, canRequestReplan, planWindow } from '../domain/planning';
 import { hasHealthPermissions, isUsageAccessGranted } from '../native';
 import { journalAnswer, journalCodex, journalDay, journalLore, journalProfile, journalReview, journalWorld } from '../memory/journal';
 import { setHapticsEnabled } from '../services/haptics';
@@ -89,6 +90,7 @@ import {
   saveProviderSettings,
   saveWorld,
 } from './persistence';
+import { PlanQueue } from './planQueue';
 
 /**
  * What a finished quest did to the rank.
@@ -202,17 +204,6 @@ export interface StoreValue {
 
 const StoreContext = createContext<StoreValue | null>(null);
 
-/**
- * plan.md 6.2 — the days one planning call covers.
- *
- * The window starts at the day that needs a plan and runs for the user's
- * plan length. Days that already have a plan are left alone, so a day that
- * was written ahead of time is never rewritten.
- */
-function planWindow(state: WorldState, date: string): string[] {
-  return dateWindow(date, state.settings.planLengthDays);
-}
-
 export function StoreProvider({ children }: { children: React.ReactNode }): React.ReactElement {
   const [state, setState] = useState<WorldState>(() => createWorld());
   const [memory, setMemoryState] = useState<MemoryFile[]>(() => createMemoryFiles(Date.now()));
@@ -237,8 +228,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
   const stateRef = useRef(state);
   const memoryRef = useRef(memory);
   const providerRef = useRef(provider);
-  // The single in-flight planning call.
-  const planRequestRef = useRef<Promise<void> | null>(null);
+  // The planning calls. One at a time, and one per day: a request for a day
+  // that is already being written joins that call instead of queueing a
+  // second one. The queue is the rule, and it lives outside the view so a
+  // test can hold it.
+  const planQueueRef = useRef(new PlanQueue());
   // The in-flight mid-day rewrites. They are chained, so a wake that arrives
   // while another one is running waits its turn instead of being swallowed.
   const replanRef = useRef<Promise<void> | null>(null);
@@ -545,21 +539,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
      * is.
      */
     const requestReplan = async (date: string, reason: string): Promise<void> => {
-      const current = stateRef.current;
       // Without a model there is no rewrite. The day stays as it is.
       if (!providerReady(providerRef.current)) return;
-      // The budget is the point: mid-day wakes are the exception.
-      if (current.midDayWakes >= PLAN_LIMITS.maxMidDayWakesPerDay) return;
-      // The wake is for the day that is running.
-      if (current.activePlanDate !== date) return;
+      // The budget is the point: mid-day wakes are the exception. The wake
+      // belongs to the day that is running. The rule is asked in one place,
+      // so the store and the engine cannot disagree about what is left.
+      if (!canRequestReplan(stateRef.current, date).ok) return;
       // The rewrites are chained. A wake that arrives while another one is
       // running waits its turn instead of being swallowed: a swallowed wake
       // would leave the day shaped for a situation the user has already left.
       const run = async (): Promise<void> => {
         // The budget is checked again here: the previous rewrite may have
         // spent it while this one was waiting its turn.
-        if (stateRef.current.midDayWakes >= PLAN_LIMITS.maxMidDayWakesPerDay) return;
-        if (stateRef.current.activePlanDate !== date) return;
+        if (!canRequestReplan(stateRef.current, date).ok) return;
         beginPlanning();
         try {
           const result = await planNextDay({
@@ -613,17 +605,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
        * they see the world as it is when the call actually starts.
        */
       const run = async (): Promise<void> => {
-        // A plan for that day already exists. One model call per window.
-        if (stateRef.current.plans[date]) return;
-        const today = dateKey(new Date(now()));
-        // A day that is already gone cannot be planned. The user was away:
-        // the days they missed are marked, and the next plan is for today.
-        if (date < today) return;
-        // An earlier day that is still open comes first. The return flow
-        // closes it. Two live days at once would share one quest-runtime
-        // table, and the work of the first day would be lost. A plan for a
-        // later day only waits in the book, so it is never blocked by this.
-        if (date <= today && staleOpenDate(stateRef.current, now())) return;
+        // The guards, in one place: a day that already has a plan, a day
+        // that is gone, and an earlier day that is still open.
+        if (!canRequestPlan(stateRef.current, date, now()).ok) return;
 
         beginPlanning();
         try {
@@ -758,28 +742,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       // because another call happened to be in flight. When the wait is over
       // the guards run again, so a request for a day the first call already
       // wrote costs nothing.
-      const previous = planRequestRef.current;
-      const next = (async () => {
-        if (previous) {
-          try {
-            await previous;
-          } catch {
-            // The call that ran before stands or falls on its own. This one
-            // still runs.
-          }
-        }
-        await run();
-      })();
-
-      planRequestRef.current = next;
+      //
+      // A request for the day that is already being written joins that call
+      // instead of queueing a second one. The tick asks for today's plan
+      // every thirty seconds: with a model that is slow to answer, a queue
+      // would grow faster than it drains and the app would call the model
+      // forever without ever writing a day.
       try {
-        await next;
+        await planQueueRef.current.run(date, run);
       } catch {
         // The call has its own fallback: the starter plan runs the day. A
         // request never rejects, so a caller that fires it and forgets the
         // result cannot leave an unhandled rejection behind.
-      } finally {
-        if (planRequestRef.current === next) planRequestRef.current = null;
       }
     };
 
@@ -1037,25 +1011,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         // for the foreground, and they ask the same question.
         if (syncRef.current) return syncRef.current;
         const promise = (async () => {
-          const [usage, health] = await Promise.all([
-            isUsageAccessGranted(),
-            hasHealthPermissions(),
-          ]);
-          update((previous) => {
-            const settings = { ...previous.settings };
-            let changed = false;
-            // The consent is separate from the permission. A signal the user
-            // turned off on purpose is never turned back on by the app.
-            if (usage && !settings.usageOptOut && !settings.sharedUsage) {
-              settings.sharedUsage = true;
-              changed = true;
-            }
-            if (health && !settings.healthOptOut && !settings.sharedHealth) {
-              settings.sharedHealth = true;
-              changed = true;
-            }
-            return changed ? { ...previous, settings } : previous;
-          });
+          try {
+            const [usage, health] = await Promise.all([
+              isUsageAccessGranted(),
+              hasHealthPermissions(),
+            ]);
+            update((previous) => {
+              const settings = { ...previous.settings };
+              let changed = false;
+              // The consent is separate from the permission. A signal the user
+              // turned off on purpose is never turned back on by the app.
+              if (usage && !settings.usageOptOut && !settings.sharedUsage) {
+                settings.sharedUsage = true;
+                changed = true;
+              }
+              if (health && !settings.healthOptOut && !settings.sharedHealth) {
+                settings.sharedHealth = true;
+                changed = true;
+              }
+              return changed ? { ...previous, settings } : previous;
+            });
+          } catch {
+            // A device that cannot answer has no permission to report. The
+            // read never rejects, so a caller that fires it and forgets the
+            // result cannot leave an unhandled rejection behind.
+          }
         })();
         syncRef.current = promise;
         // The cleanup runs whether the read worked or not, and the rejection
@@ -1083,17 +1063,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         // for the foreground, and they ask the same question.
         if (usageRef.current) return usageRef.current;
         const promise = (async () => {
-          const current = stateRef.current;
-          // A signal the user did not share is never read.
-          if (!current.settings.sharedUsage) return;
-          const today = dateKey(new Date(now()));
-          const usage = await collectUsageDigest(today, true);
-          if (!usage) return;
-          // The facts are stamped with the day they belong to, so a stale
-          // reading can never answer a condition about a later day.
-          const facts = usageFactsFrom(usage, now(), today);
-          if (!facts) return;
-          update((previous) => noteUsage(previous, facts, now()));
+          try {
+            const current = stateRef.current;
+            // A signal the user did not share is never read.
+            if (!current.settings.sharedUsage) return;
+            const today = dateKey(new Date(now()));
+            const usage = await collectUsageDigest(today, true);
+            if (!usage) return;
+            // The facts are stamped with the day they belong to, so a stale
+            // reading can never answer a condition about a later day.
+            const facts = usageFactsFrom(usage, now(), today);
+            if (!facts) return;
+            update((previous) => noteUsage(previous, facts, now()));
+          } catch {
+            // A device that cannot read the usage has no minutes to report.
+            // The read never rejects.
+          }
         })();
         usageRef.current = promise;
         void promise.then(
