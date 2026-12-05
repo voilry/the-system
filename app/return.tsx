@@ -34,7 +34,7 @@ export default function ReturnScreen(): React.ReactElement {
   // render closed over: the lifecycle marks the days as soon as the app
   // opens, and a stale copy would undo whatever landed in between.
   useEffect(() => {
-    update((previous) => markMissedDays(previous, today, Date.now()).state);
+    update((previous) => markMissedDays(previous, today).state);
     setReady(true);
   }, [today, update]);
 

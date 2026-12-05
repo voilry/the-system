@@ -56,12 +56,13 @@ import {
   addDaysKey,
   clockToMinutes,
   computeExpiry,
+  computeTimerExpiry,
   dateKey,
   dateRange,
   daysBetween,
   isQuietTime,
-  MINUTE_MS,
   weekKey,
+  weekKeyOf,
 } from './timers';
 import type {
   AwakeningOutput,
@@ -460,11 +461,19 @@ export function shownQuestions(state: WorldState, date: string): number {
  *
  * A budget that is spent stays spent: the call returns the world unchanged
  * when there is nothing left, so the caller can refuse the action.
+ *
+ * The ledger belongs to the live day. When there is no live day, the clock
+ * the caller passes says which day the spend is for.
  */
-export function spendDayBudget(state: WorldState, kind: BudgetKind, amount = 1): WorldState {
+export function spendDayBudget(
+  state: WorldState,
+  kind: BudgetKind,
+  amount = 1,
+  now: number = Date.now(),
+): WorldState {
   const used = budgetUsed(state);
   if (budgetLeft(used, kind) <= 0) return state;
-  const date = state.activePlanDate ?? dateKey(new Date());
+  const date = state.activePlanDate ?? dateKey(new Date(now));
   return {
     ...state,
     budget: { date, used: spendBudget(used, kind, amount) },
@@ -549,8 +558,21 @@ export function trimSignals(state: WorldState, signals: Signal[]): Signal[] {
   return [...kept, ...closed.slice(-room)].sort((a, b) => a.at - b.at);
 }
 
-function emit(state: WorldState, type: SignalType, reason: string, payload?: Record<string, unknown>): WorldState {
-  const signal: Signal = { type, at: Date.now(), reason, ...(payload ? { payload } : {}) };
+/**
+ * Record an event of the day.
+ *
+ * The clock is the caller's. The engine does not read the phone's clock: an
+ * event belongs to the day it happened in, and the caller is the one that
+ * knows which day that is.
+ */
+function emit(
+  state: WorldState,
+  type: SignalType,
+  reason: string,
+  now: number,
+  payload?: Record<string, unknown>,
+): WorldState {
+  const signal: Signal = { type, at: now, reason, ...(payload ? { payload } : {}) };
   const signals = trimSignals(state, [...state.signals, signal]);
   return { ...state, signals };
 }
@@ -783,7 +805,7 @@ export function activatePlan(state: WorldState, rawPlan: Plan, now: number): Wor
     },
   };
 
-  next = emit(next, 'schedule_trigger_fired', 'plan live', { date: plan.date });
+  next = emit(next, 'schedule_trigger_fired', 'plan live', now, { date: plan.date });
   return next;
 }
 
@@ -837,19 +859,43 @@ export function acceptQuest(state: WorldState, questId: string, now: number): Wo
   const next = transitionQuest(runtime.state, 'accepted');
   if (!next.ok) return state;
 
-  const quest = findQuest(activePlan(state), questId);
-  const expiresAt = quest ? computeExpiry(quest, now) : undefined;
+  const plan = activePlan(state);
+  const quest = findQuest(plan, questId);
+  // The deadline belongs to the quest's day: a quest accepted after its
+  // deadline is over, and its timer does not run into the next day.
+  const expiresAt = quest ? computeExpiry(quest, now, undefined, plan?.date) : undefined;
+
+  // A quest that is already over cannot be taken on. The user never had the
+  // time for it, so it costs them nothing either.
+  if (expiresAt !== undefined && expiresAt <= now) {
+    const expired = transitionQuest(runtime.state, 'expired');
+    if (!expired.ok) return state;
+    const gone: WorldState = {
+      ...state,
+      questRuntimes: {
+        ...state.questRuntimes,
+        [questId]: { ...runtime, state: expired.state, expiresAt },
+      },
+    };
+    return emit(gone, 'quest_expired', 'the deadline had passed', now, { questId });
+  }
 
   let updated: WorldState = {
     ...state,
     questRuntimes: {
       ...state.questRuntimes,
-      [questId]: { ...runtime, state: next.state, acceptedAt: now, ...(expiresAt ? { expiresAt } : {}) },
+      [questId]: {
+        ...runtime,
+        state: next.state,
+        acceptedAt: now,
+        ...(expiresAt ? { expiresAt } : {}),
+        ...(quest ? { timerKind: quest.timer.kind } : {}),
+      },
     },
   };
   // Taking a floor enters the dungeon: the chain's own state moves with it.
   updated = enterDungeonForFloor(updated, quest);
-  updated = emit(updated, 'quest_accepted', 'quest accepted', { questId });
+  updated = emit(updated, 'quest_accepted', 'quest accepted', now, { questId });
   return updated;
 }
 
@@ -860,13 +906,25 @@ export function startQuest(state: WorldState, questId: string, now: number): Wor
     if (isFloorLocked(state, findQuest(activePlan(state), questId))) return state;
     const next = transitionQuest(runtime.state, 'in-progress');
     if (!next.ok) return state;
-    const quest = findQuest(activePlan(state), questId);
-    const expiresAt = quest && runtime.expiresAt ? runtime.expiresAt : quest ? computeExpiry(quest, now) : undefined;
+    const plan = activePlan(state);
+    const quest = findQuest(plan, questId);
+    const expiresAt =
+      quest && runtime.expiresAt
+        ? runtime.expiresAt
+        : quest
+          ? computeExpiry(quest, now, undefined, plan?.date)
+          : undefined;
     const started: WorldState = {
       ...state,
       questRuntimes: {
         ...state.questRuntimes,
-        [questId]: { ...runtime, state: next.state, startedAt: now, ...(expiresAt ? { expiresAt } : {}) },
+        [questId]: {
+          ...runtime,
+          state: next.state,
+          startedAt: now,
+          ...(expiresAt ? { expiresAt } : {}),
+          ...(quest ? { timerKind: runtime.timerKind ?? quest.timer.kind } : {}),
+        },
       },
     };
     return enterDungeonForFloor(started, quest);
@@ -913,7 +971,7 @@ export function completeQuest(
 
   // The floor is cleared, and the dungeon moves on.
   updated = advanceDungeonForFloor(updated, quest);
-  updated = emit(updated, 'quest_completed', 'quest complete', { questId, tier });
+  updated = emit(updated, 'quest_completed', 'quest complete', now, { questId, tier });
 
   return updated;
 }
@@ -977,7 +1035,7 @@ export function partialQuest(state: WorldState, questId: string, now: number): W
     },
   };
   updated = advanceDungeonForFloor(updated, quest);
-  updated = emit(updated, 'quest_completed', 'quest partial', { questId });
+  updated = emit(updated, 'quest_completed', 'quest partial', now, { questId });
   return updated;
 }
 
@@ -1046,7 +1104,7 @@ export function declineQuest(state: WorldState, questId: string, now: number): W
       },
     },
   };
-  return emit(updated, 'quest_declined', 'quest declined', { questId, declines });
+  return emit(updated, 'quest_declined', 'quest declined', now, { questId, declines });
 }
 
 /**
@@ -1086,6 +1144,10 @@ function collapseDungeon(
  * The two-minute version is a smaller quest with its own clock: two minutes,
  * not the hour the plan asked for. It goes through the same door as every
  * other quest — accepted, then running — so the state machine still holds.
+ *
+ * The clock is its own: a window of two awake minutes, so the night still
+ * does not count. The run says so, and the screen reads the run's clock
+ * rather than the clock the plan wrote.
  */
 export function useTwoMinuteVersion(state: WorldState, questId: string, now: number): WorldState {
   const runtime = state.questRuntimes[questId];
@@ -1096,9 +1158,14 @@ export function useTwoMinuteVersion(state: WorldState, questId: string, now: num
   const running = transitionQuest(accepted.state, 'in-progress');
   if (!running.ok) return state;
 
-  const expiresAt = now + TWO_MINUTE_TARGET_MINUTES * MINUTE_MS;
   const quest = findQuest(activePlan(state), questId);
-  const smaller: WorldState = {
+  // The smaller quest runs on its own clock, so the expiry is worked out
+  // from the timer rather than from the quest the plan wrote.
+  const expiresAt = computeTimerExpiry(
+    { kind: 'start-within', minutes: TWO_MINUTE_TARGET_MINUTES },
+    now,
+  );
+  const smallerState: WorldState = {
     ...state,
     questRuntimes: {
       ...state.questRuntimes,
@@ -1109,12 +1176,13 @@ export function useTwoMinuteVersion(state: WorldState, questId: string, now: num
         acceptedAt: runtime.acceptedAt ?? now,
         startedAt: now,
         expiresAt,
+        timerKind: 'start-within',
       },
     },
   };
   // The smaller quest still enters the dungeon: the chain moved when the
   // work was taken on, not when the full version was.
-  return enterDungeonForFloor(smaller, quest);
+  return enterDungeonForFloor(smallerState, quest);
 }
 
 /** Reroll a quest. A rerolled quest keeps its reward intent but changes framing. */
@@ -1349,7 +1417,7 @@ export function expireQuests(state: WorldState, now: number): WorldState {
 
   if (!changed) return state;
   const updated = { ...state, economy, questRuntimes };
-  return emit(updated, 'quest_expired', 'timer ran out', {});
+  return emit(updated, 'quest_expired', 'timer ran out', now);
 }
 
 /* ------------------------------------------------------------------ *
@@ -1945,7 +2013,7 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
       },
     },
   };
-  return emit(updated, 'day_amended', 'the day was rewritten', { date: current.date });
+  return emit(updated, 'day_amended', 'the day was rewritten', now, { date: current.date });
 }
 
 /** Accept an interrupt. The bonus quest joins the day and can be cleared. */
@@ -1957,8 +2025,12 @@ export function acceptInterrupt(state: WorldState, interruptId: string, now: num
   if (!event?.quest) return state;
 
   const accepted = acceptQuest(state, event.quest.id, now);
+  // An interrupt whose quest is already over is an interrupt that is over.
+  const over = accepted.questRuntimes[event.quest.id]?.state === 'expired';
   const interrupts = accepted.interrupts.map((entry) =>
-    entry.id === interruptId ? { ...entry, state: 'accepted' as const } : entry,
+    entry.id === interruptId
+      ? { ...entry, state: over ? ('expired' as const) : ('accepted' as const) }
+      : entry,
   );
   return { ...accepted, interrupts };
 }
@@ -2004,7 +2076,7 @@ export function declineInterrupt(state: WorldState, interruptId: string, now: nu
   }
 
   const updated: WorldState = { ...state, economy, interrupts, questRuntimes };
-  return emit(updated, 'quest_declined', 'interrupt declined', { interruptId });
+  return emit(updated, 'quest_declined', 'interrupt declined', now, { interruptId });
 }
 
 /**
@@ -2040,7 +2112,7 @@ export function answerQuestion(
     questionAnswers: [...state.questionAnswers, { cardId, answer: filed, at: now }],
     questionQueue: queue,
   };
-  return emit(updated, 'question_answered', 'question answered', { cardId });
+  return emit(updated, 'question_answered', 'question answered', now, { cardId });
 }
 
 /**
@@ -2205,7 +2277,15 @@ export function closeDay(
   }).length;
 
   // Showing up beats missing. A day closed with zero quests done still counts.
-  economy = closeDayStreak(economy);
+  //
+  // The streak follows the days, not the order of the calls. A day that was
+  // missed after this one breaks the streak, and closing this day cannot
+  // give it back — the app marks the missed days when it opens, and the
+  // close comes later.
+  const streakBroken = Object.values(state.days).some(
+    (day) => day.date > date && day.state === 'missed' && !day.shielded,
+  );
+  economy = streakBroken ? economy : closeDayStreak(economy);
 
   const days: Record<string, DayRuntime> = {
     ...state.days,
@@ -2275,7 +2355,7 @@ export function closeDay(
     budget: undefined,
   };
 
-  const withSignal = emit(updated, 'day_closed', 'day closed', { date, done, total: quests.length });
+  const withSignal = emit(updated, 'day_closed', 'day closed', now, { date, done, total: quests.length });
   return { state: withSignal, digest, tally: { done, total: quests.length } };
 }
 
@@ -2348,7 +2428,7 @@ export interface MissedDayResult {
   shielded: number;
 }
 
-export function markMissedDays(state: WorldState, today: string, now: number): MissedDayResult {
+export function markMissedDays(state: WorldState, today: string): MissedDayResult {
   const openedDates = Object.values(state.days)
     .filter((day) => day.openedAt !== undefined)
     .map((day) => day.date)
@@ -2378,7 +2458,6 @@ export function markMissedDays(state: WorldState, today: string, now: number): M
     const existing = state.days[date];
     const transition = existing ? transitionDay(existing.state, 'missed') : { ok: true as const, state: 'missed' as const };
     if (!transition.ok) continue;
-    days[date] = { date, state: transition.state };
 
     // plan.md 9.3 and 9.5 — a streak shield absorbs one missed day. The day
     // is still gone, but the cost and the streak survive. A shield the user
@@ -2386,8 +2465,16 @@ export function markMissedDays(state: WorldState, today: string, now: number): M
     //
     // The rule is the engine's: the penalty answers whether it was absorbed,
     // and the world only keeps the count.
-    const penalty = missedDayPenalty(economy, state.profile.mode, weekKey(new Date(now)));
+    //
+    // The loss belongs to the week the day was missed, so the weekly cap of
+    // that week is the one that holds it.
+    const penalty = missedDayPenalty(economy, state.profile.mode, weekKeyOf(date));
     economy = penalty.economy;
+    days[date] = {
+      date,
+      state: transition.state,
+      ...(penalty.absorbed ? { shielded: true } : {}),
+    };
     if (penalty.absorbed) {
       shielded += 1;
       continue;
@@ -3289,6 +3376,7 @@ export function setPersona(state: WorldState, persona: PersonaId): WorldState {
 export function setOverride(
   state: WorldState,
   override: UserOverride | undefined,
+  now: number,
 ): WorldState {
   const rules = overrideRules(override);
   const next: WorldState = {
@@ -3303,6 +3391,7 @@ export function setOverride(
     { ...next, questionQueue },
     'user_override_set',
     override ? `override: ${override}` : 'override cleared',
+    now,
     override ? { override } : undefined,
   );
 }

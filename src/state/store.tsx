@@ -49,7 +49,6 @@ import {
   declineInterrupt,
   declineQuest,
   expireQuests,
-  markMissedDays,
   modeChangeAllowed,
   noteSignal,
   noteUsage,
@@ -370,7 +369,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       limits: () => DAY_BUDGET_LIMITS,
       spend: (kind) => {
         if (dayBudgetLeft(stateRef.current, kind) <= 0) return false;
-        update((previous) => spendDayBudget(previous, kind));
+        update((previous) => spendDayBudget(previous, kind, 1, Date.now()));
         return true;
       },
       cooldownUntil: (id) =>
@@ -887,7 +886,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       },
       setPersona: (persona) => update((previous) => setPersona(previous, persona)),
       setOverride: (override) => {
-        update((previous) => setOverride(previous, override));
+        update((previous) => setOverride(previous, override, now()));
         // plan.md 6.4 — the user reporting illness, travel or a schedule
         // change is a valid reason for a mid-day wake. The System rewrites
         // the rest of the day around it.
@@ -1122,5 +1121,3 @@ export function useStore(): StoreValue {
   if (!value) throw new Error('useStore must be used inside StoreProvider');
   return value;
 }
-
-export { markMissedDays };

@@ -276,6 +276,25 @@ describe('penalties', () => {
     expect(result.economy.gold).toBeGreaterThanOrEqual(0);
     expect(result.goldLost).toBeLessThanOrEqual(100);
   });
+
+  it('keeps the week where it is when a loss is priced late', () => {
+    // A missed day from last week, priced when the app opens today. The
+    // week the user is in does not move back, and the room it has left is
+    // not opened by the late loss.
+    const economy = {
+      ...createEconomy(),
+      xp: 1000,
+      gold: 500,
+      bankedXp: 880,
+      bankedGold: 500,
+      weekKey: '2026-W02',
+      weekXpLost: 200,
+    };
+    const result = missedDayPenalty(economy, 'hard', '2026-W01');
+    expect(result.economy.weekKey).toBe('2026-W02');
+    expect(result.economy.weekXpLost).toBeGreaterThan(200);
+    expect(result.economy.weekXpLost).toBe(200 + result.xpLost);
+  });
 });
 
 describe('the market', () => {

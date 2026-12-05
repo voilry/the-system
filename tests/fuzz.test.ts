@@ -160,9 +160,9 @@ function actions(): Action[] {
     },
     {
       name: 'say the day is lighter',
-      run: (state, _now, rng) => {
+      run: (state, now, rng) => {
         const options = ['sick', 'travel', 'exams', 'leave-me-alone'] as const;
-        return setOverride(state, options[Math.floor(rng() * options.length)] ?? 'sick');
+        return setOverride(state, options[Math.floor(rng() * options.length)] ?? 'sick', now);
       },
     },
     {
@@ -209,7 +209,7 @@ function actions(): Action[] {
     },
     {
       name: 'miss a day',
-      run: (state, now) => markMissedDays(state, '2026-01-03', now).state,
+      run: (state) => markMissedDays(state, '2026-01-03').state,
     },
   ];
 }
@@ -331,7 +331,7 @@ describe('a week driven at random', () => {
         // The night. The day is closed, the clock moves on, and the days the
         // user was away are marked the way the app marks them.
         now += 14 * 60 * MINUTE;
-        state = markMissedDays(state, dateKey(new Date(now)), now).state;
+        state = markMissedDays(state, dateKey(new Date(now))).state;
         const violations = worldViolations(state);
         if (violations.length > 0) {
           failures.push(

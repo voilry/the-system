@@ -283,7 +283,7 @@ export function spaceView(state: WorldState, now: number): SpaceView {
 
   if (running) {
     const runtime = state.questRuntimes[running.id];
-    const minutes = runtime ? remainingMinutes(runtime, now, running.timer.kind) : 0;
+    const minutes = runtime ? remainingMinutes(runtime, now, runtime.timerKind ?? running.timer.kind) : 0;
     return {
       line: minutes > 0 ? `${numberWord(minutes)} minutes left.` : 'Time is up.',
       coreState: 'quest',

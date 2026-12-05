@@ -8,7 +8,7 @@
  */
 
 import { INTERRUPT_RULES } from './budgets';
-import type { Quest, QuestRuntime, TimerKind } from './types';
+import type { Quest, QuestRuntime, QuestTimer, TimerKind } from './types';
 
 export const MINUTE_MS = 60_000;
 export const HOUR_MS = 60 * MINUTE_MS;
@@ -94,6 +94,18 @@ export function weekKey(date: Date): string {
   const yearStart = new Date(Date.UTC(target.getUTCFullYear(), 0, 1));
   const week = Math.ceil(((target.getTime() - yearStart.getTime()) / DAY_MS + 1) / 7);
   return `${target.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+}
+
+/**
+ * The week a day key falls in.
+ *
+ * The weekly cap belongs to the week the loss happened in, so a missed day
+ * is priced in its own week and not in the week the app happened to be open
+ * in.
+ */
+export function weekKeyOf(dayKey: string): string {
+  const [year, month, day] = dayKey.split('-').map(Number);
+  return weekKey(new Date(year ?? 1970, (month ?? 1) - 1, day ?? 1));
 }
 
 /** True when the clock falls inside the quiet hours window (may wrap midnight). */
@@ -217,39 +229,78 @@ function awakeIntervals(
   return out;
 }
 
+/** The moment of a clock time on a day key. */
+function clockOnDay(dayKey: string, clock: string): number {
+  const [year, month, day] = dayKey.split('-').map(Number);
+  const minutes = clockToMinutes(clock);
+  return new Date(
+    year ?? 1970,
+    (month ?? 1) - 1,
+    day ?? 1,
+    Math.floor(minutes / 60),
+    minutes % 60,
+    0,
+    0,
+  ).getTime();
+}
+
 /**
- * When a quest timer runs out.
+ * When a timer runs out.
  *  - "finish-by" expires at the next occurrence of its clock deadline.
  *  - "start-within" expires after the given number of minutes from opening,
  *    counting only time outside quiet hours.
+ *
+ * `day` is the day the quest belongs to. A "finish-by" deadline is a clock
+ * time on that day: a quest accepted after the deadline is over, and its
+ * timer must not run into the next day.
  */
 export function computeExpiry(
   quest: Quest,
   now: number,
   quiet = INTERRUPT_RULES.quietHours,
+  day?: string,
 ): number {
-  if (quest.timer.kind === 'finish-by') {
-    if (quest.timer.deadline) {
-      const targetMinutes = clockToMinutes(quest.timer.deadline);
+  return computeTimerExpiry(quest.timer, now, quiet, day);
+}
+
+/**
+ * The same rule, asked about a timer rather than a quest.
+ *
+ * A run may sit on a clock the plan did not write — the two-minute version
+ * is one — so the rule takes the timer itself.
+ */
+export function computeTimerExpiry(
+  timer: QuestTimer,
+  now: number,
+  quiet = INTERRUPT_RULES.quietHours,
+  day?: string,
+): number {
+  if (timer.kind === 'finish-by') {
+    if (timer.deadline) {
+      if (day) {
+        const deadline = clockOnDay(day, timer.deadline);
+        return deadline > now ? deadline : now;
+      }
+      const targetMinutes = clockToMinutes(timer.deadline);
       const candidate = new Date(now);
       candidate.setHours(Math.floor(targetMinutes / 60), targetMinutes % 60, 0, 0);
       if (candidate.getTime() <= now) candidate.setDate(candidate.getDate() + 1);
       return candidate.getTime();
     }
-    return now + quest.timer.minutes * MINUTE_MS;
+    return now + timer.minutes * MINUTE_MS;
   }
   // start-within: the window counts only outside quiet hours. The window is
   // walked through the awake parts of the day, so a quest accepted inside the
   // quiet hours still gets the full number of minutes once the day starts.
-  const horizon = now + (quest.timer.minutes + 24 * 60) * MINUTE_MS;
-  let remaining = quest.timer.minutes * MINUTE_MS;
+  const horizon = now + (timer.minutes + 24 * 60) * MINUTE_MS;
+  let remaining = timer.minutes * MINUTE_MS;
   for (const [from, to] of awakeIntervals(now, horizon, quiet)) {
     const span = to - from;
     if (span <= 0) continue;
     if (span >= remaining) return from + remaining;
     remaining -= span;
   }
-  return now + quest.timer.minutes * MINUTE_MS;
+  return now + timer.minutes * MINUTE_MS;
 }
 
 /**
@@ -324,7 +375,10 @@ export function questProgress(runtime: QuestRuntime, quest: Quest, now: number):
   const accepted = runtime.acceptedAt ?? now;
   const total = runtime.expiresAt - accepted;
   if (total <= 0) return 0;
-  if (quest.timer.kind !== 'start-within') {
+  // The run carries the kind of the clock it is on. The two-minute version
+  // runs on its own window, not on the clock the plan wrote.
+  const kind = runtime.timerKind ?? quest.timer.kind;
+  if (kind !== 'start-within') {
     const left = runtime.expiresAt - now;
     const fraction = 1 - left / total;
     if (!Number.isFinite(fraction)) return 0;

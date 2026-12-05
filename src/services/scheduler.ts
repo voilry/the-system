@@ -74,7 +74,7 @@ try {
       }
 
       // Mark any unopened days as missed first, so the return flow is honest.
-      const missed = markMissedDays(world, today, now);
+      const missed = markMissedDays(world, today);
       world = missed.state;
 
       // The day that closes is the last one the user opened, not the

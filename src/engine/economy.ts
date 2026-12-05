@@ -254,11 +254,15 @@ export interface PenaltyInput {
  * day*, and that rule belongs to the missed day.
  */
 export function applyPenalty(economy: EconomyState, input: PenaltyInput): PenaltyResult {
-  let next = { ...economy, weekKey: input.weekKey };
+  let next = { ...economy };
 
   // A new week starts with a clean sheet. The counters of the old week do
   // not follow the user into the new one.
-  if (economy.weekKey !== input.weekKey) {
+  //
+  // The week only moves forward. A loss that is priced late — a missed day
+  // from last week — is charged against the room that is left now and never
+  // opens it.
+  if (input.weekKey > economy.weekKey) {
     next = { ...next, weekKey: input.weekKey, weekXpLost: 0, weekGoldLost: 0 };
   }
 

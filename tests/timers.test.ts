@@ -221,6 +221,20 @@ describe('expiry', () => {
     expect(questProgress(runtime, start, middleOfTheNight)).toBe(0);
     expect(questProgress(runtime, start, new Date(2026, 0, 2, 7, 30).getTime())).toBeCloseTo(0.5);
   });
+
+  it('keeps a deadline on the day the quest belongs to', () => {
+    // "Finish by 21:00" is a clock time on the quest's own day. A quest
+    // accepted at 23:00 is over: its timer must not run into tomorrow.
+    const finish = quest({ timer: { kind: 'finish-by', minutes: 45, deadline: '21:00' } });
+    const late = new Date(2026, 0, 1, 23, 0).getTime();
+    expect(computeExpiry(finish, late, undefined, '2026-01-01')).toBe(late);
+
+    // A deadline that is still ahead stays on the day it belongs to.
+    const morning = new Date(2026, 0, 1, 9, 0).getTime();
+    const expiry = computeExpiry(finish, morning, undefined, '2026-01-01');
+    expect(new Date(expiry).getDate()).toBe(1);
+    expect(new Date(expiry).getHours()).toBe(21);
+  });
 });
 
 describe('the countdown', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CLOSED_PLAN_LIMIT, PLAN_LIMITS, QUESTION_RULES, WORLD_HISTORY_LIMIT } from '../src/engine/budgets';
-import { mulberry32, rollMultiplier } from '../src/engine/economy';
+import { mulberry32, rollMultiplier, xpAtLevel } from '../src/engine/economy';
 import { canTransitionQuest } from '../src/engine/stateMachines';
 import { addDaysKey } from '../src/engine/timers';
 import { activePlan, createWorld, dayQuests, dayRewards, findQuest, partialQuest } from '../src/engine/world';
@@ -225,7 +225,7 @@ describe('the return flow', () => {
   it('marks unopened days as missed and applies the penalty', () => {
     let state = start();
     state = { ...state, economy: { ...state.economy, xp: 1000, gold: 500, bankedXp: 880, bankedGold: 500 } };
-    const result = markMissedDays(state, '2026-01-04', NOW);
+    const result = markMissedDays(state, '2026-01-04');
     expect(result.missed).toEqual(['2026-01-02', '2026-01-03']);
     expect(result.state.days['2026-01-02']?.state).toBe('missed');
     expect(result.state.economy.streak).toBe(0);
@@ -234,7 +234,7 @@ describe('the return flow', () => {
 
   it('does not mark a day the user opened as missed', () => {
     const state = start();
-    const result = markMissedDays(state, '2026-01-02', NOW);
+    const result = markMissedDays(state, '2026-01-02');
     expect(result.missed).toEqual([]);
   });
 
@@ -244,7 +244,7 @@ describe('the return flow', () => {
       ...state,
       economy: { ...state.economy, xp: 1000, gold: 500, streak: 4, streakShields: 1 },
     };
-    const result = markMissedDays(state, '2026-01-04', NOW);
+    const result = markMissedDays(state, '2026-01-04');
     // Two days were missed. The shield took one of them.
     expect(result.shielded).toBe(1);
     expect(result.state.economy.streakShields).toBe(0);
@@ -258,10 +258,159 @@ describe('the return flow', () => {
       ...state,
       economy: { ...state.economy, xp: 1000, gold: 500, streak: 4, streakShields: 1 },
     };
-    const result = markMissedDays(state, '2026-01-03', NOW);
+    const result = markMissedDays(state, '2026-01-03');
     expect(result.shielded).toBe(1);
     expect(result.xpLost).toBe(0);
     expect(result.state.economy.streak).toBe(4);
+  });
+});
+
+describe('the days that cross', () => {
+  it('does not give the streak back when a missed day came later', () => {
+    // The app marks the missed days when it opens and the close comes
+    // later. The streak follows the days, not the order of the calls: a
+    // missed day breaks it, and closing an earlier day cannot undo that.
+    const missed = markMissedDays(start(), '2026-01-03');
+    expect(missed.state.economy.streak).toBe(0);
+    const closed = closeDay(
+      missed.state,
+      '2026-01-01',
+      undefined,
+      new Date(2026, 0, 3, 9, 5).getTime(),
+    );
+    expect(closed.state.economy.streak).toBe(0);
+  });
+
+  it('keeps the streak when a shield absorbed the missed day', () => {
+    // The shield keeps the streak alive, so the day that was closed still
+    // counts.
+    let state = start();
+    state = {
+      ...state,
+      economy: { ...state.economy, streak: 4, streakShields: 1 },
+    };
+    const missed = markMissedDays(state, '2026-01-03');
+    expect(missed.shielded).toBe(1);
+    expect(missed.state.days['2026-01-02']?.shielded).toBe(true);
+    const closed = closeDay(
+      missed.state,
+      '2026-01-01',
+      undefined,
+      new Date(2026, 0, 3, 9, 5).getTime(),
+    );
+    expect(closed.state.economy.streak).toBe(5);
+  });
+
+  it('prices a missed day in the week it fell in', () => {
+    // plan.md 8 — the weekly cap belongs to the week the loss happened in.
+    // The user was away across a week boundary: the days of the first week
+    // are charged against that week's room, and the day of the second week
+    // against its own.
+    const xp = xpAtLevel(25) + 100_000;
+    let state = start();
+    state = {
+      ...state,
+      profile: { ...state.profile, mode: 'hard' as const },
+      economy: {
+        ...state.economy,
+        xp,
+        gold: 500,
+        bankedXp: 100_000,
+        bankedGold: 500,
+        weekKey: '2026-W01',
+      },
+      days: {
+        '2025-12-31': { date: '2025-12-31', state: 'closed' as const, openedAt: 1, closedAt: 2 },
+      },
+    };
+    const result = markMissedDays(state, '2026-01-06');
+    expect(result.missed).toEqual([
+      '2026-01-01',
+      '2026-01-02',
+      '2026-01-03',
+      '2026-01-04',
+      '2026-01-05',
+    ]);
+    // The week moved to the second one, and only the day of that week was
+    // charged against its room. Priced against one week, the last day would
+    // have found the room spent and paid nothing.
+    expect(result.state.economy.weekKey).toBe('2026-W02');
+    expect(result.state.economy.weekXpLost).toBeGreaterThan(0);
+    expect(result.state.economy.weekXpLost).toBeLessThan(result.xpLost);
+  });
+
+  it('does not let a late loss open the week', () => {
+    // The room belongs to the week the user is in. A loss priced late is
+    // charged against it and never resets it.
+    const xp = xpAtLevel(25) + 100_000;
+    let state = start();
+    state = {
+      ...state,
+      profile: { ...state.profile, mode: 'hard' as const },
+      economy: {
+        ...state.economy,
+        xp,
+        bankedXp: 100_000,
+        weekKey: '2026-W02',
+        weekXpLost: 20_000,
+      },
+      days: {
+        '2025-12-31': { date: '2025-12-31', state: 'closed' as const, openedAt: 1, closedAt: 2 },
+      },
+    };
+    const result = markMissedDays(state, '2026-01-03');
+    expect(result.xpLost).toBeGreaterThan(0);
+    expect(result.state.economy.weekKey).toBe('2026-W02');
+    expect(result.state.economy.weekXpLost).toBeGreaterThan(20_000);
+  });
+
+  it('does not take on a quest whose deadline has passed', () => {
+    // "By 08:00" and it is 23:00: the quest is over. It cannot be taken
+    // on, and the user is not charged for a quest they never had the time
+    // for.
+    const plan = validPlan({
+      dungeons: [
+        {
+          ...validPlan().dungeons[0]!,
+          floors: [
+            {
+              ...validPlan().dungeons[0]!.floors[0]!,
+              timer: { kind: 'finish-by', minutes: 45, deadline: '08:00' },
+            },
+          ],
+        },
+      ],
+    });
+    const state = start(plan);
+    const late = new Date(2026, 0, 1, 23, 0).getTime();
+    const accepted = acceptQuest(state, 'f1', late);
+    expect(accepted.questRuntimes.f1?.state).toBe('expired');
+    expect(accepted.economy.gold).toBe(state.economy.gold);
+  });
+
+  it('gives the two-minute version its own clock', () => {
+    // The smaller quest runs on a window of two awake minutes, so the night
+    // still does not count, and the run says which clock it is on.
+    const state = start();
+    const night = new Date(2026, 0, 1, 23, 30).getTime();
+    const smaller = useTwoMinuteVersion(state, 'f1', night);
+    const runtime = smaller.questRuntimes.f1;
+    expect(runtime?.timerKind).toBe('start-within');
+    expect(runtime?.usedTwoMinute).toBe(true);
+    // Two minutes of awake time: the night is not time the user can spend.
+    expect(new Date(runtime?.expiresAt ?? 0).getHours()).toBe(7);
+    expect(new Date(runtime?.expiresAt ?? 0).getMinutes()).toBe(2);
+  });
+
+  it('stamps its events with the clock the caller passed', () => {
+    // The engine does not read the phone's clock behind the caller's back.
+    // An event belongs to the day it happened in, and the caller is the one
+    // that knows which day that is.
+    const state = start();
+    const accepted = acceptQuest(state, 'f1', NOW);
+    const signal = accepted.signals[accepted.signals.length - 1];
+    expect(signal?.type).toBe('quest_accepted');
+    expect(signal?.at).toBe(NOW);
   });
 });
 
@@ -637,7 +786,7 @@ describe('the user override', () => {
   it('voids the stakes when the user declines a quest', () => {
     let state = start();
     state = { ...state, economy: { ...state.economy, xp: 1000, gold: 500, bankedXp: 880, bankedGold: 500 } };
-    state = setOverride(state, 'sick');
+    state = setOverride(state, 'sick', NOW);
     const before = state.economy.xp;
     state = declineQuest(state, 'f1', NOW);
     expect(state.economy.xp).toBe(before);
@@ -654,7 +803,7 @@ describe('the user override', () => {
   it('voids the stakes of a quest that was never done when the day closes', () => {
     let state = start();
     state = { ...state, economy: { ...state.economy, xp: 1000, gold: 500, bankedXp: 880, bankedGold: 500 } };
-    state = setOverride(state, 'sick');
+    state = setOverride(state, 'sick', NOW);
     const before = state.economy.xp;
     const closed = closeDay(state, '2026-01-01', undefined, NOW);
     expect(closed.state.economy.xp).toBe(before);
@@ -663,7 +812,7 @@ describe('the user override', () => {
 
   it('holds back the interrupts when the user asks to be left alone', () => {
     let state = start(planWithInterrupt());
-    state = setOverride(state, 'leave-me-alone');
+    state = setOverride(state, 'leave-me-alone', NOW);
     state = evaluateSealedEvents(state, {
       now: at(13, 30),
       scrollMinutes: 0,
@@ -686,13 +835,13 @@ describe('the user override', () => {
       },
     ];
     let state = start(plan);
-    state = setOverride(state, 'sick');
+    state = setOverride(state, 'sick', NOW);
     expect(state.questionQueue).toEqual([]);
   });
 
   it('keeps the interrupts for the exams until evening', () => {
     let state = start(planWithInterrupt());
-    state = setOverride(state, 'exams');
+    state = setOverride(state, 'exams', NOW);
     state = evaluateSealedEvents(state, {
       now: at(13, 30),
       scrollMinutes: 0,
@@ -714,7 +863,7 @@ describe('the user override', () => {
 
   it('lets the interrupt through once the override is lifted', () => {
     let state = start(planWithInterrupt());
-    state = setOverride(state, 'leave-me-alone');
+    state = setOverride(state, 'leave-me-alone', NOW);
     state = evaluateSealedEvents(state, {
       now: at(13, 30),
       scrollMinutes: 0,
@@ -724,7 +873,7 @@ describe('the user override', () => {
     });
     expect(state.interrupts.find((entry) => entry.id === 'i1')?.state).toBe('armed');
 
-    state = setOverride(state, undefined);
+    state = setOverride(state, undefined, NOW);
     state = evaluateSealedEvents(state, {
       now: at(13, 35),
       scrollMinutes: 0,
@@ -737,7 +886,7 @@ describe('the user override', () => {
 
   it('ends with the day it was set on', () => {
     let state = start();
-    state = setOverride(state, 'sick');
+    state = setOverride(state, 'sick', NOW);
     expect(state.settings.override).toBe('sick');
     const closed = closeDay(state, '2026-01-01', undefined, NOW);
     expect(closed.state.settings.override).toBeUndefined();

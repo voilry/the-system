@@ -120,11 +120,14 @@ export default function QuestScreen(): React.ReactElement {
   const small = runtime?.usedTwoMinute === true;
   const title = small ? quest.twoMinute.title : quest.title;
   const target = small ? quest.twoMinute.target : quest.target;
-  const remaining = runtime ? remainingMinutes(runtime, now, quest.timer.kind) : quest.timer.minutes;
+  // The run carries the clock it is on. The two-minute version runs on its
+  // own window, so the countdown follows the run and not the plan.
+  const timerKind = runtime?.timerKind ?? quest.timer.kind;
+  const remaining = runtime ? remainingMinutes(runtime, now, timerKind) : quest.timer.minutes;
   // The clock counts the seconds. The words around it round up to the
   // minute, because "11 minutes left" is what a person says.
   const remainingSeconds = runtime
-    ? remainingSecondsOf(runtime, now, quest.timer.kind)
+    ? remainingSecondsOf(runtime, now, timerKind)
     : quest.timer.minutes * 60;
   const progress = running && runtime ? questProgress(runtime, quest, now) : 0;
 

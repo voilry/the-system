@@ -491,6 +491,11 @@ the history survives context loss.*
 | B-475 | engine/world | A class change was not gated at all | Fixed |
 | B-476 | engine/world | A review could shrink a set, blank its line and rename it | Fixed |
 | B-477 | engine/world | The Awakening could invent a wall of lore | Fixed |
+| B-478 | engine/world | The streak was wrong for anyone who was away | Fixed |
+| B-479 | engine/economy | A missed day was priced against the wrong week | Fixed |
+| B-480 | engine/timers | A deadline that had passed ran into the next day | Fixed |
+| B-481 | engine/world | The two-minute version's clock did not follow the quest's clock | Fixed |
+| B-482 | engine/world | The engine stamped its events with the phone's clock | Fixed |
 
 ---
 
@@ -12047,3 +12052,169 @@ code enforces.
 
 **Verification.** `tests/awakening.test.ts` — twelve stats come back and
 three are written down, and a stat the world already knows still moves.
+
+---
+
+## B-478 — The streak was wrong for anyone who was away
+
+**File:** `src/engine/world.ts`, `src/engine/types.ts`
+**Status:** Fixed
+
+**Symptom.** The user opens the app after two days away. The Return screen
+says "2 days missed." — and the streak resets, as plan.md §7.5 and §8 say it
+should. Then the user closes the day they had left open, and the Space says
+"1 in a row".
+
+The two statements cannot both be true. A missed day resets the streak; a
+day that was opened and closed counts as showing up. The app reset the
+streak and then counted the old day again, so the user was told the streak
+had broken and was shown a streak of one.
+
+**Root cause.** The streak was a counter, and the counter was moved by two
+calls in an order the app did not control. The app marks the missed days
+when it opens — the Return screen and the background worker both do it — and
+the close of the open day comes later, minutes or hours later. The marking
+reset the counter to zero; the close added one to it.
+
+The rule was never written down. "The streak follows the days" was nowhere,
+so the code followed the order of the calls.
+
+**Fix.** The streak follows the days, not the order of the calls.
+
+A day that closes while a *later* day has already been missed does not
+raise the streak: the missed day broke it, and a close cannot give it back.
+The missed day carries the flag that says a streak shield absorbed it, and a
+shielded miss does not break the streak — so the close still counts, which
+is what the shield bought.
+
+**Verification.** `tests/world.test.ts` — a close after a missed day leaves
+the streak at zero, a shield that absorbed the miss lets the close count,
+and the day that was missed carries the flag.
+
+---
+
+## B-479 — A missed day was priced against the wrong week
+
+**File:** `src/engine/world.ts`, `src/engine/economy.ts`, `src/engine/timers.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md §8: "Penalties are percentage-based with a cap per day
+and a cap per week." The weekly cap was not per week. Every missed day was
+priced against the week of the moment the app happened to be open.
+
+A user who was away across a week boundary lost the last week's days
+against this week's room. The room of the week the days were missed was
+never used at all, and this week's room was spent on losses that belonged
+to another week — so the cap protected the user in one week and failed to
+protect them in the other.
+
+**Root cause.** The week key was computed from "now" — the clock of the
+call — and the caller had one clock for every day it was marking. The days
+carry their own dates; the week a day falls in is a fact about the day, not
+about when the app noticed.
+
+**Fix.** A missed day is priced in the week it fell in. `weekKeyOf` reads
+the week out of the date key.
+
+The counters follow the same rule: the week only moves forward. A new week
+starts with a clean sheet; a loss that is priced late — a missed day from
+last week, noticed today — is charged against the room that is left and
+never resets it, so a late loss cannot open the week.
+
+**Verification.** `tests/world.test.ts` — a user away across a week boundary
+has the days of the first week charged against that week and the day of the
+second week against its own, and a late loss does not reset the week.
+`tests/economy.test.ts` — the room of a week never moves back.
+
+---
+
+## B-480 — A deadline that had passed ran into the next day
+
+**File:** `src/engine/timers.ts`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** A quest written "finish by 21:00", accepted at 23:00, got a
+deadline of 21:00 *the next day*: nine hours and one minute left, on a
+quest the screen still labelled "By 21:00". The timer outlived the day it
+belonged to and reached past the Complete Day time into the next morning.
+
+The same happened to a morning quest the user only got to in the evening:
+the deadline had passed, so the clock rolled over and the quest ran until
+the following morning.
+
+**Root cause.** A "finish by X" deadline is a clock *time*, and the code
+read it as one — the next occurrence of that time, wherever it fell. But
+the plan is written the night before for one day, so the deadline belongs
+to the quest's own day, and the engine never looked at the day.
+
+**Fix.** The deadline is read on the day the quest belongs to. A quest
+accepted after its deadline is over: it cannot be taken on, and it costs
+the user nothing, because they never had the time for it. A deadline that
+is still ahead stays where the plan put it.
+
+**Verification.** `tests/timers.test.ts` — a deadline that has passed on the
+quest's day is over, and one that is still ahead stays on that day.
+`tests/world.test.ts` — a quest accepted after its deadline is expired and
+the purse is untouched.
+
+---
+
+## B-481 — The two-minute version's clock did not follow the quest's clock
+
+**File:** `src/engine/world.ts`, `src/engine/timers.ts`, `src/engine/types.ts`
+**Status:** Fixed
+
+**Symptom.** The user taps "the two-minute version" at half past eleven —
+half an hour before the quiet hours begin. The quest screen says "Time is
+up." The two minutes are over before they start: the countdown reads 0:00.
+
+The same tap on a quest with a clock deadline counted the night, so the
+two minutes were taken out of the user's sleep.
+
+**Root cause.** The two-minute version overwrote the quest's expiry with
+"now plus two minutes" and kept the quest's own timer kind. The screen
+read the kind from the quest, so the countdown was computed with one rule
+and the expiry had been written with another. A "start within" quest spent
+its two minutes inside the quiet hours, where the rest of the app pauses,
+and the screen then counted the quiet hours out of them.
+
+**Fix.** The two-minute version runs on its own clock: a window of two
+awake minutes, so the night still does not count, and the run says which
+clock it is on. The run carries the kind, and the screen and the ring read
+the run's clock rather than the clock the plan wrote.
+
+**Verification.** `tests/world.test.ts` — the two-minute version taken at
+night runs on a window of two awake minutes and the run says it is on the
+start-within clock.
+
+---
+
+## B-482 — The engine stamped its events with the phone's clock
+
+**File:** `src/engine/world.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** Every event of the quest loop — accepted, complete, declined,
+expired, the day closed — was stamped with `Date.now()`, read inside the
+engine, while the call that caused it passed its own clock in.
+
+The engine is meant to be pure: the caller supplies the clock and the
+engine does the arithmetic. Here it read the phone's clock behind the
+caller's back, so an event could be filed under a different day than the
+one it belonged to. The background worker is where it showed: it takes its
+clock at the start of the task, and a close that happens near midnight
+stamped the close with the next day, so the day's own journal — which
+groups the day's signals by their day — lost it.
+
+**Root cause.** One helper, `emit`, took the state and the message and
+reached for the clock itself. Every other function in the engine takes the
+clock from the caller; this one did not.
+
+**Fix.** The clock is the caller's. `emit` takes the time, and every call
+site passes the clock it already had. The budget ledger, which read the
+wall clock to name the day it belonged to, takes the clock as an argument
+too. The engine reads no clock of its own now.
+
+**Verification.** `tests/world.test.ts` — the engine stamps its events with
+the clock the caller passed. `tests/fuzz.test.ts` plays a day at random and
+the world's own rules still hold after every action.

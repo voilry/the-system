@@ -377,6 +377,14 @@ export interface QuestRuntime {
   completedAt?: number;
   /** Epoch ms when the timer expires. */
   expiresAt?: number;
+  /**
+   * The kind of clock this run is on.
+   *
+   * The two-minute version runs on its own window, so the run may sit on a
+   * different clock than the quest it came from. The screen reads this, so
+   * the countdown and the ring follow the clock the run is really on.
+   */
+  timerKind?: TimerKind;
   /** Minutes of timer already consumed, for quiet-hours pausing. */
   pausedMinutes: number;
   roll?: RollTier;
@@ -425,6 +433,13 @@ export interface DayRuntime {
   closedAt?: number;
   /** Set when the day was opened but produced no activity at all. */
   openedNoActivity?: boolean;
+  /**
+   * Set when a streak shield absorbed this missed day.
+   *
+   * The shield keeps the streak alive, so the day that was missed still
+   * counts as broken for a close that happens later.
+   */
+  shielded?: boolean;
 }
 
 export interface EconomyState {

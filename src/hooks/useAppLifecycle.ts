@@ -225,7 +225,7 @@ export function useAppLifecycle(): void {
     recordAppOpen('the app opened');
     let missed: string[] = [];
     update((previous) => {
-      const result = markMissedDays(previous, today, Date.now());
+      const result = markMissedDays(previous, today);
       missed = result.missed;
       return result.state;
     });
