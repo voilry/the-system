@@ -138,6 +138,29 @@ describe('the world on the device', () => {
     expect(bundle?.world.history).toEqual([]);
   });
 
+  it('repairs a world that is broken in a way no version wrote', async () => {
+    // A purse that went negative, a card queued twice and a day record
+    // keyed wrongly: the world is put back together when it is read, so a
+    // half-written file costs the field and not the history.
+    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    world.economy.gold = 500;
+    const broken = {
+      ...world,
+      economy: { ...world.economy, gold: -20, xp: -5 },
+      questionQueue: ['c1', 'c1'],
+      days: { ...world.days, 'not-a-date': { date: 'not-a-date', state: 'active' } },
+    } as unknown as typeof world;
+    devices.ordinary.set(WORLD_KEY, JSON.stringify(broken));
+
+    const bundle = await loadWorld();
+
+    expect(bundle).not.toBeNull();
+    expect(bundle?.world.economy.gold).toBe(0);
+    expect(bundle?.world.economy.xp).toBe(0);
+    expect(bundle?.world.questionQueue).toEqual(['c1']);
+    expect(bundle?.world.days['not-a-date']).toBeUndefined();
+  });
+
   it('repairs a day that was written before the need tags existed', async () => {
     // plan.md 10.4 — the review checks the balance of the needs, and a day
     // written before the tag existed cannot say which need it served.

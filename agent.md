@@ -159,7 +159,8 @@ Every file, with a one-line purpose.
 | `src/engine/reviewSchema.ts` | The shapes the weekly review and the Awakening hand back, with the bounds code owns (plan.md 10.1, 10.6, 13, 17). |
 | `src/engine/starterPlan.ts` | The locally authored plan used when no model is reachable. It honours the override: a light day, no question card where the override holds the questions back, and no stake where the stake is voided. |
 | `src/engine/questions.ts` | The question cards: which card an id belongs to, what the user picked, and the hidden reason that says where the answer is filed. A ranking keeps its places; a limit of zero asks for nothing. |
-| `src/engine/world.ts` | The world state and the day loop: plan lifecycle, quests, dungeons, interrupts, close, return, the mid-day rewrite, economy actions, the shelf of the market. It owns the boss floor rule and the day that is being closed, and every state it writes goes through the state machine. The weekly review adds at most one new stat a week (plan.md 7.5). |
+| `src/engine/world.ts` | The world state and the day loop: plan lifecycle, quests, dungeons, interrupts, close, return, the mid-day rewrite, economy actions, the shelf of the market. It owns the boss floor rule and the day that is being closed, and every state it writes goes through the state machine. A day goes live once and is closed once: the engine refuses the second of either, because the digest is the record and the work of a live day is the user's. The weekly review adds at most one new stat a week (plan.md 7.5). |
+| `src/engine/invariants.ts` | The world's rules about itself: whether a world is still a world, and the repair that puts a broken one back together. Pure, so a test can ask after every step of a day. The migration repairs the world as it reads it. |
 
 ### `src/ai/` — the brain
 
@@ -257,7 +258,9 @@ Every file, with a one-line purpose.
 
 | Path | Purpose |
 |---|---|
-| `tests/fixtures.ts` | A valid plan and a minimal world for the tests. |
+| `tests/fixtures.ts` | A valid plan, a full plan with a chain, hidden content, an interrupt, cards, a shelf and a Gate pool, and a minimal world for the tests. |
+| `tests/invariants.test.ts` | The world's rules about itself: every rule broken on purpose, and the rule that catches it named. Plus the repair that puts a broken world back together. |
+| `tests/fuzz.test.ts` | A day and a week driven at random with a fixed seed, and the world asked after every action whether it is still a world. |
 | `tests/validator.test.ts` | Schema, bounds, budgets, safety floor, anti-repetition, fallback. |
 | `tests/economy.test.ts` | Level curve, ranks, rolls, reward payouts, penalty caps, streak. |
 | `tests/stateMachines.test.ts` | Legal and illegal transitions for every machine. |
@@ -340,15 +343,15 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 3. Director, script, stage | done | `src/ai/planner.ts` is the director; `Plan` is the script; `src/engine/world.ts` is the stage. |
 | 4. A day in the life | done | The example flow is the Space → Today → Quest → interrupt → Complete Day loop. |
 | 5.1 The loop | done | `activatePlan` → play → `closeDay` → plan → the plan waits in the book for its date. A plan written for a later day is staged, not activated: the day opens when the user comes back for it. |
-| 5.2 What Complete Day means | done | `closeDay` seals the day; the tally is per quest; the debrief is optional free text. The screen never claims the day is closed before the button that closes it has been pressed. |
-| 5.3 Day states | done | `planned → active → closed`, plus `missed` in `stateMachines.ts`. Unfinished quests expire at the close and the stakes apply, but a floor the System kept locked expires without a stake: it does not bill for a door it kept closed. |
+| 5.2 What Complete Day means | done | `closeDay` seals the day; the tally is per quest; the debrief is optional free text. The screen never claims the day is closed before the button that closes it has been pressed. **Pass 35 held the close.** A day is closed once: the close refuses a day that is already closed, because the digest is the record the planner and the review read and a second close wrote the day down twice. A day also goes live once — going live again would hand the day fresh runtimes and throw away the work the user had done. |
+| 5.3 Day states | done | `planned → active → closed`, plus `missed` in `stateMachines.ts`. Unfinished quests expire at the close and the stakes apply, but a floor the System kept locked expires without a stake: it does not bill for a door it kept closed. **Pass 35 held the transition.** The engine refuses to open a day that is already live or already closed, and refuses to close a day twice: going live again would hand the day fresh runtimes and throw away the work the user had done, and closing twice would write the day's digest down twice. |
 | 5.4 Auto-run and notifications | done | The daily notices are scheduled; the background task closes the day at or after the auto-run time, journals it and plans the next one, falling back to the starter plan if the provider is unreachable; the battery exemption is offered in Settings. Best effort by design. The worker settles the day the user actually left open, not the calendar day. It reads the auto-run setting before it closes anything, it writes the world down even when the model call fails, and Settings says whether the worker is really registered. The morning notice is armed only while the morning it announces has a plan behind it, so the first thing the user reads is never a lie, and the notices can be turned off in Settings: the setting takes the scheduled notices back. |
 | 5.5 Missed days and return flow | done | `markMissedDays`, `app/return.tsx`, one planning call with `days_missed`. A day that was never opened is missed even when a plan was written for it, because a written plan does not open the day. A day closed in the past does not plan for a day in the past: the next day the user can live is today. |
 | 6.1 What a plan contains | done | Every field is in `src/engine/types.ts` and the zod schema. |
 | 6.2 Plan length | done | `settings.planLengthDays` is a user setting (one or two days). The planner asks for one or two days, the answer carries a list, and the second day waits for its date. The days are matched by the date each plan claims, and a day the model did not write is filled in by the starter plan, so the book always holds every day of the request — in the app and in the background worker alike, because one function fills the window for both. Two days can sit in the book at once, so their ids are kept apart by `src/engine/planIds.ts`, and the book itself is `src/engine/planBook.ts`. **Deviation** — logged in section 5. |
 | 6.3 The nightly planning flow | done | Digest → pre-digest → prompt → validate → retry → fallback, in `src/ai/planner.ts`. The digest names every quest the day held, sealed content included. The plan carries the decision line and the journal writes it into `ops/decisions-log.md`. The warnings the validator raised on the last plan travel with the world and are handed to the next prompt. The prompt teaches every market effect shape the schema accepts, so a stock the code can honour survives the night, and every contingency effect the engine runs. The days are matched by the date the plan claims, not by the position of the answer, and the retry prompt carries the errors of the attempt it is fixing. The stats the System invented are in the prompt, with the evidence that moves them, and the dungeons that ran recently are in it, so the model writes the day from the progress that came before it. |
 | 6.3b If the planning call fails | done | `scaleDownPlan` runs the lighter version of the previous plan; `buildStarterPlan` covers the first run. The fallback carries the average of its own quest predictions and the stakes of the mode it is built for, so it passes the validator it exists to satisfy: the target follows the timer, the scale factor follows the effort cap of the day it runs in, and the sealed content is scaled and reserved with it. A mid-day rewrite has no fallback: the day stays as it is. |
-| 6.4 Mid-day AI wakes | done | The plan's wake triggers are evaluated by the same condition evaluator the contingency rules use. A trigger rewrites the rest of the day once, inside the budget, and the plan becomes `amended`. The user can also wake the System by setting an override. |
+| 6.4 Mid-day AI wakes | done | The plan's wake triggers are evaluated by the same condition evaluator the contingency rules use. A trigger rewrites the rest of the day once, inside the budget, and the plan becomes `amended`. The user can also wake the System by setting an override. **Pass 35 held the rewrite.** The rewrite is namespaced against the book, so it cannot write its quests over another day's quests; it spends the day's own wake budget, so the third rewrite of a day is refused by the engine and not only by the screen; and it never asks a card the user already skipped. |
 | 6.5 Random-time behaviour | done | Sealed events carry a window; code rolls the exact moment inside it. |
 | 7.1 Quests | done | Full anatomy, eight states, two timer kinds, quiet-hour pausing, three verification methods. A finish-by quest shows its deadline, not its length, and the two-minute version has its own two-minute clock. A quest can be dodged: the quest screen offers the way out of a quest without doing it, the stakes are on the screen first, and the engine records what the dodge actually cost. The price of a dodge is one number, owned by the engine: what the mode takes of the written stake, raised by the dodges so far. The celebration shows what the quest actually paid, after the roll and the boost. The quiet hours are measured against the span and not to the hour, so a window that starts inside the night gets exactly the minutes it was promised, and the time left on the screen is the awake time that is left. |
 | 7.2 Dungeons | done | 2–5 floors, boss last, one active dungeon, collapse and reopen. The floor lock lives in the engine, so a locked floor cannot be accepted or started by any path. The chain's own states run: taking a floor enters the dungeon, clearing a floor moves it on, the boss floor is entered as `boss` and clearing it ends the chain. A chain that is broken by a dodge, or that was not cleared when the day closed, collapses — and the digest says so, so the planner can reopen it smaller. |
@@ -378,7 +381,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 14.3 Budgets | done | Nudges, interrupts, questions, mid-day wakes, quiet hours, rest cadence. The day keeps a ledger of what it has spent (`WorldState.budget`), and the caps live in one place, `DAY_BUDGET_LIMITS`. A budget that is spent stays spent, whatever the plan asked for. |
 | 14.4 Tool permission tiers | done | Free, validated, gated and forbidden, enforced in `src/memory/tools.ts`. The gated tier spends the live day's ledger, so the tool layer and the stage cannot disagree about what the day has left. The free tier can search the memory by meaning and answers with snippets; a hit counts as a read. The validated tier writes the file it names and only after that file was read. |
 | 15. The prompts | done | Frozen prompt plus the three task prompts. Every shape the schema accepts is taught, and every bound in a prompt is read from the engine's own table, so the text and the code cannot drift apart. `tests/prompts.test.ts` holds the seam. |
-| 16.1 Android only | done | Usage Access, overlay, exact alarms, Health Connect, battery exemption, offline-first. A tapped notice is followed only while the interrupt it points at is still waiting for an answer, and a notice is acted on once: the stored response is cleared when it is used. The world is read back through a migration that repairs the plans inside it, so a day written by an older build opens instead of crashing. The world and the memory are read on their own: one broken note file does not cost the user their levels, their days and their money — and neither does one broken field inside the world. The world is written down when the app goes to the background, so the last change of a session is not lost to a debounce the platform cancelled. The bridge runs on the phones the app supports: the sleep is measured in milliseconds, because the minutes method arrived in Java 9 and the app runs from API 26. A record that reaches over the edge of the day is clipped to the day, so a night of sleep is not counted twice, and the app that was in the foreground keeps its minutes. |
+| 16.1 Android only | done | Usage Access, overlay, exact alarms, Health Connect, battery exemption, offline-first. A tapped notice is followed only while the interrupt it points at is still waiting for an answer, and a notice is acted on once: the stored response is cleared when it is used. The world is read back through a migration that repairs the plans inside it, so a day written by an older build opens instead of crashing. The world and the memory are read on their own: one broken note file does not cost the user their levels, their days and their money — and neither does one broken field inside the world. The world is written down when the app goes to the background, so the last change of a session is not lost to a debounce the platform cancelled. The bridge runs on the phones the app supports: the sleep is measured in milliseconds, because the minutes method arrived in Java 9 and the app runs from API 26. A record that reaches over the edge of the day is clipped to the day, so a night of sleep is not counted twice, and the app that was in the foreground keeps its minutes. **Pass 35 repaired the world as it was read.** A world that is broken in a way no version wrote — a negative purse, a record keyed wrongly, a card queued twice — is put back together when it is loaded, so a half-written file costs the field and not the history. |
 | 16.2 The AI stack | done | OpenAI-compatible endpoint, JSON-schema mode, caching of the frozen prompt, one call per day. A model on the user's own machine needs no key, so "is there a model" and "is there an API key" are two questions. The call has a deadline that covers the whole exchange, headers and body alike: a provider that answers and then goes quiet is given up on at ninety seconds. A call that was cancelled before it started does not start. A mid-day rewrite carries the reason it happened, so the model writes the day around what changed instead of guessing. The mode is used where the provider supports it: a refusal that names the token field, the structured-output mode or the temperature buys one more shape, inside the same deadline, and the lesson is kept for the session. The endpoint is read as the user wrote it, scheme and all. |
 | 16.3 Small on-device models as stagehands | deviated | The pre-digest uses a deterministic local hashing embedder, not a learned small model. It is offline and free, but it is not a MiniLM. Logged in section 5. |
 | 16.4 Privacy | done | Digests only, on-device usage summaries, explicit signal toggles. The usage digest is read when the app comes back to the foreground and only when the user shared the signal; nothing is collected in the background, and no app list ever crosses the bridge. Turning the signal off takes the numbers the app already read with it. **Pass 33 held the promise down.** The backup is off, so the letter, the goals and the days stay on the phone that holds them; the key lives in the secure store and the plain copy an older build left in the app's files is thrown away; a remote endpoint has to be https, and the bearer token never goes on a plain connection; the Settings screen names the host the day goes to; the notices are private, so the lock screen shows the app's name and not the System's line. |
@@ -758,6 +761,10 @@ Choices the documents did not specify, or where a lean was needed.
 | 317 | The binary assets are stubbed under test. | `vitest.config.ts` turns a `.ttf`, a `.png` and the rest into an empty module. A font file is not a module, and the tests are about the names and the rules rather than the bytes. |
 | 318 | The parts that touch the device are tested with the device mocked. | The notices, the bridge, the haptics and the interrupt delivery were correct and held by nothing. Each now has a test that mocks the platform and asks the same question the platform would: did the channel get made private, did the notice get taken back, does the bridge degrade when the native side is missing, does the switch stop the buzz. |
 | 319 | The store holds no rules. | `planWaits` was a private function inside the store: a question about the world's state, answered in the place that acts on the answer. It is a selector now, beside the other questions about the world. |
+| 320 | The world has rules about itself. | A world is a hundred decisions in combination, and the combination was never the thing under test. `src/engine/invariants.ts` now holds the rules about the world's own shape: the purse, the day, the quests, the book, the cards, the ledger, the records. A rule that the app cannot show is a rule that should be impossible, and the module says which rule was broken. |
+| 321 | A broken world is repaired when it is read, not when it crashes. | The migration already filled in what a newer version added. It now also puts the world back together when it is broken in a way no version wrote: a negative purse, a record keyed wrongly, a card queued twice. The repairs are the ones that cannot lose anything — a number that is negative becomes zero — and what cannot be repaired without guessing is reported rather than settled. |
+| 322 | The engine is the one that decides. | Three rules were enforced by the screen and not by the engine: a day goes live once, a day is closed once, and a rewrite spends the day's own budget. The engine is the stage, and the stage is what decides; a caller that is called correctly is a hope, not a rule. |
+| 323 | The random day is played with a fixed seed. | The fuzz plays a day and a week with the actions a user can take, in an order nobody would choose, and asks after every action whether the world is still a world. The seed is fixed, so a failure is a failure that can be played again — the same seed, the same day, the same order. |
 
 ---
 
@@ -800,7 +807,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 951 tests, 53 files, all passing. |
+| Engine | `npm test` | 996 tests, 55 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -827,11 +834,25 @@ Choices the documents did not specify, or where a lean was needed.
 | 32 | The performance pass: design.md §17, the performance half — the ambient layers, the UI thread, the layout rules and the assets — read against what the app actually does. | **Done.** B-417…B-423. The answer was "the rules were there, the clock was not": the ambient layers ran at the display's refresh rate with no cap, the background's drift shrank every time the app came back and eventually stopped, the ranking and the slider asked for a layout on every frame of a drag, the dock restarted a fade on every touch, and the quest's countdown was a clock whose second digit never moved. |
 | 33 | The security and privacy pass: plan.md §16.4 and §16.1 — the key, the network, the files on the device, the permissions and what is logged — read against what the app actually does. | **Done.** B-424…B-432. The answer was "the app was careful and the platform was not asked": Expo wrote `android:allowBackup` as true, so the letter and the days were being copied into the cloud backup; the endpoint was checked for shape and not for encryption, so a plain http address would have carried the key and the letter in the clear; the key was saved with every error swallowed; the app declared the exact-alarm permission reserved for alarm clocks and never asked for the one it needs; the interrupt read itself out on a locked screen; and the Settings screen never said where the day goes. Nothing in the app logged anything, the signals were read only in the foreground and only with the user's consent, and the package names never crossed the bridge. |
 | 34 | The test-coverage pass: every module in `src/` read against the tests, and every rule that lived inside a view moved out of it so a test could hold it. | **Done.** B-433…B-444. The answer was "the engine was well covered and the rest of the app was not": of 78 modules, 59 were touched by a test and nineteen were not — and the nineteen were the ones that touch the device or draw the screen. The notices, the bridge, the haptics and the interrupt delivery were correct and held by nothing; the tone rules, the answer rules, the dock's routes, the plan-waits rule and the font-family rule were written inside the components that use them; the override's line in Settings did not say what the rules did; the safety floor was written down twice; a persona guide never said that the voice does not change the rules; and a ranking could show the same option twice. |
+| 35 | The engine-invariants pass: the world's rules about itself, and a day played at random. | **Done.** B-445…B-451. The answer was "the engine could be written but not asked": the world had no way to say whether it was still a world, so a purse that went negative, a day that was open and closed at once or a card queued twice were states nothing forbade. The new module holds the rules about the world's own shape, and the random day — a fixed seed, the actions a user can take, an order nobody would choose — asked after every step. It found six real defects: a rewrite wrote its quests over another day's quests, a day could be closed twice and be written down twice, a day could be opened twice and the work thrown away, a rewrite asked a card the user had skipped, a rewrite spent more mid-day wakes than the day allowed, and a card could be answered and skipped at once. |
 
-After pass 34 the code is as audited as static reading can make it, and as
-tested as a machine without a renderer can hold it. What remains is not
-another pass: the Kotlin compile, the on-device pass and the live-model runs
-are all blocked on hardware and tooling.
+After pass 35 the engine is held by its own rules and by a random day, and
+what remains is not another reading pass: the Kotlin compile, the on-device
+pass and the live-model runs are all blocked on hardware and tooling.
+
+**Pass 35 is the engine-invariants pass.** The engine was pure and well
+covered by hand-written tests, but it could not be asked whether its own
+result was a world. A world is a hundred decisions in combination, and the
+combination was never the thing under test. `src/engine/invariants.ts` now
+holds the rules about the world's own shape — the purse, the day, the
+quests, the book, the cards, the ledger, the records — and the migration
+repairs the world as it reads it, so a half-written file costs the field
+and not the history. Then the day itself was played at random: a fixed
+seed, the actions a user can take, an order nobody would choose, and the
+world asked after every action whether it was still a world. That is how
+the six defects of this pass were found — among them a rewrite that wrote
+its quests over another day's quests, and a day that could be closed
+twice and so be written down twice.
 
 **Pass 34 is the test-coverage pass.** Every module in `src/` was read
 against the tests that touch it. The engine was in good shape; the rest of
@@ -937,7 +958,7 @@ ranking could show the same option twice.
    build. The next step is one dispatch with `target: debug`.
 2. **The audit pass is finished.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 444 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 451 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen, pass 27 closed the
    conformance sweep against `docs/plan.md` §-by-§, pass 29 read the
    background, the motion and the components against design.md §4.4, §8, §10,
@@ -948,8 +969,9 @@ ranking could show the same option twice.
    32 read the other half of §17: the ambient layers, the UI thread and the
    layout rules, pass 33 read plan.md §16.4 and §16.1: the key, the
    network, the files on the device, the permissions and what is logged,
-   and pass 34 read every module against the tests that touch it and moved
-   the rules that had been written inside a view out of it.
+   pass 34 read every module against the tests that touch it and moved
+   the rules that had been written inside a view out of it, and pass 35
+   gave the world rules about itself and played a day at random.
    What is left is the on-device pass: the drag gestures, the morning flow,
    130% font scale and reduced motion.
 3. **The mid-day rewrite is written but never exercised against a real
@@ -1288,3 +1310,16 @@ ranking could show the same option twice.
     reward, and a selected choice is bone and ink everywhere it appears.
 104. The glyphs are all there. Open the dock, the Gate, the Market and the
     cards: every icon is drawn, and none of them is a blank square.
+105. The day is closed once. Close a day, then close it again from the Space
+    or from the background worker: the second close must change nothing, and
+    the history must hold one digest for the date, not two.
+106. The day is not reopened. With the day live, let the background worker or
+    the reveal play the plan again: the day must not lose the work that was
+    already done, and a closed day must stay closed.
+107. The rewrite stays in its day. With a two-day plan and a mid-day rewrite
+    on the first day: the rewrite's quests must not take the second day's
+    ids, and the second day's quests must still be waiting in the book.
+108. The world survives a broken file. Write nonsense into the world's stored
+    file — a negative purse, a day keyed wrongly, a card queued twice — and
+    open the app: it must open, the broken parts must be put back, and the
+    history must still be there.

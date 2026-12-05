@@ -653,6 +653,19 @@ export function mergeShelf(previous: MarketStockItem[], incoming: MarketStockIte
  */
 export function activatePlan(state: WorldState, rawPlan: Plan, now: number): WorldState {
   const plan = uniquePlanIds(rawPlan, bookIds(state.plans, rawPlan.date));
+
+  /**
+   * A day goes live once.
+   *
+   * plan.md 5.3: `planned → active → closed`. A day that is already live
+   * must not be opened a second time: going live again would hand the day
+   * a fresh set of runtimes and throw away the work the user has already
+   * done. A day that is closed stays closed — one day, one close, one
+   * digest.
+   */
+  const existingDay = state.days[plan.date];
+  if (existingDay && existingDay.state !== 'planned') return state;
+
   const own = planQuests(plan);
   const ownIds = new Set(own.map((quest) => quest.id));
 
@@ -1739,6 +1752,31 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
   const current = activePlan(state);
   if (!current) return state;
 
+  /**
+   * The rewrite is a spend of the day's own budget.
+   *
+   * plan.md 14.3: the day may not push itself over the cap, whoever asks
+   * for the rewrite. The screen asks for one and the engine decides: a
+   * third wake in one day is not a wake, it is the day talking to itself.
+   */
+  const wakes = Math.max(budgetUsed(state).midDayWakes, state.midDayWakes);
+  if (wakes >= DAY_BUDGET_LIMITS.midDayWakes) return state;
+
+  /**
+   * The rewrite gets ids that no other day in the book uses.
+   *
+   * The world keeps one runtime table, so an id is a key in a table the
+   * whole book shares. The model writes "q1" the way it always does, and a
+   * rewrite that brought "q1" would land on the quest of another day — the
+   * closed day before it, or the day waiting in the book for tomorrow — and
+   * the two days would share one record of what the user did.
+   *
+   * The day being rewritten is left out on purpose: an id that matches one
+   * of its own live quests means the same quest, and the rewrite's version
+   * of it is dropped below.
+   */
+  const rewritten = uniquePlanIds(next, bookIds(state.plans, current.date));
+
   const questRuntimes = { ...state.questRuntimes };
   const carried: Quest[] = [];
 
@@ -1765,11 +1803,11 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
     if (questRuntimes[quest.id]) liveIds.add(quest.id);
   }
 
-  const dungeons = next.dungeons.map((dungeon) => ({
+  const dungeons = rewritten.dungeons.map((dungeon) => ({
     ...dungeon,
     floors: dungeon.floors.filter((floor) => !liveIds.has(floor.id)),
   }));
-  const incoming = planQuests({ ...next, dungeons, quests: next.quests }).filter(
+  const incoming = planQuests({ ...rewritten, dungeons, quests: rewritten.quests }).filter(
     (quest) => !liveIds.has(quest.id),
   );
 
@@ -1786,10 +1824,22 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
   const keptQueue = state.questionQueue.filter((id) =>
     current.sealed.some((event) => event.question?.id === id),
   );
+  /**
+   * The cards the rewrite brought.
+   *
+   * A card the user already skipped is never asked again, and a card that
+   * was answered is not asked again either. The rewrite may bring the same
+   * card the day already had — the model was asked to rewrite the day, not
+   * to invent a new one — and a skipped card must stay skipped.
+   */
+  const answeredCards = new Set(state.questionAnswers.map((answer) => answer.cardId));
+  const freshCards = rewritten.questionCards.filter(
+    (card) => !state.questionSkips.includes(card.id) && !answeredCards.has(card.id),
+  );
   const room = Math.max(0, DAY_BUDGET_LIMITS.questions - shown - keptQueue.length);
-  const cards = next.questionCards.slice(0, room);
+  const cards = freshCards.slice(0, room);
 
-  const merged = mergeSealedForDay(current, next, liveIds, room - cards.length);
+  const merged = mergeSealedForDay(current, rewritten, liveIds, room - cards.length);
 
   for (const quest of incoming) {
     questRuntimes[quest.id] = { questId: quest.id, state: 'offered', pausedMinutes: 0 };
@@ -1816,10 +1866,10 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
     });
 
   const amended: Plan = {
-    ...next,
+    ...rewritten,
     date: current.date,
     dungeons,
-    quests: [...carried, ...next.quests.filter((quest) => !liveIds.has(quest.id))],
+    quests: [...carried, ...rewritten.quests.filter((quest) => !liveIds.has(quest.id))],
     state: 'amended',
     // The sealed content of the day stands: what already fired stays fired,
     // and the rewrite may only add to it while the budget allows.
@@ -1827,14 +1877,14 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
     // The cards the rewrite brought, within the day's question budget.
     questionCards: cards,
     // The old rules are spent. The new plan brings its own.
-    contingencies: next.contingencies,
+    contingencies: rewritten.contingencies,
     // The day says when it changed.
     amendedAt: now,
   };
 
   const gatePool = mergeGatePool(
     state.gatePool.length > 0 ? state.gatePool : STARTER_GATE_POOL,
-    next.gatePool,
+    rewritten.gatePool,
   );
 
   const updated: WorldState = {
@@ -1848,15 +1898,17 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
     gatePool,
     codexSets: mergeCodexSets(state.codexSets, gatePool),
     marketStock:
-      next.marketStock.length > 0 ? mergeShelf(state.marketStock, next.marketStock) : state.marketStock,
-    midDayWakes: state.midDayWakes + 1,
+      rewritten.marketStock.length > 0
+        ? mergeShelf(state.marketStock, rewritten.marketStock)
+        : state.marketStock,
+    midDayWakes: wakes + 1,
     // The rewrite itself is a spend: the day asked the model to speak again.
     budget: {
       date: current.date,
       used: {
         ...budgetUsed(state),
         questions: shown + keptQueue.length + cards.length,
-        midDayWakes: state.midDayWakes + 1,
+        midDayWakes: wakes + 1,
       },
     },
   };
@@ -1962,11 +2014,18 @@ export function answerQuestion(
  * Dismiss a question card without answering it. The card leaves the queue
  * and nothing is filed: a skipped question is not an answer. The skip is
  * remembered so the card is not queued again later in the same day.
+ *
+ * A card that was already answered is not skipped: the answer stands, and a
+ * card that is both answered and skipped is a card the memory would file
+ * twice.
  */
 export function skipQuestion(state: WorldState, cardId: string): WorldState {
+  const queue = state.questionQueue.filter((id) => id !== cardId);
+  const alreadyAnswered = state.questionAnswers.some((entry) => entry.cardId === cardId);
+  if (alreadyAnswered) return { ...state, questionQueue: queue };
   return {
     ...state,
-    questionQueue: state.questionQueue.filter((id) => id !== cardId),
+    questionQueue: queue,
     questionSkips: state.questionSkips.includes(cardId)
       ? state.questionSkips
       : [...state.questionSkips, cardId],
@@ -2019,6 +2078,18 @@ export function closeDay(
   const plan = state.plans[date];
   const day = state.days[date];
   if (!plan || !day) return { state, digest: emptyDigest(date), tally: { done: 0, total: 0 } };
+
+  /**
+   * A day is closed once.
+   *
+   * The close writes the day's digest, and the digest is the record the
+   * planner and the review read. A second close would write a second
+   * digest for the same day, and the day would be counted twice in the
+   * calibration and in the review.
+   */
+  if (day.state === 'closed') {
+    return { state, digest: emptyDigest(date), tally: { done: 0, total: 0 } };
+  }
 
   const transition = transitionDay(day.state, 'closed');
   if (!transition.ok) return { state, digest: emptyDigest(date), tally: { done: 0, total: 0 } };

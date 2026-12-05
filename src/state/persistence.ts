@@ -17,6 +17,7 @@ import { createMemoryFiles, migrateMemory, repairMemory, type MemoryFile } from 
 import type { ProviderSettings } from '../ai/client';
 import { STARTER_GATE_POOL } from '../engine/gatePool';
 import { migrateDigests } from '../engine/digest';
+import { repairWorld } from '../engine/invariants';
 import { migratePlan, migratePlans } from '../engine/planBook';
 import { createWorld, type WorldState } from '../engine/world';
 
@@ -188,7 +189,17 @@ export function migrate(world: WorldState): WorldState {
   if (merged.activePlanDate && !merged.plans[merged.activePlanDate]) {
     merged.activePlanDate = undefined;
   }
-  return merged;
+  /**
+   * The world is repaired after it is read.
+   *
+   * The shape repairs above fill in what a newer version added. This one
+   * puts the world back together when it is broken in a way that no version
+   * wrote: a purse that went negative, a record keyed wrongly, a card
+   * queued twice, a day record that does not match its key. A device that
+   * was killed mid-write, or a file somebody edited by hand, leaves those
+   * behind — and the app has to open anyway.
+   */
+  return repairWorld(merged);
 }
 
 /**

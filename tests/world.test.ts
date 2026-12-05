@@ -47,6 +47,41 @@ describe('the day loop', () => {
     expect(state.dungeonRuntimes.d1?.state).toBe('discovered');
   });
 
+  it('closes a day once', () => {
+    // The digest is the record the planner and the review read. A second
+    // close would write a second digest for the same day, and the day
+    // would be counted twice.
+    let state = start();
+    state = closeDay(state, '2026-01-01', undefined, NOW).state;
+    expect(state.history).toHaveLength(1);
+
+    const again = closeDay(state, '2026-01-01', undefined, NOW + 1000);
+    expect(again.state).toBe(state);
+    expect(again.state.history).toHaveLength(1);
+  });
+
+  it('does not open a day that is already live', () => {
+    // Going live again would hand the day a fresh set of runtimes and
+    // throw away the work the user has already done.
+    let state = start();
+    state = acceptQuest(state, 'f1', NOW);
+    state = startQuest(state, 'f1', NOW);
+
+    const again = activatePlan(state, validPlan(), NOW + 1000);
+    expect(again).toBe(state);
+    expect(again.questRuntimes.f1?.state).toBe('in-progress');
+  });
+
+  it('does not open a day that is closed', () => {
+    let state = start();
+    state = closeDay(state, '2026-01-01', undefined, NOW).state;
+
+    const again = activatePlan(state, validPlan(), NOW + 1000);
+    expect(again).toBe(state);
+    expect(again.days['2026-01-01']?.state).toBe('closed');
+    expect(again.history).toHaveLength(1);
+  });
+
   it('accepts, starts and completes a quest, paying the reward', () => {
     let state = start();
     state = acceptQuest(state, 'f1', NOW);
@@ -521,6 +556,27 @@ describe('question cards', () => {
     state = activatePlan(state, tomorrow, NOW);
     expect(state.questionSkips).toEqual([]);
   });
+
+  it('does not skip a card the user already answered', () => {
+    // The card is answered. Skipping it afterwards would leave the world
+    // holding a card that is answered and skipped, and the memory would
+    // file it twice.
+    const plan = validPlan();
+    plan.questionCards = [
+      {
+        id: 'c1',
+        type: 'single-choice',
+        prompt: 'How is the energy?',
+        options: [{ id: 'high', label: 'High' }],
+        reason: 'learning: energy',
+      },
+    ];
+    let state = start(plan);
+    state = answerQuestion(state, 'c1', 'high', NOW);
+    state = skipQuestion(state, 'c1');
+    expect(state.questionSkips).not.toContain('c1');
+    expect(state.questionAnswers).toHaveLength(1);
+  });
 });
 
 describe('a staged plan going live', () => {
@@ -795,6 +851,46 @@ describe('the mid-day wake', () => {
     expect(plan?.quests.map((quest) => quest.id)).toContain('f1');
     expect(plan?.quests.map((quest) => quest.id)).toContain('n1');
     expect(amended.questRuntimes.f1?.state).toBe('completed');
+  });
+
+  it('refuses the rewrite when the wake budget is spent', () => {
+    // The screen asks for a rewrite and the engine decides. A third wake in
+    // one day is not a wake: the day would be talking to itself, and the
+    // budget is the last word.
+    let state = start();
+    const replacement = validPlan();
+    replacement.dungeons = [];
+    replacement.quests = [{ ...validPlan().dungeons[0]!.floors[0]!, id: 'n1', floorId: undefined }];
+
+    state = amendPlan(state, replacement, NOW);
+    state = amendPlan(state, replacement, NOW);
+    expect(state.midDayWakes).toBe(PLAN_LIMITS.maxMidDayWakesPerDay);
+
+    const third = amendPlan(state, replacement, NOW);
+    expect(third).toBe(state);
+    expect(third.midDayWakes).toBe(PLAN_LIMITS.maxMidDayWakesPerDay);
+  });
+
+  it('never asks a card the user skipped again', () => {
+    // The rewrite may bring the same card the day already had. A card the
+    // user skipped stays skipped.
+    let state = start();
+    state = skipQuestion(state, 'card-1');
+    expect(state.questionSkips).toContain('card-1');
+
+    const replacement = validPlan();
+    replacement.questionCards = [
+      {
+        id: 'card-1',
+        type: 'single-choice',
+        prompt: 'How is the energy?',
+        options: [{ id: 'high', label: 'High' }],
+        reason: 'learning: energy',
+      },
+    ];
+
+    const amended = amendPlan(state, replacement, NOW);
+    expect(amended.questionQueue).not.toContain('card-1');
   });
 });
 

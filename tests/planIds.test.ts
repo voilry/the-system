@@ -17,6 +17,7 @@ import {
   acceptQuest,
   activatePlan,
   amendPlan,
+  closeDay,
   createWorld,
   evaluateSealedEvents,
   startQuest,
@@ -210,5 +211,35 @@ describe('a day that is rewritten', () => {
       ...amended.sealed.flatMap((event) => (event.quest ? [event.quest] : [])),
     ];
     expect(all.filter((quest) => quest.id === 'iq1')).toHaveLength(1);
+  });
+
+  it('does not let the rewrite take over another day', () => {
+    // The world keeps one runtime table. The day before is closed and the
+    // day after waits in the book, and both of them hold a quest called
+    // "f1" — the model writes the same ids every day. A rewrite that
+    // brought "f1" would land on the closed day's quest and the two days
+    // would share one record of what the user did.
+    const yesterday = validPlan();
+    const today = validPlan({ id: 'today', date: '2026-01-02' });
+
+    let state = activatePlan(createWorld(NOW), yesterday, NOW);
+    state = closeDay(state, '2026-01-01', undefined, NOW + 3_600_000).state;
+    state = activatePlan(state, today, NOW + 7_200_000);
+    state = { ...state, plans: { ...state.plans, '2026-01-03': validPlan({ id: 'later', date: '2026-01-03' }) } };
+
+    // The rewrite writes a quest under the id the other days already use.
+    const rewrite = validPlan({ id: 'rewrite', date: '2026-01-02' });
+    rewrite.quests = [
+      { ...rewrite.dungeons[0]!.floors[0]!, id: 'f1', floorId: undefined, title: 'Something else' },
+    ];
+    rewrite.dungeons = [];
+
+    const amended = amendPlan(state, rewrite, NOW + 7_200_000);
+    const incoming = amended.plans['2026-01-02']?.quests ?? [];
+    expect(incoming.some((quest) => quest.id === 'f1')).toBe(false);
+    // And the quest it brought has a record of its own.
+    const fresh = incoming[incoming.length - 1];
+    expect(fresh).toBeDefined();
+    expect(amended.questRuntimes[fresh!.id]?.state).toBe('offered');
   });
 });

@@ -458,6 +458,13 @@ the history survives context loss.*
 | B-442 | hooks/useCountUp | The count-up easing was written inside the hook | Fixed |
 | B-443 | components/Text | The font family was chosen inside the text component | Fixed |
 | B-444 | theme/index | The theme's barrel could lose an export without anyone noticing | Fixed |
+| B-445 | engine/world | A rewrite wrote its quests over another day's quests | Fixed |
+| B-446 | engine/world | A day could be closed twice, and the day was written down twice | Fixed |
+| B-447 | engine/world | A day could be opened twice, and the work of the day was thrown away | Fixed |
+| B-448 | engine/world | A rewrite asked a card the user had already skipped | Fixed |
+| B-449 | engine/world | A rewrite spent more mid-day wakes than the day allowed | Fixed |
+| B-450 | engine/world | A card could be answered and skipped at the same time | Fixed |
+| B-451 | engine | The world had no way to say whether it was still a world | Fixed |
 
 ---
 
@@ -10996,3 +11003,181 @@ be in the barrel that the parts do not have.
 
 **Verification.** `tests/themeBarrel.test.ts` — five parts in, five parts
 out.
+
+---
+
+## B-445 — A rewrite wrote its quests over another day's quests
+
+**File:** `src/engine/world.ts` (`amendPlan`), `src/engine/planIds.ts`
+**Status:** Fixed
+
+**Symptom.** The model writes the same quest ids every day — "f1", "q1" —
+and the world keeps one runtime table, so the engine gives every day its
+own ids when it goes live (`uniquePlanIds`). A mid-day rewrite did not.
+The rewrite's quest landed on the id the closed day before it still held,
+and the two days shared one record of what the user did: the closed day's
+quest showed as running, and the live day's quest was the closed day's
+work.
+
+**Root cause.** The id namespacing was written for the day that goes
+live, and the rewrite — which brings a whole new plan into a live day —
+was never given it.
+
+**Fix.** The rewrite is namespaced against the book before it is applied,
+by the same rule the day that goes live uses. The day being rewritten is
+left out on purpose: an id that matches one of its own live quests means
+the same quest, and the rewrite's version of it is dropped as before.
+
+**Verification.** `tests/planIds.test.ts` — a rewrite that brings "f1"
+into a day that sits beside a closed day gets an id of its own, and the
+quest it brought has a runtime of its own. `tests/fuzz.test.ts` plays a
+week at random and asks after every action whether the world is still a
+world.
+
+---
+
+## B-446 — A day could be closed twice, and the day was written down twice
+
+**File:** `src/engine/world.ts` (`closeDay`)
+**Status:** Fixed
+
+**Symptom.** The close writes the day's digest, and the digest is what
+the planner and the weekly review read. Closing a day that was already
+closed wrote a second digest for the same date: the day was counted twice
+in the calibration, twice in the review's week, and twice in the history
+the app shows.
+
+**Root cause.** The day state machine allows a state to move to itself,
+so `closed → closed` was a legal transition, and the close took it.
+
+**Fix.** A day is closed once. The close refuses a day that is already
+closed and hands back the world it was given.
+
+**Verification.** `tests/world.test.ts` — the second close changes nothing
+and the history holds one digest. `tests/invariants.test.ts` — two digests
+for one date is a broken world, and the rule that catches it is named.
+
+---
+
+## B-447 — A day could be opened twice, and the work of the day was thrown away
+
+**File:** `src/engine/world.ts` (`activatePlan`)
+**Status:** Fixed
+
+**Symptom.** Going live hands the day a fresh set of runtimes. Opening a
+day that was already live therefore threw away the work the user had
+already done — a quest that was running went back to being offered — and
+opening a day that was closed reopened it, so the day could be closed a
+second time and written down twice.
+
+**Root cause.** The engine had no rule for a day that goes live twice.
+The screen checked before it called, and the engine did not.
+
+**Fix.** A day goes live once. plan.md 5.3: `planned → active → closed`,
+and `closed` has no way out.
+
+**Verification.** `tests/world.test.ts` — the second activation changes
+nothing, the running quest is still running, and a closed day stays
+closed with one digest.
+
+---
+
+## B-448 — A rewrite asked a card the user had already skipped
+
+**File:** `src/engine/world.ts` (`amendPlan`)
+**Status:** Fixed
+
+**Symptom.** The user skipped a card. The System rewrote the day — the
+model was asked to rewrite the day, not to invent a new one — and the
+rewrite brought the same card. The card went back into the queue, and the
+user was asked the question they had already dismissed.
+
+**Root cause.** The rewrite took the model's cards as they came. A card
+the user had skipped was in the day's skip list, and nothing read that
+list when the rewrite's cards were queued.
+
+**Fix.** A card the user skipped is never asked again, and a card that was
+answered is not asked again either. The rewrite's cards are read against
+both before they are queued.
+
+**Verification.** `tests/world.test.ts` — the skipped card stays out of
+the queue after a rewrite.
+
+---
+
+## B-449 — A rewrite spent more mid-day wakes than the day allowed
+
+**File:** `src/engine/world.ts` (`amendPlan`)
+**Status:** Fixed
+
+**Symptom.** plan.md 14.3 caps the mid-day wakes at two a day. The screen
+checked the cap before it asked the model, and the engine did not: a
+third rewrite of one day went through, and the day's ledger said it had
+spent three of two.
+
+**Root cause.** The cap was enforced by the caller. The engine — the
+thing that decides — was trusted to be called correctly.
+
+**Fix.** The rewrite is a spend of the day's own budget, and the engine
+spends it: a rewrite is refused when the day has spent its wakes. The
+ledger and the day's counter are read together, so the two cannot
+disagree about what is left.
+
+**Verification.** `tests/world.test.ts` — the third rewrite of a day is
+refused and the day stays at the cap. `tests/invariants.test.ts` — a
+ledger over the cap is a broken world.
+
+---
+
+## B-450 — A card could be answered and skipped at the same time
+
+**File:** `src/engine/world.ts` (`skipQuestion`)
+**Status:** Fixed
+
+**Symptom.** A card was answered. The user dismissed the sheet that
+followed, and the card was written into the skip list as well. The world
+then held a card that was answered and skipped: two records of one card,
+and the memory could file it twice.
+
+**Root cause.** The skip recorded itself without asking whether the card
+had already been answered. The queue was cleaned either way; the list was
+not.
+
+**Fix.** A card that was already answered is not skipped. The answer
+stands, and the card leaves the queue.
+
+**Verification.** `tests/world.test.ts` — the answered card is not in the
+skip list and the answer is still the one answer. `tests/invariants.test.ts`
+— a card that is answered and skipped is a broken world.
+
+---
+
+## B-451 — The world had no way to say whether it was still a world
+
+**File:** `src/engine/invariants.ts`
+**Status:** Fixed
+
+**Symptom.** The engine was pure and well covered by hand-written tests,
+but it could not be asked whether its own result was a world. A purse
+that went negative, a day that was open and closed at once, a plan that
+was active and not in the book, a card queued twice — the app cannot
+show any of them, and nothing said they could not happen. The tests
+caught the bugs that were thought of; the ones nobody thought of waited
+for a user.
+
+**Root cause.** The rules of the world lived in the functions that
+changed it, and none of them looked at the whole. A world is a
+combination of a hundred decisions, and the combination was never the
+thing under test.
+
+**Fix.** One module now holds the rules about the world's own shape:
+`worldViolations` asks whether a world is sound, `repairWorld` fixes
+what can be fixed without guessing, and `isWorldConsistent` is the short
+answer. The migration repairs the world as it reads it, so a
+half-written file costs the field and not the history.
+
+**Verification.** `tests/invariants.test.ts` — every rule is broken on
+purpose and the rule that catches it is named. `tests/fuzz.test.ts` plays
+a day and a week at random, with a fixed seed so a failure can be played
+again, and asks after every action whether the world is still a world.
+That is how B-445…B-450 were found.
