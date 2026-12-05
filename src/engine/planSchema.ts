@@ -62,7 +62,6 @@ export const QuestSchema = z.object({
   verification: VerificationSchema,
   predictedCompletion: z.number().min(0).max(1),
   floorId: z.string().optional(),
-  sealed: z.boolean().optional(),
   /** Marks the boss floor of a dungeon. It must be the last floor. */
   isBoss: z.boolean().optional(),
 });
@@ -233,10 +232,15 @@ export const PlanSchema = z.object({
    */
   decision: z.string().min(1).max(400).optional(),
   /**
-   * Set by code when the Plan reveal has played for this plan. The model
-   * never writes it.
+   * The marks code owns are not in this schema.
+   *
+   * The plan's lifecycle state, the fallback flag, the moment the day was
+   * amended and the mark that says the Plan reveal has already played are
+   * written by the app. A schema that accepted them would let the model set
+   * them, and a plan that arrives with the reveal mark set never shows its
+   * reveal. Zod strips the keys the schema does not name, so a model that
+   * writes one loses it and the app's own mark is the only one that counts.
    */
-  revealShownAt: z.number().optional(),
 });
 
 export type PlanInput = z.input<typeof PlanSchema>;

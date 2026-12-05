@@ -112,26 +112,80 @@ export const WeeklyReviewSchema = z
     { message: 'the review must carry at least one thing' },
   );
 
+/**
+ * Did the profile part of a distillation carry anything?
+ *
+ * The presence of a field is not the same as the presence of a fact: an
+ * empty list of goals and a blank baseline say nothing about the user.
+ */
+function profileCarriesSomething(
+  profile:
+    | {
+        goals?: string[];
+        baseline?: string;
+        schedule?: string;
+        constraints?: string[];
+        works?: string[];
+        fails?: string[];
+        avoid?: string[];
+        observations?: string[];
+      }
+    | undefined,
+): boolean {
+  if (!profile) return false;
+  const lines = [
+    ...(profile.goals ?? []),
+    ...(profile.constraints ?? []),
+    ...(profile.works ?? []),
+    ...(profile.fails ?? []),
+    ...(profile.avoid ?? []),
+    ...(profile.observations ?? []),
+  ];
+  if (lines.some((line) => line.trim().length > 0)) return true;
+  if ((profile.baseline ?? '').trim().length > 0) return true;
+  if ((profile.schedule ?? '').trim().length > 0) return true;
+  return false;
+}
+
 /** What the Awakening hands back (plan.md 10.1). */
-export const AwakeningSchema = z.object({
-  profile: z
-    .object({
-      goals: z.array(LineSchema).max(12).optional(),
-      baseline: z.string().max(400).optional(),
-      schedule: z.string().max(400).optional(),
-      constraints: z.array(LineSchema).max(12).optional(),
-      works: z.array(LineSchema).max(12).optional(),
-      fails: z.array(LineSchema).max(12).optional(),
-      avoid: z.array(LineSchema).max(12).optional(),
-      observations: z.array(LineSchema).max(12).optional(),
-    })
-    .optional(),
-  needsMap: z.array(NeedsAreaSchema).max(PLAN_LIMITS.maxStats).optional(),
-  stats: z.array(StatSchema).max(PLAN_LIMITS.maxStats).optional(),
-  titles: z.array(TitleSchema).max(4).optional(),
-  sets: z.array(CodexSetSchema).max(4).optional(),
-  handoff: z.string().max(1200).optional(),
-});
+export const AwakeningSchema = z
+  .object({
+    profile: z
+      .object({
+        goals: z.array(LineSchema).max(12).optional(),
+        baseline: z.string().max(400).optional(),
+        schedule: z.string().max(400).optional(),
+        constraints: z.array(LineSchema).max(12).optional(),
+        works: z.array(LineSchema).max(12).optional(),
+        fails: z.array(LineSchema).max(12).optional(),
+        avoid: z.array(LineSchema).max(12).optional(),
+        observations: z.array(LineSchema).max(12).optional(),
+      })
+      .optional(),
+    needsMap: z.array(NeedsAreaSchema).max(PLAN_LIMITS.maxStats).optional(),
+    stats: z.array(StatSchema).max(PLAN_LIMITS.maxStats).optional(),
+    titles: z.array(TitleSchema).max(4).optional(),
+    sets: z.array(CodexSetSchema).max(4).optional(),
+    handoff: z.string().max(1200).optional(),
+  })
+  /**
+   * A distillation has to carry something.
+   *
+   * The same rule the weekly review answers to: an empty answer is a call
+   * that did not happen. Without it, a model that answered `{}` was a
+   * finished distillation — the letter was read, nothing was learned, and
+   * the one distillation the letter ever gets was spent on it.
+   */
+  .refine(
+    (value) =>
+      profileCarriesSomething(value.profile) ||
+      (value.needsMap !== undefined && value.needsMap.length > 0) ||
+      (value.stats !== undefined && value.stats.length > 0) ||
+      (value.titles !== undefined && value.titles.length > 0) ||
+      (value.sets !== undefined && value.sets.length > 0) ||
+      (value.handoff !== undefined && value.handoff.trim().length > 0),
+    { message: 'the distillation must carry at least one thing' },
+  );
 
 export type WeeklyReviewInput = z.input<typeof WeeklyReviewSchema>;
 export type AwakeningInput = z.input<typeof AwakeningSchema>;

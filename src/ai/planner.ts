@@ -20,6 +20,7 @@ import { consecutiveNonRestDays, type WorldState } from '../engine/world';
 import { dateKey } from '../engine/timers';
 import { HashedEmbeddingModel, EmbeddingIndex } from '../memory/embeddings';
 import { generateMap, renderSnapshot } from '../memory/map';
+import type { MemoryFile } from '../memory/files';
 import { recentAnswers } from '../engine/questions';
 import { AIError, completePlan, extractJson, type CompletionResult, type ProviderSettings } from './client';
 import { isTransientStatus } from './providerCompat';
@@ -151,6 +152,36 @@ export function notesFromFiles(files: Parameters<typeof generateMap>[0]): Array<
   return files
     .filter((file) => !file.path.startsWith('core/') && file.body.trim().length > 0)
     .map((file) => ({ path: file.path, text: file.body }));
+}
+
+/**
+ * How many identity votes the prompt carries.
+ *
+ * The file holds every vote the user has cast. The prompt needs the recent
+ * ones — the story so far — and not the whole history: a prompt that grows
+ * without bound costs more and says less.
+ */
+const IDENTITY_PROMPT_LINES = 12;
+
+/**
+ * The votes the user has cast.
+ *
+ * plan.md 11 — every action is a vote for who the user is becoming. The
+ * cleared quests write their vote into `user/identity.md`, one line each,
+ * and the prompt carries the recent ones: the model writes a vote for every
+ * quest it plans, and it writes them in the same story when it can see how
+ * the story went.
+ */
+export function identityVotes(files: MemoryFile[]): string[] {
+  const file = files.find((entry) => entry.path === 'user/identity.md');
+  if (!file) return [];
+  return file.body
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('- '))
+    .slice(-IDENTITY_PROMPT_LINES)
+    .map((line) => line.slice(2).trim())
+    .filter((line) => line.length > 0);
 }
 
 /**
@@ -327,6 +358,14 @@ export interface PlanningPromptParts {
    * holds and what it pays when it is finished.
    */
   sets: Array<{ id: string; name: string; theme: string; size: number; completionReward: string }>;
+  /**
+   * plan.md 11 — the votes the user has cast.
+   *
+   * Every quest carries an identity vote, and the cleared ones are written
+   * down. The model reads them so the votes it writes continue the same
+   * story instead of starting a new one every night.
+   */
+  identity: string[];
   /** What the last plan was warned about. */
   notes?: string[];
   task: string;
@@ -370,6 +409,16 @@ export function buildPlanningUserPrompt(parts: PlanningPromptParts): string {
           ...parts.answers.map(
             (note) => `- ${note.date} · ${note.prompt} → ${note.answer} (${note.reason})`,
           ),
+        ]
+      : []),
+    // plan.md 11 — the votes the user has cast. The day is written against
+    // the person these votes are making.
+    ...(parts.identity.length > 0
+      ? [
+          '',
+          '# Who the user is becoming',
+          'The votes their cleared quests cast. Keep writing in this direction.',
+          ...parts.identity.map((line) => `- ${line}`),
         ]
       : []),
     // plan.md 9.4 — the codex is the user's collection. The plan may lean
@@ -506,6 +555,7 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
       delta: stat.delta,
     })),
     answers,
+    identity: identityVotes(input.memory?.files ?? []),
     codex: state.codex,
     sets: state.codexSets.map((set) => ({
       id: set.id,

@@ -59,6 +59,9 @@ export function buildDayDigest(input: DigestInput): DayDigest {
       // plan.md 10.4 — the review checks the balance of the needs, so the
       // digest has to say which need each quest served.
       needTag: quest?.needTag ?? 'unstated',
+      // plan.md 11 — the vote the quest casts for who the user is becoming.
+      // The digest is the record of the day, so the vote belongs here.
+      ...(quest?.identityVote ? { identityVote: quest.identityVote } : {}),
       state: runtime.state,
       predicted: quest?.predictedCompletion ?? 0,
       actual,
@@ -199,6 +202,11 @@ export function migrateDigest(raw: unknown): DayDigest | null {
       // says "unstated" rather than nothing: the review can see that the
       // day did not say, and it does not read the gap as a need.
       needTag: asText(quest.needTag, 'unstated'),
+      // The vote the quest cast. A day written before the votes were kept
+      // comes back without them, and the file says so rather than pretending.
+      ...(typeof quest.identityVote === 'string' && quest.identityVote.trim().length > 0
+        ? { identityVote: quest.identityVote }
+        : {}),
       state: asOneOf(quest.state, QUEST_STATES, 'declined'),
       predicted: asNumber(quest.predicted, 0),
       actual: asNumber(quest.actual, 0),

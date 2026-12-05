@@ -122,8 +122,6 @@ export interface Quest {
   predictedCompletion: number;
   /** Set when the quest is a floor of a dungeon. */
   floorId?: string;
-  /** Set when the quest is a sealed hidden quest or interrupt. */
-  sealed?: boolean;
   /** Marks the boss floor of a dungeon. It must be the last floor. */
   isBoss?: boolean;
 }
@@ -643,6 +641,13 @@ export interface DayDigest {
      * the rest.
      */
     needTag: string;
+    /**
+     * plan.md 11 — every action is a vote for who the user is becoming.
+     *
+     * The plan writes the vote for every quest. The digest keeps it, so the
+     * day that was lived is the record of the votes that were cast.
+     */
+    identityVote?: string;
     state: QuestState;
     predicted: number;
     actual: number;

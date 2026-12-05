@@ -265,6 +265,7 @@ describe('what the plan reads', () => {
     profile: { goals: [] },
     stats: [],
     answers: [],
+    identity: [],
     codex: [],
     sets: [],
     task: 'Write the day.',
@@ -332,8 +333,21 @@ describe('what the plan reads', () => {
     const prompt = buildPlanningUserPrompt(parts);
     expect(prompt).not.toContain('# What the user has won');
     expect(prompt).not.toContain('# Answers the user gave');
+    expect(prompt).not.toContain('# Who the user is becoming');
     expect(prompt).not.toContain('# Stats');
     expect(prompt).not.toContain('# The sets');
+  });
+
+  it('carries the votes the user has cast', () => {
+    // plan.md 11 — every action is a vote for who the user is becoming.
+    // The prompt carries them, so the votes the model writes continue the
+    // same story.
+    const prompt = buildPlanningUserPrompt({
+      ...parts,
+      identity: ['2026-01-01 · The walk — the person who keeps going'],
+    });
+    expect(prompt).toContain('# Who the user is becoming');
+    expect(prompt).toContain('the person who keeps going');
   });
 
   it('carries the notes the last plan was warned about', () => {

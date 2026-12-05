@@ -145,9 +145,9 @@ ${outputShape}
 - The whole day pays at most xp ${dailyCeiling.xp}, gold ${dailyCeiling.gold}, keys ${dailyCeiling.keys}, sealed quests included.
 - At most ${PLAN_LIMITS.maxInterruptEventsPerDay} interrupts and ${PLAN_LIMITS.maxQuestionCardsPerDay} question cards a day.
 - Every quest needs a measurable target, a timer inside the bounds, a verification method, a cue, a two-minute version, an identity vote and a need tag.
-- Every quest needs a set of reply lines. A quest sealed behind an event needs them too.
-- A sealed event that carries a quest carries a whole quest: target, timer, reward, stakes, cue, two-minute version, identity vote, need tag and reply lines. Its id is its own.
-- A sealed event that carries a question carries a whole card: type, prompt, options, bounds, unit and the hidden reason. A choice or a ranking card needs at least two options and at most ${PLAN_LIMITS.maxQuestionOptions}, a slider needs a min below its max, and the card is shown on the same sheet as any other card.
+- Every quest needs a set of reply lines in the replyLines map, keyed by the quest id. A quest sealed behind an event needs them there too.
+- A sealed event that carries a quest carries a whole quest object: target, timer, reward, stakes, cue, two-minute version, identity vote and need tag. Its id is its own, and its reply lines sit in the replyLines map under that id.
+- A sealed event that carries a question carries a whole card object: type, prompt, options, bounds, unit and the hidden reason. A choice or a ranking card needs at least two options and at most ${PLAN_LIMITS.maxQuestionOptions}, a slider needs a min below its max, and the card is shown on the same sheet as any other card.
 - An interrupt carries a system line: one or two short sentences with a fact in them ("You have been scrolling for 47 minutes."). No filler, no announcement that the System noticed something.
 - An interrupt that waits on the user's usage does not write the number itself. Code writes the real minutes into the line, so the line says what happened, not what you hoped would happen.
 - The day prediction must match the average of the quest predictions.
@@ -255,8 +255,32 @@ function planTemplate(date: string): string {
       "kind": "hidden-quest | interrupt | question",
       "window": { "start": "HH:mm", "end": "HH:mm" },
       "condition": { "type": "always | scroll-minutes-after | idle-minutes-after | time-after | time-before | completion-count | all-quests-done-by | quest-completed | streak-at-least" },
-      "quest": "a whole quest object, when the event carries one",
-      "question": "a whole question card object, when the event carries one",
+      "quest": {
+        "id": "string",
+        "title": "four words or fewer",
+        "objective": "one or two sentences, cold and concrete",
+        "target": { "value": 0, "unit": "string" },
+        "timer": { "kind": "start-within | finish-by", "minutes": 0, "deadline": "HH:mm for finish-by" },
+        "reward": { "xp": 0, "gold": 0, "keys": 0 },
+        "stakes": { "xp": 0, "gold": 0, "keys": 0, "rankStep": false },
+        "cue": "the trigger that makes it obvious",
+        "twoMinute": {
+          "title": "four words or fewer",
+          "objective": "one sentence",
+          "target": { "value": 0, "unit": "string" }
+        },
+        "identityVote": "the vote this action casts for who the user is becoming",
+        "needTag": "which area of life this serves",
+        "verification": "self-report | usage-data | health-connect",
+        "predictedCompletion": 0.0
+      },
+      "question": {
+        "id": "string",
+        "type": "single-choice | multi-select | slider | ranking | short-text",
+        "prompt": "one question",
+        "options": [{ "id": "string", "label": "string" }],
+        "reason": "learning: what this answer teaches"
+      },
       "cooldownMinutes": 240,
       "systemLine": "one or two short sentences, for an interrupt, with a fact in them"
     }

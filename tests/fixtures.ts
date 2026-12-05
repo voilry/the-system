@@ -146,7 +146,6 @@ export function richPlan(overrides: Partial<Plan> = {}): Plan {
     target: { value: 15, unit: 'minutes' },
     timer: { kind: 'start-within', minutes: 90 },
     reward: { xp: 50, gold: 25, keys: 1 },
-    sealed: true,
   });
 
   const bonus = quest({
@@ -156,7 +155,6 @@ export function richPlan(overrides: Partial<Plan> = {}): Plan {
     target: { value: 20, unit: 'minutes' },
     timer: { kind: 'start-within', minutes: 120 },
     reward: { xp: 60, gold: 30, keys: 1 },
-    sealed: true,
   });
 
   const reply = {

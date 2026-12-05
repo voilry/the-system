@@ -190,6 +190,8 @@ const LOG_LIMITS: Array<{ path: string; section: string; keep: number }> = [
   // The pattern file is a log too: one line per day, until the weekly
   // review rewrites it in the model's own words.
   { path: 'user/patterns.md', section: 'patterns', keep: 60 },
+  // The identity votes: one line per cleared quest.
+  { path: 'user/identity.md', section: 'identity', keep: 80 },
 ];
 
 /**
@@ -503,6 +505,25 @@ export function journalLore(
 }
 
 /**
+ * The votes the day cast.
+ *
+ * plan.md 11 — "Every action is a vote for who you are becoming. Each quest
+ * carries an identity vote." The plan writes the vote for every quest, and
+ * the vote was thrown away with the plan that carried it. A cleared quest is
+ * a vote that was actually cast, so the day writes it down here.
+ */
+function identityLines(digest: DayDigest): string {
+  const lines: string[] = [];
+  for (const quest of digest.quests) {
+    if (quest.state !== 'completed' && quest.state !== 'partial') continue;
+    const vote = quest.identityVote?.trim();
+    if (!vote) continue;
+    lines.push(`- ${digest.date} · ${quest.title} — ${vote}`);
+  }
+  return lines.join('\n');
+}
+
+/**
  * Fold a closed day into the memory files.
  *
  * The tool layer enforces the budgets, so a long history compacts into the
@@ -535,6 +556,11 @@ export function journalDay(
     // happened is not lost because the file filled up.
     writeLog(tools, 'user/patterns.md', patterns);
   }
+
+  // The identity votes. The user is becoming someone, and the record of
+  // that is the whole point of the votes.
+  const identity = identityLines(digest);
+  if (identity) writeLog(tools, 'user/identity.md', identity);
 
   const note = digest.debrief?.note
     ? `- ${digest.date}: the user wrote "${digest.debrief.note}"`

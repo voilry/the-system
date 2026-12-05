@@ -471,6 +471,12 @@ the history survives context loss.*
 | B-455 | state/store | The store's wake guard read a different number than the engine | Fixed |
 | B-456 | services/scheduler | The worker did not write the closed day down before it asked the model, and it wrote its stale copy over the app's work | Fixed |
 | B-457 | state/store | The rules the store acts on were held by nothing | Fixed |
+| B-458 | engine/planSchema | The plan schema accepted a mark that belongs to code | Fixed |
+| B-459 | engine/reviewSchema | An empty answer was a finished distillation | Fixed |
+| B-460 | ai/prompts | The template taught the model a shape the schema refuses | Fixed |
+| B-461 | engine/digest | The identity vote was written every night and thrown away | Fixed |
+| B-462 | engine/planSchema | A field on every quest that nothing read | Fixed |
+| B-463 | engine/validator | The fallback day inherited the reveal mark of the day before | Fixed |
 
 ---
 
@@ -11369,3 +11375,185 @@ the calls apart moved to `src/state/planQueue.ts` for the same reason.
 
 **Verification.** `tests/planning.test.ts` — every guard is broken on
 purpose and the answer is named.
+
+---
+
+## B-458 — The plan schema accepted a mark that belongs to code
+
+**File:** `src/engine/planSchema.ts`
+**Status:** Fixed
+
+**Symptom.** The Plan reveal plays once, and the mark that says it has played
+lives on the plan. The schema accepted that mark: a plan that arrived from
+the model with `revealShownAt` set kept it, and the app read the plan's own
+mark as the truth. The reveal never played for that day. The user got a day
+with no ceremony, and the mark said the ceremony was done — so the day could
+never have it later either.
+
+Every other code-owned field was already outside the schema: the plan's
+lifecycle state, the fallback flag, the moment the day was amended and the
+mark that says a market item was bought are all stripped from the model's
+answer, because zod drops the keys the schema does not name. The reveal
+mark was the one exception, and its own comment said so: "The model never
+writes it."
+
+**Root cause.** A field that is protected by a convention is protected until
+the convention is broken. The schema is the one place where "the model never
+writes it" can be enforced instead of promised.
+
+**Fix.** The mark is not in the schema. A model that writes it loses it, and
+the app's own mark is the only one that counts. The field stays on the
+stored plan type, because the app writes it there.
+
+**Verification.** `tests/contract.test.ts` — the schema strips the mark, the
+validator never carries it, and the type-level assertions say which fields
+the schema owns and which the app does.
+
+---
+
+## B-459 — An empty answer was a finished distillation
+
+**File:** `src/engine/reviewSchema.ts`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The Awakening asks the model to distil the user's letter into a
+profile, a needs map, the first stats, titles and sets. Every field of that
+answer was optional, so `{}` was a valid answer — and the engine stamped
+the "distilled" mark whatever the answer was. The one distillation the
+letter ever gets was spent on nothing: the model was called, the user paid
+for the call, nothing was learned, and the mark said the letter had been
+read. The letter was never read by the model again.
+
+The weekly review had the opposite rule already: an answer with nothing in
+it is a call that did not happen. The distillation did not.
+
+**Root cause.** The rule was written for the review and never carried to the
+other answer, and the engine kept the mark without asking whether anything
+had been learned.
+
+**Fix.** Two gates, one at each side. The schema refuses an answer that
+carries nothing — an empty list of goals and a blank baseline are not facts
+about a person, so they do not count. And the engine does not stamp the
+mark unless the answer taught it something: a distillation that learned
+nothing leaves the mark off, so the letter is read again when the model is
+able to answer.
+
+**Verification.** `tests/contract.test.ts` — the schema refuses an empty
+answer and accepts one with a fact in it; the engine stamps the mark for a
+fact and leaves it off for nothing.
+
+---
+
+## B-460 — The template taught the model a shape the schema refuses
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The nightly prompt is the shape the model answers in. Its
+template showed a sealed event's quest and question as strings:
+`"quest": "a whole quest object"`, `"question": "a whole question card
+object"`. The schema wants objects there. A model that followed the template
+wrote a string, the plan was refused, and the night paid for another call to
+fix a mistake the prompt itself had taught. The refusal was correct — the
+plan was not a plan — but it was the prompt's own fault.
+
+The same line told the model that a sealed quest "carries ... reply lines",
+which is not a field of a quest at all. The reply lines live in the plan's
+`replyLines` map, keyed by the quest id, and a model that believed the line
+would put them inside the quest, where the schema drops them.
+
+**Root cause.** The template abbreviated the two biggest nested shapes to a
+phrase, and the phrase sat where a shape had to be.
+
+**Fix.** The template carries the shape: the quest skeleton and the card
+skeleton are written out, in the same form as the rest of the template. The
+line about the sealed quest says where its reply lines live.
+
+**Verification.** `tests/contract.test.ts` and `tests/prompts.test.ts` — the
+template teaches `"quest": {` and `"question": {`, and it never teaches the
+string that the schema refuses.
+
+---
+
+## B-461 — The identity vote was written every night and thrown away
+
+**File:** `src/engine/types.ts`, `src/engine/digest.ts`, `src/memory/journal.ts`, `src/memory/files.ts`, `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md 7.1 and the frozen prompt require every quest to carry
+an identity vote: "Every action is a vote for who you are becoming. Each
+quest carries an identity vote." The model wrote one for every quest, every
+night, and nothing read it. Not the digest, not the memory, not the next
+prompt. The field cost tokens in every answer and produced nothing, and the
+idea the plan calls the identity layer never reached the user.
+
+**Root cause.** The vote was part of the quest's shape but was never given a
+home in the day's record. A field with no home is a field that is written
+and dropped.
+
+**Fix.** The vote has a home now, and it is the same home the other parts
+of the day have. The digest carries it, so the record of the day keeps what
+the plan wrote. The journal writes the votes of the cleared quests into
+`user/identity.md`, one line each, trimmed like every other log. The
+planning prompt carries the recent votes, so the votes the model writes
+continue the same story instead of starting a new one every night.
+
+No screen was added: design.md 15.11 gives the You screen the Core, the
+stats, the titles and the history, and the identity is carried by the plan
+the System writes next.
+
+**Verification.** `tests/contract.test.ts` — the vote reaches the digest,
+the memory and the next prompt.
+
+---
+
+## B-462 — A field on every quest that nothing read
+
+**File:** `src/engine/planSchema.ts`, `src/engine/types.ts`
+**Status:** Fixed
+
+**Symptom.** The plan schema asked the model for a `sealed` flag on every
+quest, and the plan type declared it. The engine marks a quest as sealed on
+the runtime, not on the quest: the day knows a quest is sealed because the
+runtime that runs it says so. The flag on the quest was never read. A model
+could mark a visible quest as sealed and nothing would change, and every
+answer carried a field that meant nothing.
+
+**Root cause.** The flag moved to the runtime at some point and the old
+place was left behind. Nothing could catch it: the schema and the type
+agreed with each other, and both agreed with nothing.
+
+**Fix.** The flag is gone from the schema and from the type. The runtime's
+`sealed` is the one that is real. The type-level assertions in the contract
+test now say that every field the schema names exists in the type and every
+field the type names that the schema does not is a mark the app owns — so
+this kind of drift cannot be committed again.
+
+**Verification.** `tests/contract.test.ts` — the schema drops the flag, and
+the compiler holds the schema and the type to the same set of fields.
+
+---
+
+## B-463 — The fallback day inherited the reveal mark of the day before
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** When the model cannot be reached and there is a day to fall
+back on, the next day runs the previous day made lighter. That fallback was
+built by spreading the previous plan — and the previous plan carried the
+mark that says its Plan reveal has already played. The new day inherited the
+mark, and the reveal never played for it: no ceremony, no plan shown, and
+the mark saying the ceremony was done. The user saw the day without the one
+moment the app is built around, and only on the nights the model was down.
+
+**Root cause.** The fallback is a new plan for a new day, and it was built
+as a copy of an old one. The copy carried the old day's marks: the reveal
+mark and the moment the old day was amended.
+
+**Fix.** The fallback drops both marks. It is a new day, and a new day has
+not been revealed and has not been amended. The schema strips the reveal
+mark as well, so the mark cannot come back through the model either.
+
+**Verification.** `tests/contract.test.ts` — the fallback does not inherit
+the reveal mark, neither directly nor through the validator.

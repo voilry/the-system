@@ -43,6 +43,7 @@ export const FILE_BUDGETS: Record<string, number> = {
   'user/profile.md': 8_000,
   'user/needs-map.md': 6_000,
   'user/patterns.md': 8_000,
+  'user/identity.md': 6_000,
   'user/goals.md': 4_000,
   'user/answers.md': 6_000,
   'world/stats.md': 6_000,
@@ -274,6 +275,11 @@ export function createMemoryFiles(now: number): MemoryFile[] {
     ],
     ['user/needs-map.md', 'Adaptive needs map: each area has a weight, a confidence and the evidence behind it.', '## map\n'],
     ['user/patterns.md', 'Observed patterns: best times of day, quest types completed versus skipped, dodge triggers.', '## patterns\n'],
+    [
+      'user/identity.md',
+      'The votes the user cast: every cleared quest and who it says they are becoming.',
+      '## identity\n',
+    ],
     ['user/goals.md', 'The user goals that stay in charge of every plan.', '## goals\n'],
     [
       'user/answers.md',

@@ -1231,6 +1231,17 @@ export function scaleDownPlan(previous: Plan, mode: IntensityMode, override?: Us
     state: 'validated',
     // plan.md 18 — a lighter version of the last plan keeps the day running.
     fallback: true,
+    /**
+     * The marks of the old day do not travel to the new one.
+     *
+     * The fallback is a new plan for a new day. It was built by spreading the
+     * previous plan, and the previous plan carried the mark that says its
+     * Plan reveal has already played. A new day that inherits the mark never
+     * shows its reveal: the user gets a day with no ceremony, and the mark
+     * says the ceremony is done.
+     */
+    revealShownAt: undefined,
+    amendedAt: undefined,
     dungeons: dungeons
       .filter((dungeon) => finalDungeonFloors.has(dungeon.id))
       .map((dungeon) => ({ ...dungeon, floors: finalDungeonFloors.get(dungeon.id) as Quest[] })),

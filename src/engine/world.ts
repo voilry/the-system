@@ -2388,6 +2388,38 @@ export function markMissedDays(state: WorldState, today: string, now: number): M
 }
 
 /**
+ * Did the distillation learn anything?
+ *
+ * The mark that says the letter has been distilled is the app's promise that
+ * the letter will not be read again until the user rewrites it. A call that
+ * answered with nothing has read the letter and learned nothing, and the
+ * promise must not be kept: the mark is left off, so the distillation can run
+ * again when the model is able to answer.
+ */
+function awakeningLearnedSomething(output: AwakeningOutput): boolean {
+  const profile = output.profile;
+  if (profile) {
+    const lines = [
+      ...(profile.goals ?? []),
+      ...(profile.constraints ?? []),
+      ...(profile.works ?? []),
+      ...(profile.fails ?? []),
+      ...(profile.avoid ?? []),
+      ...(profile.observations ?? []),
+    ];
+    if (lines.some((line) => line.trim().length > 0)) return true;
+    if ((profile.baseline ?? '').trim().length > 0) return true;
+    if ((profile.schedule ?? '').trim().length > 0) return true;
+  }
+  if ((output.needsMap?.length ?? 0) > 0) return true;
+  if ((output.stats?.length ?? 0) > 0) return true;
+  if ((output.titles?.length ?? 0) > 0) return true;
+  if ((output.sets?.length ?? 0) > 0) return true;
+  if ((output.handoff ?? '').trim().length > 0) return true;
+  return false;
+}
+
+/**
  * Apply the Awakening distillation (plan.md 10.1).
  *
  * The model reads the letter and writes down what it learned: the profile,
@@ -2524,6 +2556,12 @@ export function applyAwakening(
 
   // The distillation happened. The original letter stays archived in the
   // profile so it can be re-read.
+  //
+  // A call that learned nothing does not get the mark: the letter is read
+  // again the next time the app is ready, and the user is not left with a
+  // profile the model never wrote.
+  if (!awakeningLearnedSomething(output)) return next;
+
   return {
     ...next,
     profile: { ...next.profile, distilledAt: now },
