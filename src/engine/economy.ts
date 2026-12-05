@@ -233,14 +233,15 @@ export interface PenaltyInput {
   weekKey: string;
   /** Fraction of banked totals that may be lost in the whole week. */
   weeklyCutCap: number;
-  /** Whether a streak shield can absorb it. */
-  useShield?: boolean;
 }
 
 /**
  * Losses are percentage-based with a cap per day and a cap per week
  * (plan.md 8). The weekly cap is tracked against the value at the start of
  * the week, expressed as a fraction of the banked totals.
+ *
+ * The loss itself knows nothing about shields: a shield absorbs a *missed
+ * day*, and that rule belongs to the missed day.
  */
 export function applyPenalty(economy: EconomyState, input: PenaltyInput): PenaltyResult {
   let next = { ...economy, weekKey: input.weekKey };
@@ -264,11 +265,6 @@ export function applyPenalty(economy: EconomyState, input: PenaltyInput): Penalt
 
   let xpLost = Math.min(input.xp, xpRoom);
   let goldLost = Math.min(input.gold, goldRoom);
-
-  if (input.useShield && next.streakShields > 0 && (xpLost > 0 || goldLost > 0)) {
-    next = { ...next, streakShields: next.streakShields - 1 };
-    return { economy: next, xpLost: 0, goldLost: 0, rankDrop: false, absorbed: true };
-  }
 
   // Never cut below the level floor.
   const floor = xpFloorForLevel(next.level);
@@ -316,12 +312,26 @@ export function applyPenalty(economy: EconomyState, input: PenaltyInput): Penalt
 /**
  * plan.md 8 — a missed day forfeits that day's earnings and resets the
  * streak. Hard and No Mercy also cut banked totals, capped per week.
+ *
+ * A streak shield absorbs the missed day: the cost and the streak survive,
+ * and the day is still gone. The rule lives here and not in the caller,
+ * because the caller is the place where it can be forgotten — and a shield
+ * the user paid for has to do something.
  */
 export function missedDayPenalty(
   economy: EconomyState,
   mode: IntensityMode,
   weekKey: string,
 ): PenaltyResult {
+  if (economy.streakShields > 0) {
+    return {
+      economy: { ...economy, streakShields: economy.streakShields - 1 },
+      xpLost: 0,
+      goldLost: 0,
+      rankDrop: false,
+      absorbed: true,
+    };
+  }
   const rules = MODE_RULES[mode];
   const cutFraction = rules.missedDayBankCut;
   const targetXp = Math.floor(economy.bankedXp * cutFraction);
@@ -332,7 +342,6 @@ export function missedDayPenalty(
     rankStep: rules.rankCanDrop,
     weekKey,
     weeklyCutCap: rules.weeklyCutCap,
-    useShield: economy.streakShields > 0,
   });
 }
 

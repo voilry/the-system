@@ -27,7 +27,7 @@ import {
   spaceView,
 } from '../src/domain/selectors';
 import { dateKey } from '../src/engine/timers';
-import { clearPendingUnlock, markPlanRevealShown } from '../src/engine/world';
+import { clearShownUnlock, markPlanRevealShown } from '../src/engine/world';
 import { useAppLifecycle } from '../src/hooks/useAppLifecycle';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
@@ -72,6 +72,9 @@ export default function SpaceScreen(): React.ReactElement {
   const now = Date.now();
   const view = useMemo(() => spaceView(state, now), [state, now]);
   const plan = useMemo(() => currentPlan(state, now), [state, now]);
+  // The unlock that is waiting for its window. The queue plays one at a time:
+  // a night that earned two unlocks plays two moments, one after the other.
+  const unlock = state.pendingUnlocks?.[0];
 
   // First run: the System wakes before it can plan.
   useEffect(() => {
@@ -261,21 +264,26 @@ export default function SpaceScreen(): React.ReactElement {
         plan.md 20 — the title-unlock window. The weekly review can earn a
         title or a class, and the unlock waits in the world until the user
         has seen it. The moment plays once: the mark is cleared when it ends.
+
+        The window is a queue, so a night that earned two unlocks plays two
+        moments. The key is the unlock itself: a new key remounts the moment,
+        and the next unlock gets its own beat.
       */}
       <Moment
-        visible={Boolean(state.pendingUnlock)}
+        key={unlock ? `${unlock.kind}:${unlock.id}` : 'none'}
+        visible={Boolean(unlock)}
         importance="medium"
         haptic="success"
-        onDone={() => update((previous) => clearPendingUnlock(previous))}
+        onDone={() => update((previous) => clearShownUnlock(previous))}
       >
         <View style={styles.titleCard}>
           <Text variant="caption" color={colors['text-2']}>
-            {state.pendingUnlock?.kind === 'class' ? 'Class earned' : 'Title earned'}
+            {unlock?.kind === 'class' ? 'Class earned' : 'Title earned'}
           </Text>
-          <Text variant="title">{state.pendingUnlock?.name}</Text>
-          {state.pendingUnlock?.description ? (
+          <Text variant="title">{unlock?.name}</Text>
+          {unlock?.description ? (
             <Text variant="body" color={colors['text-2']}>
-              {state.pendingUnlock.description}
+              {unlock.description}
             </Text>
           ) : null}
         </View>

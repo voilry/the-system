@@ -13,7 +13,7 @@ import {
   answerQuestion,
   applyWeeklyReview,
   buyMarketItem,
-  clearPendingUnlock,
+  clearShownUnlock,
   closeDay,
   completeQuest,
   declineInterrupt,
@@ -1399,13 +1399,59 @@ describe('the weekly review', () => {
       { titles: [{ id: 't1', name: 'Dawn Runner', description: 'Ran before six.' }] },
       '2026-01-08',
     );
-    expect(next.pendingUnlock?.name).toBe('Dawn Runner');
-    expect(next.pendingUnlock?.kind).toBe('title');
+    expect(next.pendingUnlocks?.[0]?.name).toBe('Dawn Runner');
+    expect(next.pendingUnlocks?.[0]?.kind).toBe('title');
 
     // The moment ends, the title goes into the list and stays there.
-    const shown = clearPendingUnlock(next);
-    expect(shown.pendingUnlock).toBeUndefined();
+    const shown = clearShownUnlock(next);
+    expect(shown.pendingUnlocks).toBeUndefined();
     expect(shown.titles[0]?.name).toBe('Dawn Runner');
+  });
+
+  it('holds every title a review earned, one after the other', () => {
+    // The window was a single slot: a review that earned four titles played
+    // one moment and dropped the other three. Every unlock earns its moment.
+    const state = start();
+    const next = applyWeeklyReview(
+      state,
+      {
+        titles: [
+          { id: 't1', name: 'Dawn Runner', description: 'Ran before six.' },
+          { id: 't2', name: 'Night Shift', description: 'Works after dark.' },
+          { id: 't3', name: 'First Light', description: 'Up before the sun.' },
+        ],
+      },
+      '2026-01-08',
+    );
+    expect(next.pendingUnlocks).toHaveLength(3);
+    expect(next.titles).toHaveLength(3);
+
+    // The moments play one after the other: each one takes its place.
+    const first = clearShownUnlock(next);
+    expect(first.pendingUnlocks?.[0]?.name).toBe('Night Shift');
+    const second = clearShownUnlock(first);
+    expect(second.pendingUnlocks?.[0]?.name).toBe('First Light');
+    const third = clearShownUnlock(second);
+    expect(third.pendingUnlocks).toBeUndefined();
+    expect(third.titles).toHaveLength(3);
+  });
+
+  it('keeps a title that arrives while another one is waiting', () => {
+    // An unlock that arrived while the window was busy was dropped on the
+    // floor: the queue held one, and the guard refused the second.
+    const state = start();
+    const first = applyWeeklyReview(
+      state,
+      { titles: [{ id: 't1', name: 'Dawn Runner', description: 'Ran before six.' }] },
+      '2026-01-08',
+    );
+    const second = applyWeeklyReview(
+      first,
+      { titles: [{ id: 't2', name: 'Night Shift', description: 'Works after dark.' }] },
+      '2026-01-15',
+    );
+    expect(second.pendingUnlocks).toHaveLength(2);
+    expect(second.titles).toHaveLength(2);
   });
 
   it('does not hold a title the user already has', () => {
@@ -1416,11 +1462,11 @@ describe('the weekly review', () => {
       '2026-01-08',
     );
     const second = applyWeeklyReview(
-      clearPendingUnlock(first),
+      clearShownUnlock(first),
       { titles: [{ id: 't1', name: 'Dawn Runner', description: 'Ran before six.' }] },
       '2026-01-15',
     );
-    expect(second.pendingUnlock).toBeUndefined();
+    expect(second.pendingUnlocks).toBeUndefined();
     expect(second.titles).toHaveLength(1);
   });
 
@@ -1432,14 +1478,14 @@ describe('the weekly review', () => {
       { class: { id: 'c1', name: 'Builder', description: 'Ships every week.' } },
       '2026-01-08',
     );
-    expect(next.pendingUnlock?.kind).toBe('class');
-    expect(next.pendingUnlock?.name).toBe('Builder');
+    expect(next.pendingUnlocks?.[0]?.kind).toBe('class');
+    expect(next.pendingUnlocks?.[0]?.name).toBe('Builder');
     expect(next.profile.class?.name).toBe('Builder');
     expect(next.profile.class?.earnedAt).toBe('2026-01-08');
 
     // The window closes and the class stays in the profile.
-    const shown = clearPendingUnlock(next);
-    expect(shown.pendingUnlock).toBeUndefined();
+    const shown = clearShownUnlock(next);
+    expect(shown.pendingUnlocks).toBeUndefined();
     expect(shown.profile.class?.name).toBe('Builder');
   });
 
@@ -1451,12 +1497,29 @@ describe('the weekly review', () => {
       '2026-01-08',
     );
     const second = applyWeeklyReview(
-      clearPendingUnlock(first),
+      clearShownUnlock(first),
       { class: { id: 'c1', name: 'Builder', description: 'Ships every week.' } },
       '2026-01-15',
     );
-    expect(second.pendingUnlock).toBeUndefined();
+    expect(second.pendingUnlocks).toBeUndefined();
     expect(second.profile.class?.name).toBe('Builder');
+  });
+
+  it('puts a class behind the titles that are already waiting', () => {
+    // The class took the title's place: the window held one entry, and the
+    // class overwrote it. The class waits its turn now.
+    const state = start();
+    const next = applyWeeklyReview(
+      state,
+      {
+        titles: [{ id: 't1', name: 'Dawn Runner', description: 'Ran before six.' }],
+        class: { id: 'c1', name: 'Builder', description: 'Ships every week.' },
+      },
+      '2026-01-08',
+    );
+    expect(next.pendingUnlocks).toHaveLength(2);
+    expect(next.pendingUnlocks?.[0]?.kind).toBe('title');
+    expect(next.pendingUnlocks?.[1]?.kind).toBe('class');
   });
 
   it('adds at most one new stat a week', () => {

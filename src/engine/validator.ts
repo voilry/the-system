@@ -768,13 +768,32 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
           severity: 'error',
         });
       }
+      // The floor as well as the ceiling. A boost that multiplies nothing, or
+      // that lasts no time at all, is a purchase that steals: the code
+      // clamps it to one and to an expired clock, and the coins are gone.
+      if (item.effect.multiplier <= 1 || item.effect.minutes <= 0) {
+        issues.push({
+          path: `marketStock.${item.id}.effect`,
+          message: 'An xp boost has to multiply xp and last a while',
+          severity: 'error',
+        });
+      }
     }
-    if (item.effect?.type === 'lift-cooldown' && item.effect.minutes > INTERRUPT_RULES.declineCooldownMinutes) {
-      issues.push({
-        path: `marketStock.${item.id}.effect`,
-        message: 'A cooldown lift may not exceed the full decline cooldown',
-        severity: 'error',
-      });
+    if (item.effect?.type === 'lift-cooldown') {
+      if (item.effect.minutes > INTERRUPT_RULES.declineCooldownMinutes) {
+        issues.push({
+          path: `marketStock.${item.id}.effect`,
+          message: 'A cooldown lift may not exceed the full decline cooldown',
+          severity: 'error',
+        });
+      }
+      if (item.effect.minutes <= 0) {
+        issues.push({
+          path: `marketStock.${item.id}.effect`,
+          message: 'A cooldown lift has to lift something',
+          severity: 'error',
+        });
+      }
     }
     // The code has to be able to deliver what is sold.
     if (item.type === 'access-unlock') {

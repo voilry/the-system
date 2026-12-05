@@ -15,7 +15,7 @@ import {
 } from '../src/memory/files';
 import { generateMap } from '../src/memory/map';
 import { compactPatterns, mergeNearDuplicates, parsePatternLine, trimSection } from '../src/memory/compact';
-import { journalDay, journalLore, journalProfile, journalReview, journalWorld } from '../src/memory/journal';
+import { journalDay, journalLore, journalProfile, journalReview, journalTitles, journalWorld } from '../src/memory/journal';
 import { MemoryTools } from '../src/memory/tools';
 import { validPlan } from './fixtures';
 
@@ -506,38 +506,29 @@ describe('the journal', () => {
 
   it('keeps the titles the user already earned', () => {
     // The title list is cumulative: a title earned in March is still true in
-    // December, so the second review must not erase the first.
-    const files = journalReview(
-      createMemoryFiles(Date.now()),
-      { titles: [{ id: 't2', name: 'Early Bird', description: 'Up before six.' }] },
-      {
-        titles: [
-          { name: 'Dawn Runner', description: 'Ran before six.' },
-          { name: 'Early Bird', description: 'Up before six.' },
-        ],
-      },
-    );
+    // December, so the second write must not erase the first.
+    const files = journalTitles(createMemoryFiles(Date.now()), [
+      { name: 'Dawn Runner', description: 'Ran before six.' },
+      { name: 'Early Bird', description: 'Up before six.' },
+    ]);
     const bible = files.find((file) => file.path === 'world/classes-titles.md');
     expect(bible?.body).toContain('Dawn Runner');
     expect(bible?.body).toContain('Early Bird');
   });
 
   it('writes the class the user holds', () => {
-    const files = journalReview(
-      createMemoryFiles(Date.now()),
-      {},
-      { class: { name: 'Builder', description: 'Ships every week.' } },
-    );
+    const files = journalTitles(createMemoryFiles(Date.now()), [], {
+      name: 'Builder',
+      description: 'Ships every week.',
+    });
     const bible = files.find((file) => file.path === 'world/classes-titles.md');
     expect(bible?.body).toContain('Builder');
   });
 
   it('leaves the classes section alone when only a title was earned', () => {
-    const files = journalReview(
-      createMemoryFiles(Date.now()),
-      {},
-      { titles: [{ name: 'Dawn Runner', description: 'Ran before six.' }] },
-    );
+    const files = journalTitles(createMemoryFiles(Date.now()), [
+      { name: 'Dawn Runner', description: 'Ran before six.' },
+    ]);
     const bible = files.find((file) => file.path === 'world/classes-titles.md');
     expect(bible?.body).toContain('## classes');
     expect(bible?.body).toContain('## titles');

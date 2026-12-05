@@ -38,7 +38,7 @@ import {
   rollTier,
   type Rng,
 } from './economy';
-import { performPull, toCodexEntry, duplicateToShards, guaranteedPull, poolHasRareOrBetter, activeSetPool, type GatePoolItem, type GatePullResult } from './gates';
+import { performPull, toCodexEntry, duplicateToShards, guaranteedPull, poolHasRareOrBetter, activeSetPool, completedSets, type GatePoolItem, type GatePullResult } from './gates';
 import { mergeCodexSets, mergeGatePool, setsFromPool, STARTER_GATE_POOL } from './gatePool';
 import { overrideRules } from './overrides';
 import { bookIds, uniquePlanIds } from './planIds';
@@ -254,14 +254,20 @@ export interface WorldState {
    */
   usage?: UsageFacts;
   /**
-   * An unlock that was earned and has not been shown yet.
+   * The unlocks that were earned and have not been shown yet.
    *
    * plan.md 20 lists the title-unlock window as a screen of its own. A class
    * is earned the same way a title is, and it opens the same window. The
    * unlock waits here until the user has seen it, so the moment plays once
    * and never twice.
+   *
+   * It is a queue and not a single slot because a night can earn more than
+   * one: a weekly review may award four titles at once, and a finished set
+   * grants one on top of them. One slot held all but the first of them, and
+   * an unlock that arrived while another was waiting was dropped on the
+   * floor. Every unlock earns its moment, one after the other.
    */
-  pendingUnlock?: UnlockEntry;
+  pendingUnlocks?: UnlockEntry[];
 }
 
 /**
@@ -274,6 +280,23 @@ export interface UnlockEntry {
   id: string;
   name: string;
   description: string;
+}
+
+/**
+ * Put an unlock on the queue.
+ *
+ * The queue is the app's promise that an earned unlock gets its moment. An
+ * unlock that is already waiting is not queued twice: the window plays once
+ * and never twice.
+ *
+ * Whether the unlock was earned at all is the caller's business — the title
+ * list and the class are the record of that, and the callers read them
+ * before they queue anything.
+ */
+export function queueUnlock(state: WorldState, entry: UnlockEntry): WorldState {
+  const waiting = state.pendingUnlocks ?? [];
+  if (waiting.some((unlock) => unlock.kind === entry.kind && unlock.id === entry.id)) return state;
+  return { ...state, pendingUnlocks: [...waiting, entry] };
 }
 
 /**
@@ -918,13 +941,21 @@ export function partialQuest(state: WorldState, questId: string, now: number): W
   const quest = findQuest(activePlan(state), questId);
   if (!quest) return state;
 
+  // A bought xp boost applies to a partial exactly as it applies to a
+  // complete one: the market says "multiplies xp by 1.5 for 60 minutes", and
+  // a quest that is half done inside that window is still xp the boost
+  // touches. The boost was paid for.
   const reward = applyQuestReward(
     state.economy,
-    {
-      xp: Math.round(quest.reward.xp * 0.5),
-      gold: Math.round(quest.reward.gold * 0.5),
-      keys: quest.reward.keys,
-    },
+    boostedReward(
+      state,
+      {
+        xp: Math.round(quest.reward.xp * 0.5),
+        gold: Math.round(quest.reward.gold * 0.5),
+        keys: quest.reward.keys,
+      },
+      now,
+    ),
     'normal',
   );
 
@@ -2350,14 +2381,15 @@ export function markMissedDays(state: WorldState, today: string, now: number): M
     // plan.md 9.3 and 9.5 — a streak shield absorbs one missed day. The day
     // is still gone, but the cost and the streak survive. A shield the user
     // paid for has to do something.
-    if (economy.streakShields > 0) {
-      economy = { ...economy, streakShields: economy.streakShields - 1 };
+    //
+    // The rule is the engine's: the penalty answers whether it was absorbed,
+    // and the world only keeps the count.
+    const penalty = missedDayPenalty(economy, state.profile.mode, weekKey(new Date(now)));
+    economy = penalty.economy;
+    if (penalty.absorbed) {
       shielded += 1;
       continue;
     }
-
-    const penalty = missedDayPenalty(economy, state.profile.mode, weekKey(new Date(now)));
-    economy = penalty.economy;
     xpLost += penalty.xpLost;
     goldLost += penalty.goldLost;
     rankDrop = rankDrop || penalty.rankDrop;
@@ -2523,7 +2555,6 @@ export function applyAwakening(
 
   if (output.titles && output.titles.length > 0) {
     const titles = [...next.titles];
-    let unlocked: UnlockEntry | undefined;
     for (const title of output.titles) {
       if (title.name.trim().length === 0) continue;
       if (titles.some((existing) => existing.id === title.id)) continue;
@@ -2534,14 +2565,12 @@ export function applyAwakening(
         earnedAt: dateKey(new Date(now)),
       };
       titles.push(entry);
-      // The first new title waits for its window, like every other unlock.
-      if (!unlocked) unlocked = { kind: 'title', ...entry };
+      // Every new title waits for its window, like every other unlock. The
+      // window is a queue: a distillation that earned four titles plays four
+      // moments, not one.
+      next = queueUnlock(next, { kind: 'title', ...entry });
     }
-    next = {
-      ...next,
-      titles,
-      ...(unlocked && !next.pendingUnlock ? { pendingUnlock: unlocked } : {}),
-    };
+    next = { ...next, titles };
   }
 
   if (output.sets && output.sets.length > 0) {
@@ -2620,7 +2649,6 @@ export function applyWeeklyReview(
 
   if (output.titles && output.titles.length > 0) {
     const titles = [...next.titles];
-    let unlocked: UnlockEntry | undefined;
     for (const title of output.titles) {
       if (title.name.trim().length === 0) continue;
       const id = title.id.trim() || title.name.trim().toLowerCase().replace(/\s+/g, '-');
@@ -2632,15 +2660,12 @@ export function applyWeeklyReview(
         earnedAt: today,
       };
       titles.push(entry);
-      // The first new title waits for its window. plan.md 20: the title
-      // unlock is a screen of its own.
-      if (!unlocked) unlocked = { kind: 'title', ...entry };
+      // Every new title waits for its window. plan.md 20: the title unlock
+      // is a screen of its own, and a review that earned four titles plays
+      // four moments.
+      next = queueUnlock(next, { kind: 'title', ...entry });
     }
-    next = {
-      ...next,
-      titles,
-      ...(unlocked && !next.pendingUnlock ? { pendingUnlock: unlocked } : {}),
-    };
+    next = { ...next, titles };
   }
 
   // plan.md 7.5 — a class is earned through behavior patterns, not given.
@@ -2653,13 +2678,14 @@ export function applyWeeklyReview(
       earnedAt: today,
     };
     // The same class again is not a new class. The window opens only when
-    // the class the user holds actually changes.
+    // the class the user holds actually changes — and it queues behind the
+    // titles that are already waiting, it does not take their place.
     const changed = next.profile.class?.id !== entry.id;
     next = {
       ...next,
       profile: { ...next.profile, class: entry },
-      ...(changed ? { pendingUnlock: { kind: 'class', ...entry } } : {}),
     };
+    if (changed) next = queueUnlock(next, { kind: 'class', ...entry });
   }
 
   if (output.sets && output.sets.length > 0) {
@@ -2676,13 +2702,20 @@ export function applyWeeklyReview(
 }
 
 /**
- * The unlock has been shown. The window closes and the title waits in the
- * list, where it belongs.
+ * The unlock has been shown.
+ *
+ * The window closes and the unlock waits in the list, where it belongs. The
+ * next unlock in the queue takes its place: a night that earned two titles
+ * plays two moments, one after the other.
  */
-export function clearPendingUnlock(state: WorldState): WorldState {
-  if (!state.pendingUnlock) return state;
-  const { pendingUnlock: _pendingUnlock, ...rest } = state;
-  return rest as WorldState;
+export function clearShownUnlock(state: WorldState): WorldState {
+  const waiting = state.pendingUnlocks ?? [];
+  if (waiting.length === 0) return state;
+  const { pendingUnlocks: _pendingUnlocks, ...rest } = state;
+  const remaining = waiting.slice(1);
+  // An empty queue is no queue: the field is left off, so the world that is
+  // saved holds nothing where nothing waits.
+  return (remaining.length > 0 ? { ...rest, pendingUnlocks: remaining } : rest) as WorldState;
 }
 
 /** Keep a number inside its range. The model does not get to leave it. */
@@ -2781,8 +2814,19 @@ export function marketPurchaseReady(
       return { ok: true };
     }
 
-    case 'xp-boost':
+    case 'xp-boost': {
+      // A boost that multiplies nothing, or that lasts no time at all, is a
+      // purchase that steals: the code clamps the multiplier to one and the
+      // clock to an expired one, and the coins are gone. The shelf does not
+      // sell it.
+      if (item.effect?.type !== 'xp-boost') {
+        return { ok: false, error: 'That boost is not a boost.' };
+      }
+      if (item.effect.multiplier <= 1 || item.effect.minutes <= 0) {
+        return { ok: false, error: 'That boost would not do anything.' };
+      }
       return { ok: true };
+    }
 
     case 'cooldown-lift': {
       // A lift that has nothing to lift hands over nothing. The item stays
@@ -2795,12 +2839,13 @@ export function marketPurchaseReady(
     }
 
     case 'shard-exchange':
-      // The exchange promises a rare-or-better collectible. A pool with
-      // nothing rare in it cannot keep that promise, so the shards stay in
-      // the purse. The promise is about the set the user is working on, so
-      // that is the pool that is checked.
-      if (!poolHasRareOrBetter(activeSetPool(state.gatePool, state.codex, state.codexSets))) {
-        return { ok: false, error: 'The Gate has nothing rare to give yet.' };
+      // The exchange promises a rare-or-better collectible the user does not
+      // hold yet. A pool with nothing rare in it cannot keep that promise,
+      // and a pool whose rare entries are all already won cannot either:
+      // the pick would come back as shards and the shards would be spent for
+      // the same thing twice.
+      if (!poolHasRareOrBetter(activeSetPool(state.gatePool, state.codex, state.codexSets), ownedItemIds(state))) {
+        return { ok: false, error: 'The Gate has nothing new to give yet.' };
       }
       return { ok: true };
 
@@ -2928,7 +2973,11 @@ function applyMarketPurchase(state: WorldState, item: MarketStockItem, now: numb
     }
 
     case 'shard-exchange': {
-      const pull = guaranteedPull(activeSetPool(next.gatePool, next.codex, next.codexSets));
+      const pull = guaranteedPull(
+        activeSetPool(next.gatePool, next.codex, next.codexSets),
+        Math.random,
+        ownedItemIds(next),
+      );
       if (pull) next = grantGateItem(next, pull, now);
       break;
     }
@@ -2980,7 +3029,17 @@ function makeRestDay(state: WorldState, date: string): WorldState {
   };
 }
 
-/** Open a Gate. Keys come only from completed quests. */
+/**
+ * The ids the user already won.
+ *
+ * The collection is the truth about what the user holds, and the market asks
+ * this question before it takes the money: a pick the user already has is
+ * not a pick.
+ */
+export function ownedItemIds(state: WorldState): string[] {
+  return state.codex.map((entry) => entry.id);
+}
+
 /**
  * Open the Gate.
  *
@@ -3018,11 +3077,56 @@ function grantGateItem(state: WorldState, result: GatePullResult, now: number): 
   }
 
   const entry = toCodexEntry(result.item, new Date(now).toISOString());
-  return {
+  const won: WorldState = {
     ...state,
     codex: [...state.codex, entry],
     lastPull: { ...result, duplicate: false },
   };
+  return grantSetCompletions(won, now);
+}
+
+/**
+ * plan.md 9.4 — "Completion rewards. Finishing a set grants a title, a
+ * rank-up trial or a new quest chain."
+ *
+ * The title is the reward code can deliver without asking anyone: the set's
+ * name is already known, and the line the review wrote for it is the line
+ * the title carries. The title waits for its window like every other unlock,
+ * so the moment plays once.
+ */
+function grantSetCompletions(state: WorldState, now: number): WorldState {
+  let next = state;
+  for (const setId of completedSets(state.codex, state.gatePool, state.codexSets)) {
+    const set = state.codexSets.find((entry) => entry.id === setId);
+    if (!set) continue;
+    const id = `set:${setId}:keeper`;
+    // The list that is being built, not the one this pass started with: two
+    // sets finished in the same pull must not grant the same title twice.
+    if (next.titles.some((title) => title.id === id)) continue;
+    const entry: TitleEntry = {
+      id,
+      name: keeperName(set.name),
+      earnedAt: dateKey(new Date(now)),
+      // The line the review wrote for the set is the line the title says.
+      // A set that came without one gets the plain fact.
+      description:
+        set.completionReward.trim() || `Every entry of ${set.name} is yours. The set is complete.`,
+    };
+    next = { ...next, titles: [...next.titles, entry] };
+    next = queueUnlock(next, { kind: 'title', ...entry });
+  }
+  return next;
+}
+
+/**
+ * The name a finished set gives the user.
+ *
+ * The title is code's, so it is the same every time: the keeper of the set
+ * the user just finished.
+ */
+function keeperName(setName: string): string {
+  const name = setName.trim().replace(/^The\s+/, '');
+  return name.length > 0 ? `Keeper of the ${name}` : 'Keeper';
 }
 
 /* ------------------------------------------------------------------ *

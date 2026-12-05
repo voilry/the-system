@@ -78,7 +78,7 @@ import { dateKey, daysBetween } from '../engine/timers';
 import { staleOpenDate, planWaits } from '../domain/selectors';
 import { canRequestPlan, canRequestReplan, planWindow } from '../domain/planning';
 import { hasHealthPermissions, isUsageAccessGranted } from '../native';
-import { journalAnswer, journalCodex, journalDay, journalLore, journalProfile, journalReview, journalWorld } from '../memory/journal';
+import { journalAnswer, journalCodex, journalDay, journalLore, journalProfile, journalReview, journalTitles, journalWorld } from '../memory/journal';
 import { setHapticsEnabled } from '../services/haptics';
 import { notifyPlanReady } from '../services/notifications';
 import { collectHealthDigest, collectUsageDigest } from '../services/signals';
@@ -449,6 +449,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
     setMemory((files) => journalCodex(files, state.codex, state.codexSets, Date.now()));
   }, [ready, state.codex, state.codexSets]);
 
+  // plan.md 12.2 — the classes and titles the user has earned belong in the
+  // world bible.
+  //
+  // The world's own list is the truth, and this is the only writer of it: a
+  // title can come from the Awakening, from a weekly review or from a set
+  // the user finished, and the file says the same thing in every case.
+  useEffect(() => {
+    if (!ready) return;
+    setMemory((files) =>
+      journalTitles(
+        files,
+        state.titles.map((title) => ({ name: title.name, description: title.description })),
+        state.profile.class
+          ? { name: state.profile.class.name, description: state.profile.class.description }
+          : undefined,
+      ),
+    );
+  }, [ready, state.titles, state.profile.class]);
+
   // plan.md 12.3 and 13 — the lore is what the System invented: the relics
   // in the Gate, with the hint that says what each one is earned by.
   useEffect(() => {
@@ -488,25 +507,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         if (result.ok && result.output) {
           const output = result.output as unknown as WeeklyReviewOutput;
           update((previous) => applyWeeklyReview(previous, output, today));
-          // The journal writes what the world now holds, not what the
-          // review proposed. A title earned months ago is still true.
-          const after = stateRef.current;
-          setMemory((files) =>
-            journalReview(files, output, {
-              titles: after.titles.map((title) => ({
-                name: title.name,
-                description: title.description,
-              })),
-              ...(after.profile.class
-                ? {
-                    class: {
-                      name: after.profile.class.name,
-                      description: after.profile.class.description,
-                    },
-                  }
-                : {}),
-            }),
-          );
+          // The review rewrites the patterns and notes to self. The titles
+          // and the class it awarded are the world's own list now, and the
+          // mirror effect writes them down.
+          setMemory((files) => journalReview(files, output));
           return;
         }
         // The review ran. The model answered, even if the answer did not fit
@@ -914,9 +918,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           const output = result.output;
           update((previous) => applyAwakening(previous, output, now()));
           // The handoff note goes into notes to self, so the next run starts
-          // with context, and the titles the awakening earned are written
-          // into the world bible.
-          const after = stateRef.current;
+          // with context. The titles the awakening earned are the world's
+          // own list now, and the mirror effect writes them down.
           setMemory((files) => {
             const tools = new MemoryTools({
               files,
@@ -928,19 +931,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
             });
             if (output.handoff) {
               tools.writeNote('scratch/notes-to-self.md', `- awakening: ${output.handoff}`);
-            }
-            // The world's own list: a title earned in the Awakening is still
-            // true after the next review.
-            if (after.titles.length > 0) {
-              tools.patchMemory(
-                'world/classes-titles.md',
-                'titles',
-                [
-                  '## titles',
-                  '',
-                  ...after.titles.map((title) => `- ${title.name}: ${title.description}`),
-                ].join('\n'),
-              );
             }
             return tools.state.files;
           });

@@ -477,6 +477,14 @@ the history survives context loss.*
 | B-461 | engine/digest | The identity vote was written every night and thrown away | Fixed |
 | B-462 | engine/planSchema | A field on every quest that nothing read | Fixed |
 | B-463 | engine/validator | The fallback day inherited the reveal mark of the day before | Fixed |
+| B-464 | engine/world | The unlock window held one entry, so most unlocks never got their moment | Fixed |
+| B-465 | engine/world | A bought xp boost did not apply to a partial completion | Fixed |
+| B-466 | engine/gates | The shard exchange could sell a collectible the user already had | Fixed |
+| B-467 | app/market | The market offered a Buy for items the code could not deliver | Fixed |
+| B-468 | engine/validator | The market could sell an xp boost that does nothing | Fixed |
+| B-469 | engine/economy | The streak shield's rule lived in two places, and one never ran | Fixed |
+| B-470 | engine/market | The market module carried a second, unused copy of the effect rule | Fixed |
+| B-471 | engine/gates | The set completion reward was promised every week and never paid | Fixed |
 
 ---
 
@@ -11557,3 +11565,253 @@ mark as well, so the mark cannot come back through the model either.
 
 **Verification.** `tests/contract.test.ts` — the fallback does not inherit
 the reveal mark, neither directly nor through the validator.
+
+---
+
+## B-464 — The unlock window held one entry, so most unlocks never got their moment
+
+**File:** `src/engine/world.ts`, `app/index.tsx`, `src/state/persistence.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md 20 lists the title-unlock window as a screen of its
+own: the moment where a title or a class is announced. The world held that
+moment in a single slot — `pendingUnlock` — and the weekly review may award
+up to four titles at once. The first one got the window and the other three
+appeared in the title list without a word.
+
+It was worse than that in two directions. An unlock that arrived while
+another one was waiting was dropped on the floor: the guard refused it
+because the slot was taken, and it was never queued. And a class overwrote a
+title that was still waiting, so the title's moment never played at all.
+
+The user was told by the app that they had earned something, and the app
+showed them nothing.
+
+**Root cause.** One slot for a queue. The window was written as if a night
+could only ever earn one unlock, and nothing checked whether that was true.
+
+**Fix.** The window is a queue now. Every earned unlock is queued, the
+Space plays them one after the other (the moment is keyed by the unlock, so
+the next one gets its own beat), and the queue is read back from the device
+in every shape it was ever written in — the queue, the single unlock of the
+older versions and the title field before that.
+
+**Verification.** `tests/world.test.ts` and `tests/progression.test.ts` — a
+review that earns three titles plays three moments, an unlock that arrives
+while another waits is kept, and a class queues behind the titles. The
+migration is covered in `tests/persistence.test.ts`.
+
+---
+
+## B-465 — A bought xp boost did not apply to a partial completion
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The market sells an xp boost: "Multiplies xp by 1.5 for 60
+minutes." A quest that was cleared in full inside that window paid the
+boosted xp. A quest that was half done in the same window did not: the
+partial paid half the written reward and the boost was not applied at all.
+
+The user bought the boost, the window was running, and the half-finished
+quest paid the same as it would have paid without it. The market's own
+promise was true for one of the two ways a quest can end.
+
+**Root cause.** The boost was applied where the reward was built, and the
+partial built its reward on its own. Two paths to the purse, one rule
+applied to one of them.
+
+**Fix.** The partial goes through the same boost as the complete quest. The
+boost is applied to the xp the quest pays, whatever the quest paid in full
+or in part.
+
+**Verification.** `tests/progression.test.ts` — a partial inside the boost
+window pays thirty xp where it would have paid twenty, and a partial after
+the window pays twenty.
+
+---
+
+## B-466 — The shard exchange could sell a collectible the user already had
+
+**File:** `src/engine/gates.ts`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The shard exchange is the sink for duplicates: the shards come
+from the collectibles the user already has, and the shards buy a guaranteed
+pick. The guaranteed pick did not check what the user already had. When the
+pool's only rare entries were already won, the exchange paid out a
+duplicate, the duplicate came back as shards, and the shards were fewer
+than the exchange cost.
+
+The user paid shards for the same collectible twice and got a part of the
+money back. The market's own line — "Trades shards for one rare or better
+collectible" — was not true.
+
+**Root cause.** The exchange drew from the pool; the collection was not
+part of the question. The duplicate was handled afterwards, by the code that
+turns a duplicate into shards, and by then the shards were already spent.
+
+**Fix.** The exchange picks a rare-or-better collectible the user does not
+hold, and the market refuses the purchase when the pool has nothing new to
+give: the shards stay in the purse.
+
+**Verification.** `tests/progression.test.ts` — the exchange never draws an
+owned item, gives nothing when every rare entry is already won, and the
+purchase is refused with the shards still in the purse.
+
+---
+
+## B-467 — The market offered a Buy for items the code could not deliver
+
+**File:** `app/market.tsx`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The shelf showed what the plan had written, and the sheet
+offered a Buy for it. The engine, though, checks what it can actually
+deliver before it takes the money: a reroll for a quest the day no longer
+has, a rest-day pass for a day that is not in the book, a cooldown lift
+when nothing is cooling down. Those purchases were refused — correctly, and
+with a good reason — but only after the user had tapped Buy and the sheet
+had closed. The refusal came back as a floating pill over the shelf.
+
+The button was offered for something that could not be bought, and the user
+was told afterwards that it could not be bought.
+
+**Root cause.** The screen filtered the shelf by what the code supports in
+general, and not by what the code can deliver right now. The check that
+answered the question existed; nobody asked it before the money was
+offered.
+
+**Fix.** The sheet asks the engine before it offers the purchase. When the
+engine refuses, the sheet says the same reason and the Buy waits. The
+shelf still shows the stock — the item may become deliverable later, and
+the design keeps the shelf a shelf — but the button is honest.
+
+**Verification.** `tests/progression.test.ts` covers the engine's refusals;
+the screen reads the same function, so the two cannot disagree.
+
+---
+
+## B-468 — The market could sell an xp boost that does nothing
+
+**File:** `src/engine/validator.ts`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The validator held the ceiling of an xp boost — 1.5x for sixty
+minutes — and no floor. A boost of 1x, or one that lasted no time at all,
+passed. The code clamps the multiplier to one and the clock to an expired
+one, so the boost did nothing: the coins were spent and the xp was not
+multiplied.
+
+The market had a rule for this already — "a purchase that delivers nothing
+is a purchase that steals" — and it was applied to the reroll, the pass and
+the lift, but not to the boost.
+
+**Root cause.** A ceiling without a floor. The rule was written for the
+effects that point at something, and the effect that changes a number was
+left out of it.
+
+**Fix.** The validator refuses a boost that multiplies nothing or that
+lasts no time, and the market refuses to sell one at the point of sale. The
+bounds stay in the validator rather than the schema, because the validator
+can say why in words the model can act on.
+
+**Verification.** `tests/progression.test.ts` — the validator refuses the
+dead boost with a readable issue, and the market refuses to sell it.
+
+---
+
+## B-469 — The streak shield's rule lived in two places, and one never ran
+
+**File:** `src/engine/economy.ts`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** A streak shield absorbs one missed day. The rule was written
+twice. The engine could absorb a loss with a shield: the whole penalty
+vanished, the shield was spent, and the answer said it had been absorbed.
+The world had its own copy: the day was marked missed, the shield was
+spent, the streak survived and the penalty was skipped.
+
+Only the world's copy ever ran. The engine's copy was unreachable — the
+world checked for a shield before it ever asked for a penalty — and it was
+covered by a test, so it looked alive.
+
+Two copies of one rule is how they drift: a change to one of them would
+have been a change the user could not feel, and the test would have kept
+passing.
+
+**Root cause.** The shield was moved from the engine to the caller at some
+point, and the engine kept its version.
+
+**Fix.** The rule lives in the engine, where the missed day is priced
+(`missedDayPenalty`), and the world asks it. The loss itself knows nothing
+about shields: a quest stake is never absorbed by a shield the user bought
+for a missed day.
+
+**Verification.** `tests/progression.test.ts` — the engine absorbs the
+missed day in every mode, and a plain loss leaves the shield alone.
+
+---
+
+## B-470 — The market module carried a second, unused copy of the effect rule
+
+**File:** `src/engine/market.ts`
+**Status:** Fixed
+
+**Symptom.** The market module owned the money — the price bounds and the
+purse — and it also owned a second copy of what a bought item *does*. That
+copy knew about one item: the streak shield. A reroll, a pass, a boost, a
+lift and the shard exchange all fell through it untouched.
+
+Nothing called it. The real rule lives in the world, where an item can
+change the day, the quests and the collection. The dead copy was a trap:
+the next person to reach for it would have granted a shield for a boost.
+
+**Root cause.** The effect rule was split across two modules and the half
+that was easy to write stayed behind.
+
+**Fix.** The copy is gone. The module says what it owns: the money. What a
+bought item does belongs to the world.
+
+**Verification.** The typecheck carries `--noUnusedLocals`, and the
+compiler holds every export to a caller.
+
+---
+
+## B-471 — The set completion reward was promised every week and never paid
+
+**File:** `src/engine/gates.ts`, `src/engine/world.ts`, `src/memory/journal.ts`, `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md 9.4: "Completion rewards. Finishing a set grants a
+title, a rank-up trial or a new quest chain." The weekly review wrote a
+`completionReward` for every set it invented, the planning prompt carried
+it to the next night as "finishes with: ...", and the world never checked
+whether a set was ever finished and never granted anything.
+
+Finishing a set — six to twelve pulls, the longest thing in the collection —
+was worth nothing. The promise was written down every week and paid never.
+
+**Root cause.** The reward was a field the model filled in and nobody read.
+There was no rule for "the set is finished" outside the Gate's own choice
+of which pool to open, and no path from a finished set to a title.
+
+**Fix.** The reward is paid. A finished set grants a title, and the title
+is code's: the keeper of the set the user just finished, carrying the line
+the review wrote for it. The title waits for the unlock window like every
+other unlock, and the world bible holds it with every other title.
+
+A set is finished when the user has won every entry of it. The set's size
+is its contract — six to twelve entries — and the pool is only what is up
+for grabs tonight, so the size never shrinks with the pool: a set of six
+that tonight holds two of its entries is not finished at two.
+
+The prompt was taught what the reward is: the completion reward is the line
+the title carries, not a description of a reward. The world's titles are
+written down by one writer now, so a title from the Awakening, from a
+review and from a finished set all land in the same place.
+
+**Verification.** `tests/progression.test.ts` — a set is finished when
+every entry of it is won, the title is granted when it happens, the title
+is granted once, it waits for its window, and a set that still owes entries
+is not finished.

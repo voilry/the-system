@@ -443,12 +443,14 @@ Output one JSON object:
   "needsMap": [{ "id": "string", "name": "string", "weight": 0, "confidence": 0, "evidence": ["string"] }],
   "stats": [{ "id": "string", "name": "string", "value": 0, "evidence": "what real evidence moves it", "delta": 0, "history": [] }],
   "titles": [{ "id": "string", "name": "string", "description": "string" }],
-  "sets": [{ "id": "string", "name": "string", "theme": "string", "size": 6, "completionReward": "string" }],
+  "sets": [{ "id": "string", "name": "string", "theme": "string", "size": 6, "completionReward": "the line the title of the finished set carries" }],
   "class": { "id": "string", "name": "string", "description": "string" },
   "handoff": "one or two lines for notes to self"
 }
 
-Rules: every stat declares the evidence that moves it. At most one new stat. A new set is between 6 and 12 entries. A class change is a gated act. The voice follows the persona. Ground every pattern in the evidence above.`;
+Rules: every stat declares the evidence that moves it. At most one new stat. A new set is between 6 and 12 entries. A class change is a gated act. The voice follows the persona. Ground every pattern in the evidence above.
+
+A finished set grants a title, and the title is named after the set: the completionReward is the line that title carries, one sentence about what finishing the set means for the user. It is not a description of the reward — code hands out the title itself.`;
 }
 
 export function awakeningPrompt(options: {

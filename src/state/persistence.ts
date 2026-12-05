@@ -101,6 +101,46 @@ export async function clearWorld(): Promise<void> {
   await AsyncStorage.multiRemove([WORLD_KEY, MEMORY_KEY]);
 }
 
+/**
+ * The unlock queue, read back from the world.
+ *
+ * The window used to hold one unlock and, before that, one title. Both are
+ * read into the queue: an unlock that was earned and never shown still has
+ * its moment waiting for it.
+ */
+function migrateUnlocks(
+  world: WorldState,
+  legacyTitle: { id: string; name: string; description: string; earnedAt: string } | undefined,
+): WorldState['pendingUnlocks'] {
+  const saved = (world as WorldState & {
+    pendingUnlock?: { kind: 'title' | 'class'; id: string; name: string; description: string };
+  }).pendingUnlock;
+  const queue: NonNullable<WorldState['pendingUnlocks']> = [];
+  if (Array.isArray(world.pendingUnlocks)) {
+    for (const entry of world.pendingUnlocks) {
+      if (!entry || typeof entry.id !== 'string' || typeof entry.name !== 'string') continue;
+      queue.push({
+        kind: entry.kind === 'class' ? 'class' : 'title',
+        id: entry.id,
+        name: entry.name,
+        description: typeof entry.description === 'string' ? entry.description : '',
+      });
+    }
+  }
+  if (queue.length === 0 && saved && typeof saved.id === 'string') {
+    queue.push({
+      kind: saved.kind === 'class' ? 'class' : 'title',
+      id: saved.id,
+      name: typeof saved.name === 'string' ? saved.name : '',
+      description: typeof saved.description === 'string' ? saved.description : '',
+    });
+  }
+  if (queue.length === 0 && legacyTitle) {
+    queue.push({ kind: 'title', ...legacyTitle });
+  }
+  return queue.length > 0 ? queue : undefined;
+}
+
 /** Forward compatibility: fill in anything a newer version added. */
 export function migrate(world: WorldState): WorldState {
   const base = createWorld();
@@ -175,10 +215,13 @@ export function migrate(world: WorldState): WorldState {
     // A world saved before the mid-day wake budget existed gets the budget.
     midDayWakes: world.midDayWakes ?? 0,
     wakeTriggersFired: asArray(world.wakeTriggersFired) as WorldState['wakeTriggersFired'],
-    // The unlock window, under its current name.
-    pendingUnlock:
-      world.pendingUnlock ??
-      (legacy.pendingTitle ? { kind: 'title' as const, ...legacy.pendingTitle } : undefined),
+    // The unlock window, under its current name. It is a queue: a night can
+    // earn more than one unlock, and each one gets its moment.
+    //
+    // A world saved before the queue existed carries a single unlock. It
+    // becomes the first entry of the queue, and the world saved before that
+    // carries the older title field.
+    pendingUnlocks: migrateUnlocks(world, legacy.pendingTitle),
     // The last closed plan is a plan too. It is the raw material of the
     // scaled-down fallback, and it is read the same way.
     lastPlan: migratePlan(world.lastPlan, 'closed') ?? undefined,

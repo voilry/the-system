@@ -138,6 +138,53 @@ describe('the world on the device', () => {
     expect(bundle?.world.history).toEqual([]);
   });
 
+  it('keeps the unlocks that were earned and never shown', async () => {
+    // The window is a queue now. A world saved before the queue existed
+    // carries one unlock, and it still has its moment waiting for it.
+    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const saved = {
+      ...world,
+      pendingUnlocks: [
+        { kind: 'title', id: 't1', name: 'Dawn Runner', description: 'Ran before six.' },
+        { kind: 'class', id: 'c1', name: 'Builder', description: 'Ships every week.' },
+      ],
+    };
+    devices.ordinary.set(WORLD_KEY, JSON.stringify(saved));
+
+    const bundle = await loadWorld();
+
+    expect(bundle?.world.pendingUnlocks).toHaveLength(2);
+    expect(bundle?.world.pendingUnlocks?.[1]?.kind).toBe('class');
+  });
+
+  it('reads the unlock of a world that was saved before the queue', async () => {
+    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const saved = {
+      ...world,
+      pendingUnlock: { kind: 'title', id: 't1', name: 'Dawn Runner', description: 'Ran before six.' },
+    };
+    devices.ordinary.set(WORLD_KEY, JSON.stringify(saved));
+
+    const bundle = await loadWorld();
+
+    expect(bundle?.world.pendingUnlocks).toHaveLength(1);
+    expect(bundle?.world.pendingUnlocks?.[0]?.name).toBe('Dawn Runner');
+  });
+
+  it('reads the title of a world that was saved before the window', async () => {
+    const world = createWorld(Date.UTC(2026, 0, 1, 7, 0));
+    const saved = {
+      ...world,
+      pendingTitle: { id: 't1', name: 'Dawn Runner', description: 'Ran before six.', earnedAt: '2026-01-01' },
+    };
+    devices.ordinary.set(WORLD_KEY, JSON.stringify(saved));
+
+    const bundle = await loadWorld();
+
+    expect(bundle?.world.pendingUnlocks).toHaveLength(1);
+    expect(bundle?.world.pendingUnlocks?.[0]?.kind).toBe('title');
+  });
+
   it('repairs a world that is broken in a way no version wrote', async () => {
     // A purse that went negative, a card queued twice and a day record
     // keyed wrongly: the world is put back together when it is read, so a

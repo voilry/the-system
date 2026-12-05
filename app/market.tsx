@@ -18,7 +18,7 @@ import { Notice } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import type { MarketStockItem, Plan } from '../src/engine/types';
 import { formatDayKey } from '../src/engine/timers';
-import { findQuest, marketItemSupported } from '../src/engine/world';
+import { findQuest, marketItemSupported, marketPurchaseReady } from '../src/engine/world';
 import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, sizes, spacing } from '../src/theme/tokens';
@@ -111,6 +111,21 @@ export default function MarketScreen(): React.ReactElement {
 
   // The plan on the stage: it is where a reroll's target quest lives.
   const plan = state.activePlanDate ? state.plans[state.activePlanDate] : undefined;
+
+  /**
+   * What the code can deliver right now.
+   *
+   * The shelf shows the stock, but a stock item can point at something that
+   * is gone: a reroll for a quest the day no longer has, a pass for a day
+   * that is not in the book, a lift for a cooldown that has ended. The
+   * engine refuses those purchases, and a Buy button that is offered and
+   * then refused reads as a broken shop. The sheet says why instead, and
+   * the button waits.
+   */
+  const ready = useMemo(
+    () => (buying ? marketPurchaseReady(state, buying, Date.now()) : { ok: false as const }),
+    [state, buying],
+  );
 
   const buy = () => {
     if (!buying) return;
@@ -234,10 +249,20 @@ export default function MarketScreen(): React.ReactElement {
             Not enough {currencyWord(buying.currency)}.
           </Text>
         ) : null}
+        {/*
+          The reason the engine gives for refusing the purchase. It is the
+          same line the refusal would have shown, said before the money is
+          offered instead of after.
+        */}
+        {buying && canAfford(buying) && !ready.ok && ready.error ? (
+          <Text variant="caption" color={colors['text-2']}>
+            {ready.error}
+          </Text>
+        ) : null}
         <Button
           label="Buy"
           onPress={buy}
-          disabled={buying ? !canAfford(buying) : true}
+          disabled={buying ? !canAfford(buying) || !ready.ok : true}
           variant="primary"
         />
         <View style={styles.sheetSpacer} />

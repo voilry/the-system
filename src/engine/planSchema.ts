@@ -166,6 +166,13 @@ export const ReplyLineSetSchema = z.object({
 
 export const ReplyLinesSchema = z.record(z.string(), ReplyLineSetSchema);
 
+/**
+ * The market effects code can deliver.
+ *
+ * The shape only: the bounds belong to the validator, which can say why an
+ * effect was refused in words the model can act on. A boost that multiplies
+ * nothing is refused there, and refused again at the point of sale.
+ */
 export const MarketEffectSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('shield-missed-day') }),
   z.object({ type: z.literal('reroll-quest'), questId: z.string() }),

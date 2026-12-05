@@ -607,26 +607,24 @@ function writePatterns(tools: MemoryTools, patterns: string[]): boolean {
 }
 
 /**
- * Fold a weekly review into the memory files. The model rewrites the
- * patterns; code writes them down.
+ * The titles and the class the user has earned.
+ *
+ * plan.md 12.2 — the classes and titles belong in the world bible. The file
+ * was seeded and never written, so the planner read an empty page every
+ * night.
+ *
+ * The list is cumulative: a title earned in March is still true in December,
+ * so the section is rewritten with the whole list the world holds, never
+ * with a handful of new ones.
+ *
+ * The world owns the list and this is the only writer of it: a title can
+ * come from the Awakening, from a weekly review or from a set the user
+ * finished, and the file says the same thing in every case.
  */
-export function journalReview(
+export function journalTitles(
   files: MemoryFile[],
-  review: {
-    patterns?: string[];
-    handoff?: string;
-    summary?: string;
-    titles?: Array<{ id: string; name: string; description: string }>;
-    class?: { id: string; name: string; description: string };
-  },
-  // The earned classes and titles are cumulative: a title earned in March is
-  // still true in December. The section is therefore rewritten with the whole
-  // list the world holds, never with the review's own handful, or the second
-  // review would erase the first.
-  earned?: {
-    titles?: Array<{ name: string; description: string }>;
-    class?: { name: string; description: string };
-  },
+  titles: Array<{ name: string; description: string }>,
+  classEntry?: { name: string; description: string },
 ): MemoryFile[] {
   const tools = new MemoryTools({
     files,
@@ -636,25 +634,6 @@ export function journalReview(
     interruptCooldowns: {},
   });
 
-  if (review.patterns && review.patterns.length > 0) {
-    writePatterns(tools, review.patterns);
-  }
-  // The logs are written the way the day writes them: the log is trimmed
-  // first when it is full, so the review's record is never the line that
-  // gets dropped.
-  if (review.summary) writeLog(tools, 'ops/decisions-log.md', `- review: ${review.summary}`);
-  if (review.handoff) writeLog(tools, 'scratch/notes-to-self.md', `- review: ${review.handoff}`);
-
-  // plan.md 12.2 — the classes and titles the user has earned belong in the
-  // world bible. The file was seeded and never written, so the planner read
-  // an empty page every night.
-  //
-  // The world's own list is the truth. The review only proposes, and the
-  // list it proposes is already merged into the world by the time the
-  // journal runs, so the two can never disagree.
-  const titles: Array<{ name: string; description: string }> = earned?.titles ?? review.titles ?? [];
-  const classEntry: { name: string; description: string } | undefined =
-    earned?.class ?? review.class;
   if (classEntry) {
     tools.patchMemory(
       'world/classes-titles.md',
@@ -673,6 +652,38 @@ export function journalReview(
       ].join('\n'),
     );
   }
+
+  return tools.state.files;
+}
+
+/**
+ * Fold a weekly review into the memory files. The model rewrites the
+ * patterns; code writes them down.
+ */
+export function journalReview(
+  files: MemoryFile[],
+  review: {
+    patterns?: string[];
+    handoff?: string;
+    summary?: string;
+  },
+): MemoryFile[] {
+  const tools = new MemoryTools({
+    files,
+    budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
+    limits: LIMITS,
+    readPaths: new Set<string>(),
+    interruptCooldowns: {},
+  });
+
+  if (review.patterns && review.patterns.length > 0) {
+    writePatterns(tools, review.patterns);
+  }
+  // The logs are written the way the day writes them: the log is trimmed
+  // first when it is full, so the review's record is never the line that
+  // gets dropped.
+  if (review.summary) writeLog(tools, 'ops/decisions-log.md', `- review: ${review.summary}`);
+  if (review.handoff) writeLog(tools, 'scratch/notes-to-self.md', `- review: ${review.handoff}`);
 
   return tools.state.files;
 }

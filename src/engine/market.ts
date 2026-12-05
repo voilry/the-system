@@ -5,6 +5,10 @@
  * currency scarce) and 9.3 (shards are the sink for duplicates).
  *
  * Pure. Buying never grants anything that skips the work (plan.md 9.3).
+ *
+ * This module owns the money: the price bounds and the purse. What a bought
+ * item *does* belongs to the world (`applyMarketPurchase`), because an item
+ * can change the day, the quests and the collection — not just the purse.
  */
 
 import { PRICE_BOUNDS } from './budgets';
@@ -66,20 +70,4 @@ export function purchase(economy: EconomyState, item: MarketStockItem): Purchase
     default:
       return { ok: false, economy, error: 'Unknown currency' };
   }
-}
-
-/** Apply the effect of a bought item to the economy where it applies. */
-export function applyMarketEffect(economy: EconomyState, item: MarketStockItem): EconomyState {
-  if (item.type === 'streak-shield') {
-    return { ...economy, streakShields: economy.streakShields + 1 };
-  }
-  return economy;
-}
-
-/**
- * plan.md 9.5 — the shard exchange buys a guaranteed pick, which is the
- * sink for duplicate shards.
- */
-export function shardExchangeCost(): number {
-  return PRICE_BOUNDS.min;
 }

@@ -152,13 +152,18 @@ export function setsFromPool(pool: GatePoolItem[]): CodexSet[] {
     groups.set(setId, list);
   }
 
-  return [...groups.entries()].map(([id, items]) => ({
-    id,
-    name: id.charAt(0).toUpperCase() + id.slice(1),
-    theme: 'relics of the days you kept',
-    size: items.length,
-    completionReward: 'A title.',
-  }));
+  return [...groups.entries()].map(([id, items]) => {
+    const name = id.charAt(0).toUpperCase() + id.slice(1);
+    return {
+      id,
+      name,
+      theme: 'relics of the days you kept',
+      size: items.length,
+      // The line the finished set's title carries. The review may replace it
+      // with its own words, but it always has to be a line the title can say.
+      completionReward: `Every entry of ${name} is yours. The set is complete.`,
+    };
+  });
 }
 
 /**
@@ -175,8 +180,15 @@ export function mergeCodexSets(existing: CodexSet[], pool: GatePoolItem[]): Code
   for (const set of existing) merged.set(set.id, set);
   for (const set of derived) {
     const known = merged.get(set.id);
-    // The name and the theme belong to the world; the size follows the pool.
-    merged.set(set.id, known ? { ...known, size: set.size } : set);
+    // The name and the theme belong to the world; the size follows the pool
+    // — but only upwards.
+    //
+    // The size is the set's contract: how many entries the set has. The
+    // pool is only what is up for grabs tonight, and a night may hold fewer
+    // entries of a set than the set has. A size that shrank with the pool
+    // would let a set of six be "finished" at three, and the completion
+    // reward would be paid early.
+    merged.set(set.id, known ? { ...known, size: Math.max(known.size, set.size) } : set);
   }
   return [...merged.values()];
 }

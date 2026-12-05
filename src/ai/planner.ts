@@ -434,13 +434,17 @@ export function buildPlanningUserPrompt(parts: PlanningPromptParts): string {
       : []),
     // plan.md 12.3 — the sets the System invented are in the world bible, so
     // a later night cannot rename one or contradict its own rules.
+    //
+    // The completion reward is the line the finished set's title carries.
+    // The title itself is code's, so the reward has to be a line the title
+    // can say and not a sentence about a title that does not exist yet.
     ...(parts.sets.length > 0
       ? [
           '',
           '# The sets',
           ...parts.sets.map(
             (set) =>
-              `- ${set.name} (${set.id}) · ${set.size} entries · ${set.theme} · finishes with: ${set.completionReward}`,
+              `- ${set.name} (${set.id}) · ${set.size} entries · ${set.theme} · grants the title: ${set.completionReward}`,
           ),
         ]
       : []),
