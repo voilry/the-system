@@ -54,6 +54,12 @@ export function planWindow(state: WorldState, date: string): string[] {
  * its turn, because the world moves while the call waits.
  */
 export function canRequestPlan(state: WorldState, date: string, now: number): PlanningCheck {
+  // The Awakening comes first. There is no day before the user has said who
+  // they are: a day written now would be a day built from a profile that
+  // does not exist yet — no goals, no mode, no persona.
+  if (!state.profile.onboarded) {
+    return { ok: false, reason: 'the user has not woken up yet' };
+  }
   // A plan for that day already exists. One model call per window.
   if (state.plans[date]) {
     return { ok: false, reason: 'the day already has a plan' };

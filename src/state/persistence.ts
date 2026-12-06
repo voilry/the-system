@@ -144,6 +144,17 @@ function migrateUnlocks(
 /** Forward compatibility: fill in anything a newer version added. */
 export function migrate(world: WorldState): WorldState {
   const base = createWorld();
+  const savedProfile = asRecord(world.profile);
+  // A world saved before the flag existed carries the proof that the
+  // Awakening was finished: a letter, a plan, or a day that was lived. The
+  // flag is filled in from that proof, so an old world does not wake up in
+  // the Awakening again.
+  const onboarded =
+    typeof savedProfile.onboarded === 'boolean'
+      ? savedProfile.onboarded === true
+      : Boolean(savedProfile.letter) ||
+        Object.keys(asRecord(world.plans)).length > 0 ||
+        Object.keys(asRecord(world.days)).length > 0;
   // A world saved before the unlock window carried a title would lose the
   // title it was about to show. The old field is read once and renamed.
   const legacy = world as WorldState & {
@@ -152,7 +163,7 @@ export function migrate(world: WorldState): WorldState {
   const merged: WorldState = {
     ...base,
     ...world,
-    profile: { ...base.profile, ...asRecord(world.profile) },
+    profile: { ...base.profile, ...savedProfile, onboarded },
     settings: { ...base.settings, ...asRecord(world.settings) },
     economy: { ...base.economy, ...asRecord(world.economy) },
     stats: asArray(world.stats).map((stat) => {

@@ -13,9 +13,9 @@ import { Button } from '../src/components/Button';
 import { Glyph } from '../src/components/Glyph';
 import { Rise } from '../src/components/motion';
 import { Dock, Screen } from '../src/components/Shell';
-import { routeFor } from '../src/domain/routes';
 import { Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
+import { goToDestination } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 
@@ -82,7 +82,7 @@ export default function VaultScreen(): React.ReactElement {
         </Pressable>
       </ScrollView>
 
-      <Dock active="vault" onSelect={(destination) => router.push(routeFor(destination))} />
+      <Dock active="vault" onSelect={goToDestination} />
     </Screen>
   );
 }

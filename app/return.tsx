@@ -15,6 +15,7 @@ import { Rise } from '../src/components/motion';
 import { Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { markMissedDays } from '../src/engine/world';
+import { goToScreen } from '../src/services/navigation';
 import { dateKey, formatDayKey, nextDayKey } from '../src/engine/timers';
 import { lastOpenDate } from '../src/domain/selectors';
 import { useStore } from '../src/state/store';
@@ -65,7 +66,7 @@ export default function ReturnScreen(): React.ReactElement {
       router.replace({ pathname: '/plan-reveal', params: { date: next } });
       return;
     }
-    router.replace('/');
+    goToScreen('/');
   };
 
   return (

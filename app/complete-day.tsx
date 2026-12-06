@@ -22,6 +22,7 @@ import { Chip } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { useCountUp } from '../src/hooks/useCountUp';
 import { lastOpenDate } from '../src/domain/selectors';
+import { goToScreen } from '../src/services/navigation';
 import { dateKey, nextDayKey } from '../src/engine/timers';
 import { dayQuests, dayRewards } from '../src/engine/world';
 import { useStore } from '../src/state/store';
@@ -106,7 +107,7 @@ export default function CompleteDayScreen(): React.ReactElement {
       router.replace({ pathname: '/plan-reveal', params: { date: nextDate } });
       return;
     }
-    router.replace('/');
+    goToScreen('/');
   }, [phase, nextDate, state.plans, state.settings.revealPlanAt]);
 
   // The plan never arrived. The day is closed and the user is not stuck
@@ -156,7 +157,7 @@ export default function CompleteDayScreen(): React.ReactElement {
           <Text variant="display-l" align="center">
             No day to close.
           </Text>
-          <Button label="Back" onPress={() => router.replace('/')} variant="secondary" />
+          <Button label="Back" onPress={() => goToScreen('/')} variant="secondary" />
         </View>
       </View>
     );
@@ -270,7 +271,7 @@ export default function CompleteDayScreen(): React.ReactElement {
           />
         ) : null}
         {stranded ? (
-          <Button label="Continue" onPress={() => router.replace('/')} variant="primary" />
+          <Button label="Continue" onPress={() => goToScreen('/')} variant="primary" />
         ) : null}
       </View>
     </KeyboardAvoidingView>

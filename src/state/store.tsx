@@ -1047,6 +1047,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         try {
           const today = dateKey(new Date(now()));
           const current = stateRef.current;
+          // The Awakening comes first. There is no day before the user has
+          // said who they are, and the day would be built from a profile that
+          // does not exist yet.
+          if (!current.profile.onboarded) return;
           const existing = current.plans[today];
           if (existing) {
             // A plan written ahead of time waits for its day. When the day

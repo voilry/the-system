@@ -563,6 +563,13 @@ the history survives context loss.*
 | B-547 | engine/economy | The two-minute version paid the full reward and carried the full stake | Fixed |
 | B-548 | engine/world | The two-minute version opened a floor the chain keeps locked | Fixed |
 | B-549 | app/today | Today showed the full quest after the two-minute version was taken | Fixed |
+| B-550 | app/_layout | The stage stopped as soon as the Space was replaced | Fixed |
+| B-551 | app/plan-reveal | The reveal’s beat never ended by itself | Fixed |
+| B-552 | src/services/navigation | The dock stacked a copy of every destination the user visited | Fixed |
+| B-553 | app/complete-day | The ceremony left a second copy of the Space behind the back gesture | Fixed |
+| B-554 | hooks/useAppLifecycle | The tap that started the app could be lost, or could open the screen twice | Fixed |
+| B-555 | hooks/useAppLifecycle | The missed days were only marked when the app was launched | Fixed |
+| B-556 | domain/planning | The day was written before the Awakening had finished | Fixed |
 
 ---
 
@@ -13793,3 +13800,178 @@ the run, so it did not know the user was living the smaller version.
 target and the smaller clock when the two-minute version was taken.
 
 **Verification.** `npm run typecheck` and the full suite.
+
+## B-550 — The stage stopped as soon as the Space was replaced
+
+**File:** `app/_layout.tsx`, `app/index.tsx`, `src/hooks/useAppLifecycle.ts`
+**Status:** Fixed
+
+**Symptom.** The stage ran on the Space, and the Space is the one screen the
+app replaces. When the Plan reveal played, the Space was replaced by it and
+the stage went down with it: the thirty-second tick stopped, the sealed
+events stopped being evaluated, the interrupts stopped being delivered, the
+notices stopped being armed and the auto-run worker stopped being set. The
+day the user was living ran without a stage for as long as the reveal was
+on screen — and the reveal is skippable, so "as long as" meant "until the
+user tapped".
+
+**Root cause.** `useAppLifecycle` was mounted by the Space, and the Space
+is a route like any other. A stage belongs to the app.
+
+**Fix.** The stage is a component of the root layout, above the navigator,
+so it lives for the whole life of the app and every screen stands on it.
+The Space no longer mounts it.
+
+**Verification.** `npm run typecheck` and the full suite. The stage is a
+hook and cannot be rendered without a renderer; the change is read in
+`app/_layout.tsx` — one `Stage`, one `useAppLifecycle`, no route owns it.
+
+## B-551 — The reveal’s beat never ended by itself
+
+**File:** `app/plan-reveal.tsx`
+**Status:** Fixed
+
+**Symptom.** design.md 15.7 asks for a beat "under 2.5 seconds and
+skippable". The beat played and then stopped: the screen waited for a tap
+that the design does not ask for, and the Core sat there with the plan
+written on it until the user noticed.
+
+**Root cause.** The timer was owned by an effect whose dependency was the
+plan object, and the screen writes the "shown" mark onto the plan as it
+opens. The write replaced the plan object, the effect was rebuilt, its
+cleanup took the timer back — and the guard that stopped a second timer
+from being set was already set, so none was. The beat ended only when the
+screen was taken away.
+
+**Fix.** The timer lives in a ref and is not owned by the render: it is set
+once, it survives the mark, and it dies with the screen.
+
+**Verification.** `npm run typecheck` and the full suite. The screen is a
+view; the fix is read in `app/plan-reveal.tsx` — one ref, one cleanup.
+
+## B-552 — The dock stacked a copy of every destination the user visited
+
+**File:** `src/services/navigation.ts`, `app/index.tsx`, `app/today.tsx`, `app/vault.tsx`, `app/you.tsx`, `src/components/Shell.tsx`
+**Status:** Fixed
+
+**Symptom.** The dock is a tab bar, and the back stack grew like a history.
+Space → Today → Space left three screens behind the back gesture, two of
+them the screen the user had just left, and every move between the four
+destinations added another copy. A user who moved around the app for a
+minute had to press back a dozen times to leave it.
+
+**Root cause.** Every dock press was a plain `router.push`, and a push
+always adds a screen. The Dock guarded only the destination it was already
+on, so the copy was avoided in exactly the one case where it did not
+matter.
+
+**Fix.** The dock pushes its destination as a singular route: the copy that
+is already in the stack is taken and brought forward instead of a second
+one being added. A destination is in the stack once, and the back gesture
+still reverses the last move. The rule lives in one place
+(`goToDestination`), and the Dock's own guard is a named rule now
+(`dockMovesTo`).
+
+**Verification.** `tests/flow.test.ts` — "moves to another destination",
+"does not move to the destination it is already on". The stack itself is
+expo-router's, and the change is read in `src/services/navigation.ts`.
+
+## B-553 — The ceremony left a second copy of the Space behind the back gesture
+
+**File:** `app/complete-day.tsx`, `app/return.tsx`, `app/plan-reveal.tsx`, `app/today.tsx`, `app/awakening.tsx`, `src/services/navigation.ts`
+**Status:** Fixed
+
+**Symptom.** After the ceremony the user pressed back and saw the Space
+again — the same screen, with the same line and the same dock, as if the
+day had never been closed. The day was closed, the plan was written and the
+next day was on the screen; the stack simply held the Space twice.
+
+**Root cause.** The end of a flow replaced the current screen with the
+Space, and the Space was usually already in the stack underneath. Replace
+puts the new screen where the old one was; it does not know that the
+screen it is putting there is already there.
+
+**Fix.** The end of a flow goes to its screen without a trail: `dismissTo`
+pops to the screen when it is in the stack and puts it there when it is
+not. The ceremony, the return, the plan reveal, the empty Today and the
+end of the Awakening all go that way now.
+
+**Verification.** `npm run typecheck` and the full suite. The stack is
+expo-router's; the rule is read in `src/services/navigation.ts`
+(`goToScreen`).
+
+## B-554 — The tap that started the app could be lost, or could open the screen twice
+
+**File:** `src/hooks/useAppLifecycle.ts`
+**Status:** Fixed
+
+**Symptom.** A notification tapped while the app was dead opened the app
+and sometimes did nothing at all. The response had been read and cleared,
+so the tap was gone: the app opened on the Space while the notice that
+brought it there still said there was an interrupt waiting.
+
+**Root cause.** The stored response was read inside the same effect that
+held the notification listener, and that effect was rebuilt every time the
+interrupts changed. The read was still in flight when the effect was
+rebuilt, and its `cancelled` flag — which existed to stop the navigation
+after the screen went away — threw the answer away. Two reads at once
+could also both see the same response and open the screen twice.
+
+**Fix.** The read is taken once, on its own, and it belongs to the stage
+rather than to the listener: the stage lives for the whole life of the app,
+so a read that is in flight is not dropped by a listener being rebuilt. The
+rule that decides whether a tap opens a screen is a named rule now
+(`notificationTapIsLive`).
+
+**Verification.** `tests/flow.test.ts` — the tap opens the screen only
+while the interrupt is still waiting. The reading itself is in a service
+and cannot be held without a device.
+
+## B-555 — The missed days were only marked when the app was launched
+
+**File:** `src/hooks/useAppLifecycle.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md 5.5 — "if the user comes back after a gap, code marks
+the unopened days as missed". An app that was left open and then put in the
+background for a week never marked them: the world kept the days as though
+they were still ahead, the penalty was never applied and the Return screen
+never opened. The user came back to a day that had been gone for a week and
+the app behaved as if it were still to come.
+
+**Root cause.** The marking ran once, when the app launched, and the
+one-shot was held by a ref that was rebuilt every time the Space was
+mounted. Coming back was not coming back.
+
+**Fix.** The marking runs whenever the app comes back to the front, launch
+or not. It is idempotent — a day that is already marked is not a candidate
+— so it costs nothing to ask again, and the Return screen opens only when
+there was something to miss.
+
+**Verification.** `npm run typecheck` and the full suite. The marking
+itself is the engine's (`markMissedDays`) and was already held.
+
+## B-556 — The day was written before the Awakening had finished
+
+**File:** `src/domain/planning.ts`, `src/state/store.tsx`, `src/state/persistence.ts`
+**Status:** Fixed
+
+**Symptom.** The user sat in the Awakening for a minute — the questions, the
+mode, the persona, the letter — and the day was written before they
+answered any of it. The plan was built from the profile the app started
+with: no goals, the default mode, the default persona. The Awakening then
+finished and wrote the real profile, and the day went on with the wrong one.
+
+**Root cause.** The stage was on the Space, and the Space replaced itself
+with the Awakening, so the tick that writes the day never ran before the
+Awakening was done. The stage belongs to the app now, and the tick runs
+from the first second of it: there was no rule that says a day waits for
+the user to wake up.
+
+**Fix.** There is no day before the Awakening. The planning guard refuses
+a day before the user has woken up, the store's own entry point refuses it
+too, and a world saved before the flag existed has the flag filled in from
+the proof it carries — a letter, a plan, or a day that was lived.
+
+**Verification.** `tests/planning.test.ts` — "refuses a day before the user
+has woken up". `npm run typecheck` and the full suite.

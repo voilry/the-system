@@ -16,6 +16,7 @@ import { ReduceMotion, ReducedMotionConfig } from 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Background } from '../src/components/Background';
+import { useAppLifecycle } from '../src/hooks/useAppLifecycle';
 import { notifyTouch } from '../src/services/touch';
 import { StoreProvider } from '../src/state/store';
 import { fontFiles } from '../src/theme/fontFiles';
@@ -27,6 +28,22 @@ import { colors } from '../src/theme/tokens';
 import '../src/services/scheduler';
 
 void SplashScreen.preventAutoHideAsync();
+
+/**
+ * The stage.
+ *
+ * plan.md 5.4 — the stage runs constantly, offline, without any model call.
+ *
+ * The tick that expires the timers, the sealed events, the notices, the
+ * auto-run worker and the delivery of the interrupts belong to the app and
+ * not to one screen. The Space can be replaced — the plan reveal does
+ * exactly that — and a stage that lives on one screen stops when the user
+ * walks away from it.
+ */
+function Stage(): null {
+  useAppLifecycle();
+  return null;
+}
 
 export default function RootLayout(): React.ReactElement {
   const [loaded, error] = useFonts(fontFiles);
@@ -67,6 +84,8 @@ export default function RootLayout(): React.ReactElement {
     >
       <SafeAreaProvider>
         <StoreProvider>
+          {/* The stage runs for the whole life of the app, on every screen. */}
+          <Stage />
           {/* Every animation in the app respects the system setting for
               reduced motion (docs/design.md 8). */}
           <ReducedMotionConfig mode={ReduceMotion.System} />

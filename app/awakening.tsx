@@ -11,7 +11,6 @@
  * on, which plan.md 10.1 asks for in the same breath.
  */
 
-import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 
@@ -27,6 +26,7 @@ import {
   requestHealthPermissions,
 } from '../src/native';
 import { useSignalSync } from '../src/hooks/useSignalSync';
+import { goToScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 
@@ -108,7 +108,7 @@ export default function AwakeningScreen(): React.ReactElement {
       // before it.
       autoRunTime: closeTime,
     });
-    router.replace('/');
+    goToScreen('/');
   };
 
   const header = (

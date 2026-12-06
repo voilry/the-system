@@ -6,7 +6,7 @@
  * floors. Under 2.5 seconds and skippable.
  */
 
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
@@ -17,6 +17,7 @@ import { Rise } from '../src/components/motion';
 import { Text } from '../src/components/Text';
 import { isLivePlan, revealPlan } from '../src/domain/selectors';
 import { markPlanRevealShown } from '../src/engine/world';
+import { goToScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, spacing } from '../src/theme/tokens';
 
@@ -26,7 +27,6 @@ const BEAT_MS = 2400;
 export default function PlanRevealScreen(): React.ReactElement {
   const { state, update } = useStore();
   const { width } = useWindowDimensions();
-  const entered = useRef(false);
 
   // The screen is told which plan it shows. The one that sent the user here
   // and the one that is marked as shown have to be the same plan, so the
@@ -56,7 +56,7 @@ export default function PlanRevealScreen(): React.ReactElement {
   // Entering goes back to the Space, where the System waits with the user.
   const live = plan ? isLivePlan(plan) : false;
   const enter = useCallback(() => {
-    router.replace(live ? '/today' : '/');
+    goToScreen(live ? '/today' : '/');
   }, [live]);
 
   const dungeon = plan?.dungeons[0];
@@ -72,13 +72,35 @@ export default function PlanRevealScreen(): React.ReactElement {
 
   // The beat plays itself. The button is there for anyone who wants it now.
   // There is nothing to play when there is no plan, so the screen waits.
+  //
+  // design.md 15.7 — "The whole beat is under 2.5 seconds and skippable."
+  // The timer is held in a ref and is not owned by the render: the screen
+  // writes the "shown" mark as it opens, and that write replaces the plan
+  // object. An effect that owned the timer was rebuilt by the write, took
+  // the timer back and — the mark already being set — set no new one, so
+  // the beat waited for a tap the design does not ask for.
+  const enterTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const enterRef = useRef(enter);
+  enterRef.current = enter;
+
   useEffect(() => {
     if (!plan) return;
-    if (entered.current) return;
-    entered.current = true;
-    const timer = setTimeout(enter, BEAT_MS);
-    return () => clearTimeout(timer);
-  }, [enter, plan]);
+    if (enterTimer.current !== undefined) return;
+    enterTimer.current = setTimeout(() => {
+      enterTimer.current = undefined;
+      enterRef.current();
+    }, BEAT_MS);
+  }, [plan, enter]);
+
+  useEffect(() => {
+    // The timer only dies with the screen.
+    return () => {
+      if (enterTimer.current !== undefined) {
+        clearTimeout(enterTimer.current);
+        enterTimer.current = undefined;
+      }
+    };
+  }, []);
 
   // There is no plan to show. The screen says so plainly and gets out of
   // the way: it never invents a dungeon to fill the beat.
@@ -102,7 +124,7 @@ export default function PlanRevealScreen(): React.ReactElement {
           </Text>
         </View>
         <View style={styles.actions}>
-          <Button label="Back" onPress={() => router.replace('/')} variant="primary" />
+          <Button label="Back" onPress={() => goToScreen('/')} variant="primary" />
         </View>
       </View>
     );

@@ -63,7 +63,7 @@ source of release-day failures.
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries `--noUnusedLocals --noUnusedParameters`, so CI and the local machine ask the same question. |
-| Engine | `npm test` | 1216 tests, 62 files, all passing. |
+| Engine | `npm test` | 1227 tests, 63 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. **Not re-run on the current machine** — a Metro bundle is memory-hungry and this box has four gigabytes; the check belongs on GitHub. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
@@ -105,6 +105,12 @@ the last one, and the risk is the same one the last dispatch carried.
 and the rules around it: the clock, the reward, the smaller version and the
 line the System says. All of it is TypeScript, and the next prebuild
 produces the same native project as the last one.
+
+**Pass 46 did not touch the native project either.** It is the flow between
+the screens: the stage under all of them, the stack behind the back gesture,
+the tap that starts the app and the days that are missed while the app is
+alive. All of it is TypeScript, and the next prebuild produces the same
+native project as the last one.
 
 ---
 

@@ -17,8 +17,8 @@ import { useReducedMotion } from '../src/hooks/useReducedMotion';
 import { Moment } from '../src/components/Moment';
 import { Rise, RollingText } from '../src/components/motion';
 import { Dock, Screen } from '../src/components/Shell';
-import { routeFor } from '../src/domain/routes';
 import { Text } from '../src/components/Text';
+import { firstRunGoesToAwakening } from '../src/domain/flow';
 import {
   closeRevealPlan,
   currentPlan,
@@ -28,7 +28,7 @@ import {
 } from '../src/domain/selectors';
 import { dateKey } from '../src/engine/timers';
 import { clearShownUnlock, markPlanRevealShown } from '../src/engine/world';
-import { useAppLifecycle } from '../src/hooks/useAppLifecycle';
+import { goToDestination } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 import { typeHeight } from '../src/theme/typography';
@@ -67,8 +67,6 @@ export default function SpaceScreen(): React.ReactElement {
   // The timer that takes the long-press line away again.
   const contextTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  useAppLifecycle();
-
   const now = Date.now();
   const view = useMemo(() => spaceView(state, now), [state, now]);
   const plan = useMemo(() => currentPlan(state, now), [state, now]);
@@ -79,7 +77,7 @@ export default function SpaceScreen(): React.ReactElement {
   // First run: the System wakes before it can plan.
   useEffect(() => {
     if (!ready) return;
-    if (!state.profile.onboarded && Object.keys(state.plans).length === 0) {
+    if (firstRunGoesToAwakening(state)) {
       router.replace('/awakening');
       return;
     }
@@ -176,7 +174,7 @@ export default function SpaceScreen(): React.ReactElement {
       return;
     }
     if (view.action === 'begin' && plan) {
-      router.push('/today');
+      goToDestination('today');
     }
   }, [view.action, view.questId, plan]);
 
@@ -185,7 +183,7 @@ export default function SpaceScreen(): React.ReactElement {
       Gesture.Pan()
         .onEnd((event) => {
           if (event.translationY < -60 && Math.abs(event.translationY) > Math.abs(event.translationX)) {
-            router.push('/today');
+            goToDestination('today');
           }
         }),
     [],
@@ -258,7 +256,7 @@ export default function SpaceScreen(): React.ReactElement {
         ) : null}
       </View>
 
-      <Dock active="space" onSelect={(destination) => router.push(routeFor(destination))} />
+      <Dock active="space" onSelect={goToDestination} />
 
       {/*
         plan.md 20 — the title-unlock window. The weekly review can earn a

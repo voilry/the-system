@@ -21,6 +21,7 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 
+import { dockMovesTo } from '../domain/flow';
 import { type DockDestination } from '../domain/routes';
 import { onTouch } from '../services/touch';
 import { fade } from '../theme/transitions';
@@ -122,7 +123,7 @@ export function Dock({ active, onSelect }: DockProps): React.ReactElement {
                 wake();
                 // The screen is already here. Pushing it again would stack a
                 // second copy of the same screen behind the back gesture.
-                if (item.id === active) return;
+                if (!dockMovesTo(item.id, active)) return;
                 onSelect(item.id);
               }}
               style={styles.dockItem}

@@ -29,8 +29,19 @@ const NOW = new Date(2026, 0, 1, 9, 0).getTime();
 const TODAY = '2026-01-01';
 const TOMORROW = '2026-01-02';
 
+/**
+ * A world whose user has woken up.
+ *
+ * There is no day before the Awakening: a day written now would be a day
+ * built from a profile that does not exist yet. The guard is asked about a
+ * world that has one.
+ */
+function awake(state: WorldState): WorldState {
+  return { ...state, profile: { ...state.profile, onboarded: true } };
+}
+
 function live(): WorldState {
-  return activatePlan(createWorld(NOW), validPlan(), NOW);
+  return activatePlan(awake(createWorld(NOW)), validPlan(), NOW);
 }
 
 /**
@@ -39,7 +50,7 @@ function live(): WorldState {
  * The plan is staged, not live: the day opens when it is time.
  */
 function waiting(date: string): WorldState {
-  const state = createWorld(NOW);
+  const state = awake(createWorld(NOW));
   const plan = validPlan({ date });
   return {
     ...state,
@@ -49,8 +60,16 @@ function waiting(date: string): WorldState {
 
 describe('the planning guards', () => {
   it('lets a day without a plan be planned', () => {
-    const state = createWorld(NOW);
+    const state = awake(createWorld(NOW));
     expect(canRequestPlan(state, TODAY, NOW).ok).toBe(true);
+  });
+
+  it('refuses a day before the user has woken up', () => {
+    // The Awakening comes first. There is no day before it.
+    const state = createWorld(NOW);
+    const check = canRequestPlan(state, TODAY, NOW);
+    expect(check.ok).toBe(false);
+    expect(check.reason).toBe('the user has not woken up yet');
   });
 
   it('refuses a day that already has a plan', () => {
@@ -65,7 +84,7 @@ describe('the planning guards', () => {
   it('refuses a day that is gone', () => {
     // The user was away. The days they missed are marked, and the next plan
     // is for today.
-    const state = createWorld(NOW);
+    const state = awake(createWorld(NOW));
     const check = canRequestPlan(state, '2025-12-31', NOW);
     expect(check.ok).toBe(false);
     expect(check.reason).toBe('the day is gone');
@@ -74,7 +93,7 @@ describe('the planning guards', () => {
   it('refuses today while an earlier day is still open', () => {
     // Two live days at once would share one quest-runtime table, and the work
     // of the first day would be lost.
-    const state = activatePlan(createWorld(NOW), validPlan({ date: '2025-12-31' }), NOW);
+    const state = activatePlan(awake(createWorld(NOW)), validPlan({ date: '2025-12-31' }), NOW);
     const check = canRequestPlan(state, TODAY, NOW);
     expect(check.ok).toBe(false);
     expect(check.reason).toBe('an earlier day is still open');
@@ -83,7 +102,7 @@ describe('the planning guards', () => {
   it('lets a later day be planned while an earlier day is open', () => {
     // The later day only waits in the book, so it is never blocked by the
     // open one.
-    const state = activatePlan(createWorld(NOW), validPlan({ date: '2025-12-31' }), NOW);
+    const state = activatePlan(awake(createWorld(NOW)), validPlan({ date: '2025-12-31' }), NOW);
     expect(canRequestPlan(state, TOMORROW, NOW).ok).toBe(true);
   });
 

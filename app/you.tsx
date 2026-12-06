@@ -14,10 +14,10 @@ import { Core } from '../src/components/core/Core';
 import { Glyph } from '../src/components/Glyph';
 import { Rise } from '../src/components/motion';
 import { Dock, Screen } from '../src/components/Shell';
-import { routeFor } from '../src/domain/routes';
 import { Text } from '../src/components/Text';
 import { levelProgress } from '../src/engine/economy';
 import { formatDayKey } from '../src/engine/timers';
+import { goToDestination } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 
@@ -153,7 +153,7 @@ export default function YouScreen(): React.ReactElement {
         </Pressable>
       </ScrollView>
 
-      <Dock active="you" onSelect={(destination) => router.push(routeFor(destination))} />
+      <Dock active="you" onSelect={goToDestination} />
     </Screen>
   );
 }

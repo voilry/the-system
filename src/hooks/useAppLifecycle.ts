@@ -10,6 +10,7 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
+import { notificationTapIsLive } from '../domain/flow';
 import { nextInterruptToDeliver, planForSealedEvent } from '../domain/selectors';
 import { overrideRules } from '../engine/overrides';
 import {
@@ -78,6 +79,21 @@ export function useAppLifecycle(): void {
   const missedRef = useRef(false);
   const deliveredRef = useRef<Set<string>>(new Set());
   const openedAtRef = useRef<number | null>(null);
+  // Whether the stage is still on screen. The stage belongs to the app and
+  // not to a route, so this is true for the whole life of the app.
+  const aliveRef = useRef(true);
+  // Whether the tap that started the app has been read. It is read once.
+  const coldStartRef = useRef(false);
+
+  // The stage lives for as long as the app does. A promise that is still in
+  // flight when the app goes away must not navigate into a screen that is
+  // not there any more.
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
 
   /**
    * plan.md 14.1 — the app opening is a signal, with a reason for the run.
@@ -96,6 +112,30 @@ export function useAppLifecycle(): void {
     },
     [update],
   );
+
+  /**
+   * plan.md 5.5 — code marks the unopened days as missed and applies the
+   * fixed penalty for each. The AI is not involved.
+   *
+   * Coming back is not the same as launching. An app that stays alive in the
+   * background across the gap has to mark the days too: the world would
+   * otherwise keep a day the user never lived as if it were still ahead of
+   * them, and the return flow would never open. The marking is idempotent,
+   * so it can run on every return.
+   */
+  const markMissed = useCallback(() => {
+    const today = dateKey(new Date());
+    let missed: string[] = [];
+    update((previous) => {
+      const result = markMissedDays(previous, today);
+      missed = result.missed;
+      return result.state;
+    });
+    if (missed.length > 0) {
+      // The penalties are applied by code. The AI is not involved.
+      router.push('/return');
+    }
+  }, [update]);
 
   // Is there a day the user opened and has not closed? The uncompleted-day
   // notice only makes sense while there is one.
@@ -193,6 +233,10 @@ export function useAppLifecycle(): void {
       // run. It is recorded once per return, so the planner can tell a day
       // the user kept open from a day they walked away from.
       recordAppOpen('the app came back');
+      // The days the user was away are marked now. The app may have been
+      // alive the whole time, and a day that was never lived is missed
+      // whether the app was launched or merely woken.
+      markMissed();
       // The permissions are granted outside the app. The app learns about
       // them when it comes back.
       void actions.syncSignals();
@@ -217,28 +261,18 @@ export function useAppLifecycle(): void {
 
     const subscription = AppState.addEventListener('change', onChange);
     return () => subscription.remove();
-  }, [ready, actions, recordAppOpen, update]);
+  }, [ready, actions, markMissed, recordAppOpen, update]);
 
-  // Mark missed days once per launch and send the user to the Return screen.
+  // Mark the missed days when the app opens and send the user to the Return
+  // screen.
   useEffect(() => {
     if (!ready || missedRef.current) return;
     missedRef.current = true;
-    const today = dateKey(new Date());
     // The marking runs against the live world. The Return screen marks them
     // again when it opens, and marking is idempotent.
     recordAppOpen('the app opened');
-    let missed: string[] = [];
-    update((previous) => {
-      const result = markMissedDays(previous, today);
-      missed = result.missed;
-      return result.state;
-    });
-    if (missed.length > 0) {
-      // The penalties are applied by code. The AI is not involved.
-      router.push('/return');
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready]);
+    markMissed();
+  }, [ready, markMissed, recordAppOpen]);
 
   // Keep expired quests and sealed content honest while the app is open.
   //
@@ -317,36 +351,50 @@ export function useAppLifecycle(): void {
     });
   }, [ready, actions]);
 
-  // A tapped notification takes the user back to the right screen.
-  useEffect(() => {
-    if (!ready) return undefined;
-    let cancelled = false;
-
-    const handle = (target: NotificationTarget) => {
+  /**
+   * A tapped notification takes the user back to the right screen.
+   */
+  const handleNotificationTarget = useCallback(
+    (target: NotificationTarget) => {
       if (!target.destination) return;
       // An interrupt has to be waiting for an answer. A notice that was
       // posted at one in the afternoon and tapped at four points at an
       // interrupt that has been answered or has expired, and walking the
       // user into a dead screen is worse than doing nothing at all.
-      if (target.interruptId) {
-        const live = state.interrupts.find((entry) => entry.id === target.interruptId);
-        if (!live || live.state !== 'shown') return;
-      }
+      if (!notificationTapIsLive(target.interruptId, state.interrupts)) return;
       router.push(target.destination as never);
-    };
+    },
+    [state.interrupts],
+  );
 
-    // A notification tapped while the app was dead opens the app cold, and
-    // the listener never sees it. The stored response is taken once, so the
-    // app does not open on the same screen every time it is launched.
+  // The listener. It is rebuilt whenever the interrupts change, because the
+  // tap has to be judged against the interrupts as they are now.
+  useEffect(() => {
+    if (!ready) return undefined;
+    const subscription = subscribeToNotificationResponses(handleNotificationTarget);
+    return () => subscription();
+  }, [ready, handleNotificationTarget]);
+
+  /**
+   * The tap that started the app.
+   *
+   * A notification tapped while the app was dead opens the app cold, and the
+   * listener never sees it: the stored response is read instead.
+   *
+   * The read is taken once and it does not belong to the listener's life.
+   * The listener is rebuilt whenever the interrupts change, and a read that
+   * was still in flight when it was rebuilt was dropped by the old code —
+   * but the response has already been cleared by then, so the tap was lost
+   * for good. Two reads at once could also both see the same response and
+   * open the app on the same screen twice.
+   */
+  useEffect(() => {
+    if (!ready) return;
+    if (coldStartRef.current) return;
+    coldStartRef.current = true;
     void takeLastNotificationTarget().then((target) => {
-      if (cancelled || !target) return;
-      handle(target);
+      if (!aliveRef.current || !target) return;
+      handleNotificationTarget(target);
     });
-
-    const subscription = subscribeToNotificationResponses(handle);
-    return () => {
-      cancelled = true;
-      subscription();
-    };
-  }, [ready, state.interrupts]);
+  }, [ready, handleNotificationTarget]);
 }

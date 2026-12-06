@@ -18,12 +18,12 @@ import { Button } from '../src/components/Button';
 import { Glyph } from '../src/components/Glyph';
 import { Rise } from '../src/components/motion';
 import { Dock, Screen } from '../src/components/Shell';
-import { routeFor } from '../src/domain/routes';
 import { Text } from '../src/components/Text';
 import { beforeWakeTime, currentPlan, lastOpenDate } from '../src/domain/selectors';
 import { chainGateLine } from '../src/domain/lines';
 import { dateKey, formatTimeOfDay, questTimerLabel } from '../src/engine/timers';
 import { chainBroken, chainWaitReason, isFloorLocked, bossFloorId } from '../src/engine/world';
+import { goToDestination, goToScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
 import { staggerDelay } from '../src/theme/motion';
@@ -107,9 +107,9 @@ export default function TodayScreen(): React.ReactElement {
           <Text variant="display-l" align="center">
             {line}
           </Text>
-          <Button label="Back" onPress={() => router.replace('/')} variant="secondary" />
+          <Button label="Back" onPress={() => goToScreen('/')} variant="secondary" />
         </View>
-        <Dock active="today" onSelect={(destination) => router.push(routeFor(destination))} />
+        <Dock active="today" onSelect={goToDestination} />
       </Screen>
     );
   }
@@ -187,7 +187,7 @@ export default function TodayScreen(): React.ReactElement {
         ) : null}
       </View>
 
-      <Dock active="today" onSelect={(destination) => router.push(routeFor(destination))} />
+      <Dock active="today" onSelect={goToDestination} />
     </Screen>
   );
 }
