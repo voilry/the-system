@@ -26,6 +26,7 @@ import { AIError } from '../src/ai/client';
 import { candidateDate, moodTag, planNextDay, preDigest, runWeeklyReview } from '../src/ai/planner';
 import { createWorld } from '../src/engine/world';
 import type { DayDigest } from '../src/engine/types';
+import { createMemoryFiles, makeFile } from '../src/memory/files';
 import { validPlan } from './fixtures';
 
 const settings = {
@@ -266,6 +267,96 @@ describe('planNextDay', () => {
     expect(result.ok).toBe(true);
     const call = client.completePlan.mock.calls[0]?.[1] as { messages: Array<{ content: string }> };
     expect(call.messages[0]?.content).toContain('the user is sick');
+  });
+
+  it('carries the handoff the last runs left behind', async () => {
+    // plan.md 12.3 — the handoff is how the next run starts with context
+    // without rereading the history. The note the day close wrote is in the
+    // prompt of the call that follows it.
+    client.completePlan.mockResolvedValue(
+      answer(JSON.stringify({ plans: [planFor('2026-01-01', 'First day.')] })),
+    );
+
+    const files = createMemoryFiles(Date.now()).map((file) =>
+      file.path === 'scratch/notes-to-self.md'
+        ? makeFile(
+            file.path,
+            file.description,
+            '## notes\n- 2025-12-31: focus run · cleared Morning run · the knee was off\n',
+            Date.now(),
+          )
+        : file,
+    );
+
+    await planNextDay({
+      state: createWorld(new Date(2026, 0, 1, 7, 0).getTime()),
+      settings,
+      date: '2026-01-01',
+      dates: ['2026-01-01'],
+      daysMissed: 0,
+      memory: { files },
+    });
+
+    const call = client.completePlan.mock.calls[0]?.[1] as { messages: Array<{ content: string }> };
+    expect(call.messages[0]?.content).toContain('# Handoff from the last runs');
+    expect(call.messages[0]?.content).toContain('the knee was off');
+  });
+
+  it('carries the days that look like the one that closed', async () => {
+    // plan.md 6.3 step 2 and 17.6 — the similar past days are the evidence
+    // the next day is written against.
+    client.completePlan.mockResolvedValue(
+      answer(JSON.stringify({ plans: [planFor('2026-01-01', 'First day.')] })),
+    );
+
+    const state = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
+    state.history = [
+      {
+        date: '2025-12-20',
+        dayType: 'normal',
+        focus: 'A run before work.',
+        focusNeed: 'physiological',
+        daysMissed: 0,
+        quests: [
+          {
+            questId: 'q1',
+            title: 'Morning run',
+            needTag: 'physiological',
+            state: 'completed',
+            predicted: 0.8,
+            actual: 1,
+            usedTwoMinute: false,
+          },
+        ],
+        dungeons: [],
+        rewards: { xp: 40, gold: 10, keys: 1 },
+        penalties: { xp: 0, gold: 0, rankDrop: false },
+      },
+      {
+        date: '2025-12-31',
+        dayType: 'normal',
+        focus: 'A run before work.',
+        focusNeed: 'physiological',
+        daysMissed: 0,
+        quests: [],
+        dungeons: [],
+        rewards: { xp: 0, gold: 0, keys: 0 },
+        penalties: { xp: 0, gold: 0, rankDrop: false },
+      },
+    ];
+
+    await planNextDay({
+      state,
+      settings,
+      date: '2026-01-01',
+      dates: ['2026-01-01'],
+      daysMissed: 0,
+      digest: state.history[1],
+    });
+
+    const call = client.completePlan.mock.calls[0]?.[1] as { messages: Array<{ content: string }> };
+    expect(call.messages[0]?.content).toContain('# Days like this one');
+    expect(call.messages[0]?.content).toContain('2025-12-20');
   });
 
   it('refuses two days of the same plan that share a dungeon', async () => {

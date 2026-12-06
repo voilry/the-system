@@ -195,31 +195,79 @@ const LOG_LIMITS: Array<{ path: string; section: string; keep: number }> = [
 ];
 
 /**
+ * Append a line to a section of a file.
+ *
+ * The logs the app writes grow one line at a time, and the line belongs to
+ * the section the log is named after. Appending to the end of the file
+ * instead would drop the line outside its section as soon as the file held
+ * more than one, and a line outside its section is a line the section read
+ * cannot find: the record of the day exists in the file and nowhere else.
+ */
+function appendLine(
+  files: MemoryFile[],
+  path: string,
+  section: string,
+  line: string,
+): { ok: true; files: MemoryFile[] } | { ok: false; files: MemoryFile[]; missing: boolean } {
+  const index = files.findIndex((file) => file.path === path);
+  const file = index < 0 ? undefined : files[index];
+  if (!file) return { ok: false, files, missing: true };
+  const result = appendToSection(file, section, line);
+  if (!result.ok) {
+    // A file without the section is a missing heading. A file that is full
+    // is a different problem, and the two are answered in different ways.
+    return { ok: false, files, missing: result.error.startsWith('No section') };
+  }
+  const updatedAt = new Date().toISOString();
+  const next = files.map((entry, position) =>
+    position === index
+      ? { ...entry, body: result.body, size: byteSize(result.body), updatedAt }
+      : entry,
+  );
+  return { ok: true, files: next };
+}
+
+/**
  * Write one line into a log, making room first.
  *
- * The write is checked. A line that could not be written is the record of
- * a day that actually happened, so it is never dropped without a second
+ * The line goes into the section the log is named after, not at the end of
+ * the file. A log file that holds one section today can hold two tomorrow,
+ * and a line written past the section is a line the section read cannot
+ * find: the record of the day exists in the file and nowhere else.
+ *
+ * The write is checked. A line that could not be written is the record of a
+ * day that actually happened, so it is never dropped without a second
  * try: the log is trimmed and the line is written again.
  */
 function writeLog(tools: MemoryTools, path: string, body: string): boolean {
-  const first = tools.writeNote(path, body);
-  if (first.ok) return true;
-
   const limit = LOG_LIMITS.find((entry) => entry.path === path);
+
+  const write = (): boolean => {
+    if (limit) {
+      const appended = appendLine(tools.state.files, path, limit.section, body);
+      if (appended.ok) {
+        tools.state.files = appended.files;
+        return true;
+      }
+      // A file that is full is a different problem from a file without the
+      // section. Only the first one is answered by trimming.
+      if (!appended.missing) return false;
+    }
+    return tools.writeNote(path, body).ok;
+  };
+
+  if (write()) return true;
   if (!limit) return false;
 
-  tools.state.files = trimSection(
-    tools.state.files,
-    path,
-    limit.section,
-    limit.keep,
-    budgetFor(path),
-  );
-  if (tools.writeNote(path, body).ok) return true;
+  // The room is measured with the new line already in it, so the line that
+  // is being written is the line that survives.
+  const room = Math.max(0, budgetFor(path) - byteSize(body) - 1);
+  tools.state.files = trimSection(tools.state.files, path, limit.section, limit.keep, room);
+  if (write()) return true;
 
   // Still full. The oldest lines go, so the newest record survives.
-  tools.state.files = trimSection(tools.state.files, path, limit.section, 5, budgetFor(path));
-  return tools.writeNote(path, body).ok;
+  tools.state.files = trimSection(tools.state.files, path, limit.section, 5, room);
+  return write();
 }
 
 /**
@@ -524,6 +572,51 @@ function identityLines(digest: DayDigest): string {
 }
 
 /**
+ * The handoff line of a closed day.
+ *
+ * plan.md 12.3: "Every run ends with a line or two in notes to self, so the
+ * next run starts with context without rereading history." The line used to
+ * say how many quests were done, which is a number the summary already
+ * holds. It says what happened instead: the focus of the day, what was
+ * cleared, what was dropped and what the user said about it. That is the
+ * context the next run cannot get anywhere else.
+ */
+function handoffLine(digest: DayDigest): string {
+  const done = digest.quests
+    .filter((quest) => quest.state === 'completed' || quest.state === 'partial')
+    .map((quest) => quest.title);
+  const dropped = digest.quests
+    .filter((quest) => quest.state === 'declined' || quest.state === 'expired')
+    .map((quest) => quest.title);
+
+  const parts = [`focus ${digest.focus}`];
+  if (done.length > 0) parts.push(`cleared ${done.join(', ')}`);
+  if (dropped.length > 0) parts.push(`dropped ${dropped.join(', ')}`);
+  if (digest.debrief?.mood) parts.push(`mood ${digest.debrief.mood}`);
+  if (digest.debrief?.note) parts.push(`the user wrote "${digest.debrief.note}"`);
+
+  return `- ${digest.date}: ${parts.join(' · ')}`;
+}
+
+/**
+ * The handoff line of a plan that landed.
+ *
+ * plan.md 6.3 step 5: the run ends with a handoff. A planning run that
+ * wrote a day and left no note was a run the next one could not pick up
+ * from, so the day that was planned and the reason it was planned are
+ * written down here.
+ */
+function planHandoffLine(plan: Plan): string {
+  const quests = [...plan.dungeons.flatMap((dungeon) => dungeon.floors), ...plan.quests];
+  const parts = [
+    `${plan.fallback ? 'fallback day' : `planned ${quests.length} quest${quests.length === 1 ? '' : 's'}`} around "${plan.focus}"`,
+  ];
+  const decision = plan.decision?.trim();
+  if (decision) parts.push(decision.length > 160 ? `${decision.slice(0, 160).trimEnd()}…` : decision);
+  return `- ${plan.date}: ${parts.join(' · ')}`;
+}
+
+/**
  * Fold a closed day into the memory files.
  *
  * The tool layer enforces the budgets, so a long history compacts into the
@@ -562,9 +655,7 @@ export function journalDay(
   const identity = identityLines(digest);
   if (identity) writeLog(tools, 'user/identity.md', identity);
 
-  const note = digest.debrief?.note
-    ? `- ${digest.date}: the user wrote "${digest.debrief.note}"`
-    : `- ${digest.date}: closed with ${digest.quests.filter((quest) => quest.state === 'completed').length} done`;
+  const note = handoffLine(digest);
   writeLog(tools, 'scratch/notes-to-self.md', note);
 
   // plan.md 6.3 step 8 and 12.3 — the decision log. The plan's own reason
@@ -576,6 +667,30 @@ export function journalDay(
   // happened.
   const events = eventLines(options.signals ?? [], digest.date);
   if (events) writeLog(tools, 'ops/events.md', events);
+
+  return tools.state.files;
+}
+
+/**
+ * Write the handoff of a planning run.
+ *
+ * plan.md 6.3 step 5: the run ends with a handoff, so the next run starts
+ * with context. The day that was planned and the reason it was planned are
+ * that context: the next night reads them without rereading the history.
+ *
+ * The line goes into the notes to self, next to the line the closed day
+ * wrote, so the file reads as the story of the last few runs.
+ */
+export function journalPlan(files: MemoryFile[], plan: Plan): MemoryFile[] {
+  const tools = new MemoryTools({
+    files,
+    budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
+    limits: LIMITS,
+    readPaths: new Set<string>(),
+    interruptCooldowns: {},
+  });
+
+  writeLog(tools, 'scratch/notes-to-self.md', planHandoffLine(plan));
 
   return tools.state.files;
 }

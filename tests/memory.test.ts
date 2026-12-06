@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { planCandidates, preDigest, tagFreeText } from '../src/ai/planner';
+import { handoffNotes, planCandidates, preDigest, tagFreeText } from '../src/ai/planner';
 import { EmbeddingIndex, HashedEmbeddingModel, cosineSimilarity, isTooSimilar } from '../src/memory/embeddings';
 import {
   appendToFile,
+  appendToSection,
   budgetFor,
   createMemoryFiles,
   isCoreFile,
@@ -15,7 +16,15 @@ import {
 } from '../src/memory/files';
 import { generateMap } from '../src/memory/map';
 import { compactPatterns, mergeNearDuplicates, parsePatternLine, trimSection } from '../src/memory/compact';
-import { journalDay, journalLore, journalProfile, journalReview, journalTitles, journalWorld } from '../src/memory/journal';
+import {
+  journalDay,
+  journalLore,
+  journalPlan,
+  journalProfile,
+  journalReview,
+  journalTitles,
+  journalWorld,
+} from '../src/memory/journal';
 import { MemoryTools } from '../src/memory/tools';
 import { validPlan } from './fixtures';
 
@@ -41,6 +50,38 @@ describe('memory files', () => {
     expect(readSection(file, 'fails')).toContain('Two');
     expect(readSection(file, 'missing')).toBe('');
     expect(listSections(file)).toEqual(['goals', 'fails']);
+  });
+
+  it('starts every file with its description header', () => {
+    // plan.md 12.3 — "Each file starts with a one-line description header,
+    // which is how the map stays accurate." A file that is read on its own
+    // has to say what it is.
+    const files = createMemoryFiles(Date.now());
+    for (const file of files) {
+      expect(file.body.startsWith('<!--')).toBe(true);
+      expect(file.body.split('\n')[0]).toContain(file.description);
+    }
+  });
+
+  it('puts the header on a file saved by an older version', () => {
+    const old = createMemoryFiles(Date.now()).map((file) =>
+      file.path === 'user/profile.md'
+        ? makeFile(file.path, file.description, '## goals\nOne\n', Date.now())
+        : file,
+    );
+    // A body that was written before the header existed gets one on the way
+    // in, and the header it had is not doubled.
+    const stripped = old.map((file) =>
+      file.path === 'user/profile.md'
+        ? { ...file, body: '## goals\nOne\n' }
+        : file,
+    );
+    const migrated = migrateMemory(stripped);
+    const profile = migrated.find((file) => file.path === 'user/profile.md');
+    expect(profile?.body.startsWith('<!--')).toBe(true);
+    expect(profile?.body.match(/<!--/g)).toHaveLength(1);
+    expect(profile?.body).toContain('## goals');
+    expect(profile?.body).toContain('One');
   });
 
   it('patches a section', () => {
@@ -190,10 +231,24 @@ describe('the tool layer', () => {
 
   it('searches the files by meaning, not by path', () => {
     const tools = makeTools();
+    tools.patchMemory(
+      'user/patterns.md',
+      'patterns',
+      '## patterns\nThe knee was bad after running.',
+    );
     const result = tools.searchMemory('knee injury after running');
     expect(result.ok).toBe(true);
     // The hit names the file and the section it came from.
     expect(result.output).toMatch(/^[a-z]+\/[a-z-]+\.md > .+$/m);
+  });
+
+  it('does not search the frozen core', () => {
+    // The rules are in the frozen prompt already, and the rules are not the
+    // user's history. A search that answered from them would hand the
+    // model its own instructions as a past note.
+    const tools = makeTools();
+    const result = tools.searchMemory('reported injury training');
+    expect(result.output).toContain('Nothing in memory matches');
   });
 
   it('says when nothing in memory matches', () => {
@@ -205,6 +260,11 @@ describe('the tool layer', () => {
 
   it('counts a search hit as a read', () => {
     const tools = makeTools();
+    tools.patchMemory(
+      'user/patterns.md',
+      'patterns',
+      '## patterns\nThe knee was bad after running.',
+    );
     tools.searchMemory('knee injury after running');
     // The stats file was not in the hit, so it still needs its own read.
     const blocked = tools.proposeStat('world/stats.md', 'stats', '## stats\nA new stat.');
@@ -345,11 +405,17 @@ describe('the pre-digest', () => {
   });
 
   it('retrieves the most relevant past notes', () => {
-    const notes = [
-      { path: 'scratch/notes-to-self.md#knee', text: 'the knee hurt after running' },
-      { path: 'scratch/notes-to-self.md#tax', text: 'read about money and taxes' },
-    ];
-    const result = preDigest(notes, {
+    const files = createMemoryFiles(Date.now()).map((file) =>
+      file.path === 'user/patterns.md'
+        ? makeFile(
+            file.path,
+            file.description,
+            ['## patterns', 'the knee hurt after running', 'read about money and taxes'].join('\n'),
+            Date.now(),
+          )
+        : file,
+    );
+    const result = preDigest(files, {
       date: '2026-01-01',
       dayType: 'normal',
       focus: 'run',
@@ -362,7 +428,235 @@ describe('the pre-digest', () => {
       debrief: { note: 'ran 3k, knee felt off' },
     });
     expect(result.tags).toContain('injury');
-    expect(result.notes[0]?.path).toContain('knee');
+    expect(result.notes[0]?.path).toBe('user/patterns.md');
+    expect(result.notes[0]?.text).toContain('knee hurt after running');
+  });
+
+  it('returns a snippet, not a whole file', () => {
+    // plan.md 17.1 — "gets 5 snippets instead of whole files. This is the
+    // biggest token saver." A hit that hands over the whole file is the
+    // opposite of that.
+    const files = createMemoryFiles(Date.now()).map((file) =>
+      file.path === 'user/patterns.md'
+        ? makeFile(
+            file.path,
+            file.description,
+            [
+              '## patterns',
+              'the knee hurt after running',
+              'read about money and taxes',
+              'called my mother and talked for an hour',
+            ].join('\n'),
+            Date.now(),
+          )
+        : file,
+    );
+    const result = preDigest(files, {
+      date: '2026-01-01',
+      dayType: 'normal',
+      focus: 'run',
+      focusNeed: 'physiological',
+      daysMissed: 0,
+      quests: [],
+      dungeons: [],
+      rewards: { xp: 0, gold: 0, keys: 0 },
+      penalties: { xp: 0, gold: 0, rankDrop: false },
+      debrief: { note: 'ran 3k, knee felt off' },
+    });
+    const hit = result.notes[0];
+    expect(hit?.text).toContain('knee');
+    // The line that had nothing to do with the question is not in the hit.
+    expect(hit?.text).not.toContain('called my mother');
+  });
+
+  it('tags the usage patterns of the day', () => {
+    // plan.md 6.3 step 2 names "38 min social scroll" as a thing the
+    // pre-digest tags. The thresholds are the ones the signals use, so the
+    // tag and the signal cannot disagree.
+    const files = createMemoryFiles(Date.now());
+    const digest = {
+      date: '2026-01-01',
+      dayType: 'normal',
+      focus: 'run',
+      focusNeed: 'physiological',
+      daysMissed: 0,
+      quests: [],
+      dungeons: [],
+      rewards: { xp: 0, gold: 0, keys: 0 },
+      penalties: { xp: 0, gold: 0, rankDrop: false },
+      usage: {
+        granted: true,
+        windowStart: '2026-01-01T00:00:00.000Z',
+        windowEnd: '2026-01-01T23:59:00.000Z',
+        categories: { social: 52 },
+        socialMinutes: 52,
+        totalMinutes: 180,
+        longestIdleMinutes: 75,
+      },
+    };
+    const result = preDigest(files, digest as never);
+    expect(result.tags).toContain('heavy-scrolling');
+    expect(result.tags).toContain('idle');
+  });
+
+  it('tags nothing when the user did not share the usage', () => {
+    const files = createMemoryFiles(Date.now());
+    const digest = {
+      date: '2026-01-01',
+      dayType: 'normal',
+      focus: 'run',
+      focusNeed: 'physiological',
+      daysMissed: 0,
+      quests: [],
+      dungeons: [],
+      rewards: { xp: 0, gold: 0, keys: 0 },
+      penalties: { xp: 0, gold: 0, rankDrop: false },
+      usage: {
+        granted: false,
+        windowStart: '2026-01-01T00:00:00.000Z',
+        windowEnd: '2026-01-01T23:59:00.000Z',
+        categories: {},
+        socialMinutes: 0,
+        totalMinutes: 0,
+        longestIdleMinutes: 0,
+      },
+    };
+    const result = preDigest(files, digest as never);
+    expect(result.tags).not.toContain('heavy-scrolling');
+    expect(result.tags).not.toContain('idle');
+  });
+
+  it('does not draw from the raw archive', () => {
+    // plan.md 12.3 — "Raw history lives in the archive and is almost never
+    // opened. The AI reads summaries." The archive holds every day in full,
+    // so a similarity search that could reach it would always prefer it.
+    const files = createMemoryFiles(Date.now()).map((file) =>
+      file.path === 'quests/archive.md'
+        ? makeFile(
+            file.path,
+            file.description,
+            '## archive\n- 2026-01-01 · Morning run · done\n- 2026-01-01 · knee hurt after running\n',
+            Date.now(),
+          )
+        : file,
+    );
+    const result = preDigest(files, {
+      date: '2026-01-01',
+      dayType: 'normal',
+      focus: 'run',
+      focusNeed: 'physiological',
+      daysMissed: 0,
+      quests: [],
+      dungeons: [],
+      rewards: { xp: 0, gold: 0, keys: 0 },
+      penalties: { xp: 0, gold: 0, rankDrop: false },
+      debrief: { note: 'knee hurt after running' },
+    });
+    expect(result.notes.every((note) => note.path !== 'quests/archive.md')).toBe(true);
+  });
+});
+
+describe('the handoff', () => {
+  it('reads the notes the last runs left behind', () => {
+    const files = createMemoryFiles(Date.now()).map((file) =>
+      file.path === 'scratch/notes-to-self.md'
+        ? makeFile(
+            file.path,
+            file.description,
+            [
+              '## notes',
+              '- 2026-01-01: focus run · cleared Morning run',
+              '- 2026-01-02: planned 3 quests around "run"',
+            ].join('\n'),
+            Date.now(),
+          )
+        : file,
+    );
+    const notes = handoffNotes(files);
+    expect(notes).toHaveLength(2);
+    expect(notes[1]).toContain('planned 3 quests');
+  });
+
+  it('is written when a day closes', () => {
+    const files = journalDay(createMemoryFiles(Date.now()), {
+      date: '2026-01-01',
+      dayType: 'normal',
+      focus: 'run',
+      focusNeed: 'physiological',
+      daysMissed: 0,
+      quests: [
+        {
+          questId: 'q1',
+          title: 'Morning run',
+          needTag: 'physiological',
+          state: 'completed',
+          predicted: 0.8,
+          actual: 1,
+          usedTwoMinute: false,
+        },
+        {
+          questId: 'q2',
+          title: 'Reading',
+          needTag: 'esteem',
+          state: 'declined',
+          predicted: 0.5,
+          actual: 0,
+          usedTwoMinute: false,
+        },
+      ],
+      dungeons: [],
+      rewards: { xp: 40, gold: 10, keys: 1 },
+      penalties: { xp: 5, gold: 0, rankDrop: false },
+      debrief: { note: 'the knee was off', mood: 'flat' },
+    });
+    const handoff = handoffNotes(files);
+    // The line carries the context the next run cannot get anywhere else.
+    expect(handoff[0]).toContain('focus run');
+    expect(handoff[0]).toContain('cleared Morning run');
+    expect(handoff[0]).toContain('dropped Reading');
+    expect(handoff[0]).toContain('mood flat');
+    expect(handoff[0]).toContain('the knee was off');
+  });
+
+  it('is written when a plan lands', () => {
+    // plan.md 6.3 step 5 — the run ends with a handoff. A planning run that
+    // left none was a run the next one could not pick up from.
+    const plan = validPlan({ date: '2026-01-02' });
+    const files = journalPlan(createMemoryFiles(Date.now()), plan);
+    const handoff = handoffNotes(files);
+    expect(handoff).toHaveLength(1);
+    expect(handoff[0]).toContain('2026-01-02');
+    expect(handoff[0]).toContain('planned');
+  });
+});
+
+describe('the logs', () => {
+  it('writes the line into the section the log is named after', () => {
+    // A log file that holds one section today can hold two tomorrow, and a
+    // line written past the section is a line the section read cannot find.
+    const file = makeFile('user/profile.md', 'profile', '## goals\nOne\n\n## fails\nTwo\n', Date.now());
+    const result = appendToSection(file, 'goals', '- Three');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(readSection({ ...file, body: result.body }, 'goals')).toContain('- Three');
+    // The other section is untouched.
+    expect(readSection({ ...file, body: result.body }, 'fails')).toContain('Two');
+  });
+
+  it('does not pile up empty lines', () => {
+    // A log that grows one line a day grew two empty lines with it, and a
+    // file that fills its budget with empty space refuses a line that would
+    // have fitted.
+    const file = makeFile('scratch/notes-to-self.md', 'notes', '## notes\n', Date.now());
+    const first = appendToSection(file, 'notes', '- one');
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    const second = appendToSection({ ...file, body: first.body }, 'notes', '- two');
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(second.body.split('\n').filter((line) => line.trim() === '')).toHaveLength(1);
+    expect(second.body).toContain('- one');
+    expect(second.body).toContain('- two');
   });
 });
 

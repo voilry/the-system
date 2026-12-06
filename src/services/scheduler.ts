@@ -23,7 +23,7 @@ import { lastOpenDate } from '../domain/selectors';
 import { clockToMinutes, dateKey, dateWindow, nextDayKey } from '../engine/timers';
 import type { Plan } from '../engine/types';
 import { closeDay, markMissedDays, type WorldState } from '../engine/world';
-import { journalDay } from '../memory/journal';
+import { journalDay, journalPlan } from '../memory/journal';
 import type { MemoryFile } from '../memory/files';
 import { loadProviderSettings, loadWorld, saveWorld } from '../state/persistence';
 
@@ -125,7 +125,7 @@ try {
               digest: result.digest,
               // The background plan reads the memory too. A plan written
               // without the user's own words is a stranger's plan.
-              memory: { files: memory, notes: [] },
+              memory: { files: memory },
               // The notes the validator raised on the last plan. The worker
               // reads the world and nothing else, so the notes have to live in
               // the world for the night plan to see them.
@@ -179,6 +179,9 @@ try {
         // Their ids are checked against the book too: two days can sit side
         // by side and the world keeps one runtime table.
         world = { ...world, plans: stagePlans(world.plans, [first as Plan, ...rest]) };
+        // plan.md 12.3 — a run ends with a handoff, so the next run starts
+        // from what this one decided instead of from the whole history.
+        if (first) memory = journalPlan(memory, first);
       }
 
       await saveWorld(world, memory);

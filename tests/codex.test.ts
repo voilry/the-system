@@ -268,6 +268,8 @@ describe('what the plan reads', () => {
     identity: [],
     codex: [],
     sets: [],
+    handoff: [],
+    similar: [],
     task: 'Write the day.',
   };
 
@@ -359,6 +361,38 @@ describe('what the plan reads', () => {
     });
     expect(prompt).toContain('# Notes on the last plan');
     expect(prompt).toContain('Titles are four words or fewer');
+  });
+
+  it('carries the handoff the last runs left behind', () => {
+    // plan.md 12.3 — the handoff is how the next run starts with context
+    // without rereading the history.
+    const prompt = buildPlanningUserPrompt({
+      ...parts,
+      handoff: ['2026-01-01: focus run · cleared Morning run · the knee was off'],
+    });
+    expect(prompt).toContain('# Handoff from the last runs');
+    expect(prompt).toContain('the knee was off');
+  });
+
+  it('carries the days that look like the one that closed', () => {
+    // plan.md 6.3 step 2 and 17.6 — similar past days are the evidence
+    // about what this user does on a day like this one.
+    const prompt = buildPlanningUserPrompt({
+      ...parts,
+      similar: [
+        {
+          date: '2026-01-01',
+          focus: 'A run before work.',
+          dayType: 'normal',
+          focusNeed: 'physiological',
+          done: 2,
+          dropped: 1,
+        },
+      ],
+    });
+    expect(prompt).toContain('# Days like this one');
+    expect(prompt).toContain('A run before work.');
+    expect(prompt).toContain('done 2, dropped 1');
   });
 });
 

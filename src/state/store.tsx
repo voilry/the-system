@@ -79,7 +79,7 @@ import { dateKey, daysBetween } from '../engine/timers';
 import { staleOpenDate, planWaits } from '../domain/selectors';
 import { canRequestPlan, canRequestReplan, planWindow } from '../domain/planning';
 import { hasHealthPermissions, isUsageAccessGranted } from '../native';
-import { journalAnswer, journalCodex, journalDay, journalLore, journalProfile, journalReview, journalTitles, journalWorld } from '../memory/journal';
+import { journalAnswer, journalCodex, journalDay, journalLore, journalPlan, journalProfile, journalReview, journalTitles, journalWorld } from '../memory/journal';
 import { setHapticsEnabled } from '../services/haptics';
 import { notifyPlanReady } from '../services/notifications';
 import { collectHealthDigest, collectUsageDigest } from '../services/signals';
@@ -581,12 +581,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
             // day is being rewritten, so a rewrite without it is a rewrite
             // the model has to guess at.
             ...(reason.trim().length > 0 ? { rewriteReason: reason.trim() } : {}),
-            memory: { files: memoryRef.current, notes: [] },
+            memory: { files: memoryRef.current },
           });
           if (!result.plan) return;
           // The engine namespaces the rewrite by the same date, so its quests
           // cannot collide with the ones the day already holds.
           update((previous) => amendPlan(previous, result.plan as Plan, now()));
+          // plan.md 12.3 — a run ends with a handoff. The rewrite was a
+          // run, so it leaves one too.
+          setMemory((files) => journalPlan(files, result.plan as Plan));
         } catch {
           // The day stays as it is. Nothing is lost.
         } finally {
@@ -642,7 +645,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
             dates,
             daysMissed,
             digest: current.history[current.history.length - 1],
-            memory: { files: memoryRef.current, notes: [] },
+            memory: { files: memoryRef.current },
             ...(current.planNotes && current.planNotes.length > 0 ? { notes: current.planNotes } : {}),
           });
           setLastPlanResult(result);
@@ -667,15 +670,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
             },
           );
 
+          // The plan for the day that was asked for is the one that goes
+          // live; the days after it wait for their date. The order of the
+          // answer does not decide the order of the book.
+          const ordered = [...plans].sort((a, b) => a.date.localeCompare(b.date));
+          const first = ordered.find((plan) => plan.date === date) ?? ordered[0];
+          const rest = ordered.filter((plan) => plan !== first);
+
           update((previous) => {
             // A plan that already landed for the day is never overwritten.
             if (previous.plans[date]) return previous;
-            // The plan for the day that was asked for is the one that goes
-            // live; the days after it wait for their date. The order of the
-            // answer does not decide the order of the book.
-            const ordered = [...plans].sort((a, b) => a.date.localeCompare(b.date));
-            const first = ordered.find((plan) => plan.date === date) ?? ordered[0];
-            const rest = ordered.filter((plan) => plan !== first);
             // The notes the validator raised are written into the world: the
             // next plan is written with them, and so is the one the
             // background worker writes.
@@ -706,6 +710,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
               plans: stagePlans(activated.plans, rest),
             };
           });
+
+          // plan.md 12.3 — a run ends with a handoff, so the next run starts
+          // from what this one decided instead of from the whole history.
+          // The line is written for the plan that went into the book, and
+          // only when the day actually took it: a day that already had a
+          // plan is not planned twice and is not handed off twice.
+          const landed = stateRef.current.plans[date];
+          if (landed) setMemory((files) => journalPlan(files, landed));
 
           // The plan is written but held for the morning. The user gets one
           // quiet nudge so the morning is not a blank surprise. The nudge is
@@ -753,6 +765,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
               plans: stagePlans(activated.plans, rest),
             };
           });
+          // The starter day is a run too, and the next run has to know that
+          // the day was a fallback and not the model's own plan.
+          const landed = stateRef.current.plans[date];
+          if (landed) setMemory((files) => journalPlan(files, landed));
         } finally {
           endPlanning();
         }

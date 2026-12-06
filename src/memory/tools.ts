@@ -28,8 +28,8 @@ import {
   type MemoryFile,
 } from './files';
 import { generateMap } from './map';
-import { EmbeddingIndex, HashedEmbeddingModel, type EmbeddingModel } from './embeddings';
-import { normalizeText } from '../engine/validator';
+import type { EmbeddingModel } from './embeddings';
+import { MemorySearch } from './search';
 
 export type ToolTier = 'free' | 'validated' | 'gated' | 'forbidden';
 
@@ -149,125 +149,6 @@ export interface ToolState {
   embedder?: EmbeddingModel;
 }
 
-export interface SearchHit {
-  path: string;
-  section: string;
-  excerpt: string;
-  score: number;
-}
-
-/** One indexed line of one section of one file. */
-interface IndexEntry {
-  path: string;
-  section: string;
-  excerpt: string;
-  /** The text that was embedded: the heading and the line together. */
-  text: string;
-}
-
-/**
- * The similarity floor for a search hit.
- *
- * The floor only removes the obvious noise. The real filter is the word
- * overlap below: the local embedder finds similarity by hashing words, so
- * two short texts that share nothing can still land close by accident.
- */
-const SEARCH_THRESHOLD = 0.1;
-
-/** How much of a line the search shows back. */
-const EXCERPT_LIMIT = 320;
-
-/**
- * Does the query and the text share a word that means something?
- *
- * plan.md 17: "Embeddings find similar, not true, so they suggest." A hit
- * that shares no word with the question is not a suggestion, it is a
- * collision, and it is dropped.
- */
-function sharesWord(query: string, text: string): boolean {
-  const queryWords = new Set(
-    normalizeText(query)
-      .split(' ')
-      .filter((word) => word.length >= 3),
-  );
-  // A query with no word in it ("3k", "50%") has nothing to compare, so the
-  // embedding decides alone.
-  if (queryWords.size === 0) return true;
-  return normalizeText(text)
-    .split(' ')
-    .some((word) => queryWords.has(word));
-}
-
-/**
- * Split a file into its sections.
- *
- * A file with no heading becomes one section called "body", so every file
- * is searchable even when it has no structure yet.
- */
-function splitSections(file: MemoryFile): Array<{ heading: string; text: string }> {
-  const lines = file.body.split('\n');
-  const sections: Array<{ heading: string; text: string }> = [];
-  let heading = 'body';
-  let current: string[] = [];
-
-  const flush = () => {
-    const text = current.join('\n').trim();
-    if (text.length > 0) sections.push({ heading, text });
-    current = [];
-  };
-
-  for (const line of lines) {
-    if (line.trim().startsWith('## ')) {
-      flush();
-      heading = line.trim().replace(/^##\s+/, '');
-      continue;
-    }
-    current.push(line);
-  }
-  flush();
-
-  if (sections.length === 0) return [{ heading: 'body', text: file.body.trim() }];
-  return sections;
-}
-
-/**
- * The lines of a section, with the ones that say nothing removed.
- *
- * The index is built per line, not per section: a short question ("knee")
- * against a long section of prose scores almost nothing, because the words
- * the user cares about are diluted by everything around them. A line is
- * short enough to be answered.
- */
-function contentLines(text: string): string[] {
-  return text
-    .split('\n')
-    .map((line) => line.replace(/^[-*#>\s]+/, '').trim())
-    .filter((line) => line.length > 0);
-}
-
-/** The first lines of a section, cut to a readable length. */
-function excerptOf(text: string): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  if (flat.length <= EXCERPT_LIMIT) return flat;
-  return `${flat.slice(0, EXCERPT_LIMIT).trimEnd()}…`;
-}
-
-/**
- * A cheap content hash.
- *
- * The memory files are small and bounded, so hashing the body is cheaper
- * than the mistake it prevents: a patch that keeps the size of the file
- * would leave a stale excerpt in the index.
- */
-function hashText(value: string): string {
-  let hash = 2166136261;
-  for (let i = 0; i < value.length; i += 1) {
-    hash ^= value.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(36);
-}
-
 const ok = (output: string): ToolResult => ({ ok: true, output });
 const fail = (error: string, reason?: ToolResult['reason']): ToolResult =>
   reason ? { ok: false, error, reason } : { ok: false, error };
@@ -275,14 +156,12 @@ const fail = (error: string, reason?: ToolResult['reason']): ToolResult =>
 export class MemoryTools {
   readonly state: ToolState;
 
-  /** The embedder, kept so the index and the query agree. */
-  private embedder?: EmbeddingModel;
-  private cachedIndex?: { embedding: EmbeddingIndex; entries: Map<string, IndexEntry> };
-  private cachedFingerprint?: string;
+  /** The one retrieval rule, shared with the planner's pre-digest. */
+  private readonly search: MemorySearch;
 
   constructor(state: ToolState) {
     this.state = state;
-    this.embedder = state.embedder;
+    this.search = new MemorySearch(state.embedder);
   }
 
   /* ---------------- free ---------------- */
@@ -354,30 +233,12 @@ export class MemoryTools {
    */
   searchMemory(query: string, topK = 5): ToolResult {
     if (!query.trim()) return fail('Nothing to search for');
-    // The number of hits is a number of hits. A negative one would ask the
-    // index for everything but the last entry, and a huge one would pull the
-    // whole memory into one answer.
-    const limit = Math.max(1, Math.min(20, Math.floor(topK) || 1));
-    const index = this.index();
-    if (index.entries.size === 0) return ok('Memory is empty.');
-
-    const vector = this.model().embedSync(query);
-    // The candidates are widened, because the word filter runs after the
-    // search: a real hit can sit below a collision that shares no word.
-    const candidates = index.embedding.searchWithVector(vector, limit * 4, SEARCH_THRESHOLD);
-    const hits = candidates
-      .filter((hit) => {
-        const entry = index.entries.get(hit.id);
-        return entry ? sharesWord(query, entry.text) : false;
-      })
-      .slice(0, limit);
+    const hits = this.search.search(this.state.files, query, topK);
     if (hits.length === 0) return ok(`Nothing in memory matches "${query.trim()}".`);
 
     const lines = hits.map((hit) => {
-      const entry = index.entries.get(hit.id);
-      if (!entry) return '';
-      this.state.readPaths.add(entry.path);
-      return `${entry.path} > ${entry.section}\n${entry.excerpt}`;
+      this.state.readPaths.add(hit.path);
+      return `${hit.path} > ${hit.section}\n${hit.text}`;
     });
     return ok(lines.join('\n\n'));
   }
@@ -497,58 +358,13 @@ export class MemoryTools {
     return true;
   }
 
-  /** The embedder the run uses. The local one unless another was given. */
-  private model(): EmbeddingModel {
-    if (!this.embedder) this.embedder = this.state.embedder ?? new HashedEmbeddingModel();
-    return this.embedder;
-  }
-
   /**
-   * The search index over the files, rebuilt when a file changes.
+   * Write a file back after a change.
    *
-   * The fingerprint is the path, the size and a hash of the body of every
-   * file. A patch that changes a line without changing the size still
-   * changes the hash, so the index is rebuilt and never serves a stale
-   * excerpt.
+   * The search index is keyed on the content of the files, so it rebuilds
+   * itself the next time it is asked: a patch that changes a line without
+   * changing the size still changes the hash, so the index is never stale.
    */
-  private index(): { embedding: EmbeddingIndex; entries: Map<string, IndexEntry> } {
-    const fingerprint = this.state.files
-      .map((file) => `${file.path}:${file.size}:${hashText(file.body)}`)
-      .join('|');
-    if (this.cachedIndex && this.cachedFingerprint === fingerprint) return this.cachedIndex;
-
-    const model = this.model();
-    const embedding = new EmbeddingIndex(model);
-    const entries = new Map<string, IndexEntry>();
-
-    for (const file of this.state.files) {
-      const sections = splitSections(file);
-      for (const section of sections) {
-        const lines = contentLines(section.text);
-        // A section with no lines of its own is still worth indexing: its
-        // heading may be the only thing there is.
-        const bodies = lines.length > 0 ? lines : [section.heading];
-        bodies.forEach((line, index) => {
-          const id = `${file.path}#${section.heading}#${index}`;
-          // The heading travels with the line, so a question about a topic
-          // finds the lines under it.
-          const text = `${section.heading} ${line}`;
-          embedding.add(id, model.embedSync(text));
-          entries.set(id, {
-            path: file.path,
-            section: section.heading,
-            excerpt: excerptOf(line),
-            text,
-          });
-        });
-      }
-    }
-
-    this.cachedFingerprint = fingerprint;
-    this.cachedIndex = { embedding, entries };
-    return this.cachedIndex;
-  }
-
   private replaceFile(path: string, body: string): void {
     this.state.files = this.state.files.map((file) =>
       file.path === path

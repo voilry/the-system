@@ -94,20 +94,48 @@ export function byteSize(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
+/**
+ * The description header.
+ *
+ * plan.md 12.3: "Each file starts with a one-line description header, which
+ * is how the map stays accurate." The header lives in the body, so a file
+ * that is read on its own says what it is, and the map is generated from the
+ * same line instead of from a field beside it that can drift.
+ */
+export function descriptionHeader(description: string): string {
+  const text = description.replace(/\s+/g, ' ').trim();
+  // A comment cannot hold a comment end, so the dashes are broken and the
+  // header stays a comment.
+  const safe = text.replace(/-->/g, '-- >');
+  return `<!-- ${safe || 'A note.'} -->`;
+}
+
+/**
+ * The body with its description header at the top.
+ *
+ * A body that already carries a header gets the current one: the header
+ * follows the description, and a file that keeps a stale header is a file
+ * the map and the file disagree about.
+ */
+export function withDescription(body: string, description: string): string {
+  const header = descriptionHeader(description);
+  const lines = body.split('\n');
+  if (lines[0]?.trim().startsWith('<!--')) {
+    return [header, ...lines.slice(1)].join('\n');
+  }
+  return `${header}\n${body}`;
+}
+
 export function makeFile(path: string, description: string, body: string, now: number): MemoryFile {
+  const text = withDescription(body, description);
   return {
     path,
     description,
-    body,
+    body: text,
     updatedAt: new Date(now).toISOString(),
-    size: byteSize(body),
+    size: byteSize(text),
     readOnly: isCoreFile(path),
   };
-}
-
-/** Every file starts with a one-line description header. */
-export function renderFile(file: MemoryFile): string {
-  return `<!-- ${file.description} -->\n${file.body}`;
 }
 
 /**
@@ -199,6 +227,11 @@ export function appendToFile(
  * The section has to exist: code owns the file set, so a section that is not
  * there is a missing file and not something to invent on the spot. The line
  * goes at the end of the section, and the rest of the file is untouched.
+ *
+ * The blank lines at the end of a section are not carried along one by one:
+ * a log that grows one line a day would grow two empty lines with it, and a
+ * file that fills its budget with empty space refuses a line that would have
+ * fitted.
  */
 export function appendToSection(
   file: MemoryFile,
@@ -218,21 +251,30 @@ export function appendToSection(
     }
   }
 
-  // The blank lines at the end of the section stay at the end of the
-  // section, so the new line is not separated from the last one by a wall
-  // of empty space.
-  const tail: string[] = [];
-  while (end > start + 1 && (lines[end - 1] ?? '').trim() === '') {
-    end -= 1;
-    tail.unshift(lines[end] ?? '');
+  // The content of the section, without the empty lines at its end.
+  const content = lines.slice(start + 1, end);
+  while (content.length > 0 && (content[content.length - 1] ?? '').trim() === '') {
+    content.pop();
   }
 
+  // The section that follows keeps one blank line between it and this one,
+  // so the file still reads the way it was written.
+  const after = lines.slice(end);
+  const separator = content.length > 0 && after.length > 0 ? [''] : [];
+
   const next = [
-    ...lines.slice(0, end),
+    ...lines.slice(0, start + 1),
+    ...content,
     addition.trim(),
-    ...tail,
-    ...lines.slice(end),
+    ...separator,
+    ...after,
   ];
+  // The file ends with exactly one newline, whatever it had before.
+  while (next.length > 0 && (next[next.length - 1] ?? '').trim() === '') {
+    next.pop();
+  }
+  next.push('');
+
   const body = next.join('\n');
   if (byteSize(body) > budgetFor(file.path)) {
     return { ok: false, error: `${file.path} would exceed its size budget. Compact it first.` };
@@ -361,8 +403,10 @@ export function migrateMemory(files: MemoryFile[]): MemoryFile[] {
 
   const repaired = files.map((file) => {
     const seed = seeds.find((entry) => entry.path === file.path);
-    if (!seed) return file;
-    const body = addMissingSections(file.body, seed.body);
+    // The header is the first line of the file. A file saved by an older
+    // version has none, so the header is put there on the way in.
+    const headed = withDescription(file.body, file.description);
+    const body = seed ? addMissingSections(headed, seed.body) : headed;
     if (body === file.body) return file;
     return { ...file, body, size: byteSize(body) };
   });

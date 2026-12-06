@@ -11,15 +11,17 @@
  * the world never goes dark.
  */
 
-import type { DayDigest, Plan } from '../engine/types';
+import type { DayDigest, Plan, UsageDigest } from '../engine/types';
 import { effortCapMinutes } from '../engine/overrides';
 import { calibrate } from '../engine/calibration';
+import { USAGE_SIGNAL_RULES } from '../engine/budgets';
+import { similarDayLines, similarDays, type SimilarDay } from '../engine/similarDays';
 import { WeeklyReviewSchema } from '../engine/reviewSchema';
 import { scaleDownPlan, validatePlan, type ValidationContext } from '../engine/validator';
 import { consecutiveNonRestDays, type WorldState } from '../engine/world';
 import { dateKey } from '../engine/timers';
-import { HashedEmbeddingModel, EmbeddingIndex } from '../memory/embeddings';
 import { generateMap, renderSnapshot } from '../memory/map';
+import { MemorySearch, type MemorySnippet } from '../memory/search';
 import type { MemoryFile } from '../memory/files';
 import { recentAnswers } from '../engine/questions';
 import { AIError, completePlan, extractJson, type CompletionResult, type ProviderSettings } from './client';
@@ -61,9 +63,7 @@ export interface PlannerInput {
   /** The digest of the day that was just closed. */
   digest?: DayDigest;
   /** Memory files, used for the map and the pre-digest retrieval. */
-  memory?: { files: Parameters<typeof generateMap>[0]; notes: string[] };
-  /** Past notes for retrieval, with their file paths. */
-  pastNotes?: Array<{ path: string; text: string }>;
+  memory?: { files: MemoryFile[] };
   /**
    * plan.md 6.4 — a mid-day wake. The day is being rewritten, not written
    * for the first time.
@@ -141,20 +141,6 @@ function isWorthRetrying(error: unknown): boolean {
 }
 
 /**
- * The notes the retrieval may draw from.
- *
- * The memory files are the user's own words: the letter, the patterns, the
- * notes to self. They are what the pre-digest searches when the day needs
- * context. `core/` is left out: the frozen prompt is already in the system
- * message, and the rules are not the user's history.
- */
-export function notesFromFiles(files: Parameters<typeof generateMap>[0]): Array<{ path: string; text: string }> {
-  return files
-    .filter((file) => !file.path.startsWith('core/') && file.body.trim().length > 0)
-    .map((file) => ({ path: file.path, text: file.body }));
-}
-
-/**
  * How many identity votes the prompt carries.
  *
  * The file holds every vote the user has cast. The prompt needs the recent
@@ -185,18 +171,55 @@ export function identityVotes(files: MemoryFile[]): string[] {
 }
 
 /**
+ * The notes to self, and how many of them the prompt carries.
+ *
+ * plan.md 12.3: "Every run ends with a line or two in notes to self, so the
+ * next run starts with context without rereading history." The file is
+ * small and the lines are short, so the recent ones are enough.
+ */
+const HANDOFF_PROMPT_LINES = 12;
+
+/**
+ * The handoff the last runs left behind.
+ *
+ * The lines are read in order, oldest first, so the prompt reads like the
+ * story it is: what the last day was, what the last night planned.
+ */
+export function handoffNotes(files: MemoryFile[], limit = HANDOFF_PROMPT_LINES): string[] {
+  const file = files.find((entry) => entry.path === 'scratch/notes-to-self.md');
+  if (!file) return [];
+  return file.body
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('- '))
+    .slice(-Math.max(1, limit))
+    .map((line) => line.slice(2).trim())
+    .filter((line) => line.length > 0);
+}
+
+/**
+ * The retrieval the pre-digest uses.
+ *
+ * One instance, so the index is built once and reused while the files do
+ * not change. The rule itself lives in `MemorySearch`: the tool the AI calls
+ * and the pre-digest the planner runs draw from the same pool, with the
+ * same word gate and the same floor.
+ */
+const retrieval = new MemorySearch();
+
+/**
  * Pre-digest (plan.md 6.3 step 2). On-device helpers tag free text and
  * retrieve the few most relevant past notes. No network, no model.
+ *
+ * The retrieval returns snippets, not files: plan.md 17.1 calls it "the
+ * biggest token saver", and a whole file handed over for one line of it is
+ * the opposite of that.
  */
 export function preDigest(
-  notes: Array<{ path: string; text: string }>,
+  files: MemoryFile[],
   digest: DayDigest | undefined,
   topK = 5,
-): { tags: string[]; notes: Array<{ path: string; text: string }> } {
-  const model = new HashedEmbeddingModel();
-  const index = new EmbeddingIndex(model);
-  for (const note of notes) index.add(note.path, model.embedSync(note.text));
-
+): { tags: string[]; notes: MemorySnippet[] } {
   const freeText = [digest?.debrief?.note, digest?.label, digest?.focus]
     .filter((value): value is string => typeof value === 'string' && value.length > 0)
     .join(' ');
@@ -207,16 +230,32 @@ export function preDigest(
   // the tags are where the code's own reading of the day lives.
   const mood = moodTag(digest?.debrief?.mood);
   if (mood && !tags.includes(mood)) tags.push(mood);
+  // plan.md 6.3 step 2 — the usage patterns are tagged too, against the
+  // same thresholds the signals use. The numbers are code's, so the tag and
+  // the signal cannot disagree about what counts as heavy scrolling.
+  for (const tag of usageTags(digest?.usage)) {
+    if (!tags.includes(tag)) tags.push(tag);
+  }
 
   const query = freeText || (digest ? `${digest.dayType} ${digest.focus}` : '');
-  const hits = query ? index.searchWithVector(model.embedSync(query), topK, 0.05) : [];
+  const notes = query ? retrieval.search(files, query, topK) : [];
 
-  return {
-    tags,
-    notes: hits
-      .map((hit) => notes.find((note) => note.path === hit.id))
-      .filter((note): note is { path: string; text: string } => Boolean(note)),
-  };
+  return { tags, notes };
+}
+
+/**
+ * The tags the usage of the day carries.
+ *
+ * plan.md 6.3 step 2 names "38 min social scroll" as a thing the pre-digest
+ * tags. The thresholds are the ones the signals use, so the tag and the
+ * signal are the same reading of the same number.
+ */
+export function usageTags(usage: UsageDigest | undefined): string[] {
+  if (!usage || !usage.granted) return [];
+  const tags: string[] = [];
+  if (usage.socialMinutes >= USAGE_SIGNAL_RULES.scrollMinutes) tags.push('heavy-scrolling');
+  if (usage.longestIdleMinutes >= USAGE_SIGNAL_RULES.idleMinutes) tags.push('idle');
+  return tags;
 }
 
 const TAG_RULES: Array<{ tag: string; patterns: RegExp }> = [
@@ -339,7 +378,23 @@ export interface PlanningPromptParts {
   map: string;
   snapshot: string;
   digest?: DayDigest;
-  pre: { tags: string[]; notes: Array<{ path: string; text: string }> };
+  pre: { tags: string[]; notes: MemorySnippet[] };
+  /**
+   * plan.md 12.3 — the handoff the last runs left behind.
+   *
+   * The notes to self are what the next run starts from, so they are in the
+   * prompt on their own: a run that read its own history would cost the
+   * same tokens the handoff exists to save.
+   */
+  handoff: string[];
+  /**
+   * plan.md 6.3 step 2 and 17.6 — the past days that look like this one.
+   *
+   * The days that resemble the day that closed are the evidence about what
+   * this user does on a day like this one, and they are worth more to the
+   * planner than the average of the last fortnight.
+   */
+  similar: SimilarDay[];
   profile: unknown;
   /**
    * plan.md 6.3 step 5 and 7.5 — the stats the System invented for this user.
@@ -385,7 +440,32 @@ export function buildPlanningUserPrompt(parts: PlanningPromptParts): string {
     parts.digest ? JSON.stringify(parts.digest, null, 2) : '(none, this is the first plan)',
     ...(parts.pre.tags.length > 0 ? ['', '# On-device tags', parts.pre.tags.join(', ')] : []),
     ...(parts.pre.notes.length > 0
-      ? ['', '# Relevant past notes', ...parts.pre.notes.map((note) => `- ${note.path}: ${note.text}`)]
+      ? [
+          '',
+          '# Relevant past notes',
+          ...parts.pre.notes.map((note) => `- ${note.path} > ${note.section}: ${note.text}`),
+        ]
+      : []),
+    // plan.md 12.3 — the handoff. What the last runs left behind, so this
+    // run starts from that instead of from the whole history.
+    ...(parts.handoff.length > 0
+      ? [
+          '',
+          '# Handoff from the last runs',
+          'What the previous runs left for you. Continue from here.',
+          ...parts.handoff.map((line) => `- ${line}`),
+        ]
+      : []),
+    // plan.md 6.3 step 2 and 17.6 — the days that look like the one that
+    // closed. They are the evidence about what this user does on a day like
+    // this one.
+    ...(parts.similar.length > 0
+      ? [
+          '',
+          '# Days like this one',
+          'Past days that looked like the one that closed. What came of them is evidence.',
+          ...similarDayLines(parts.similar),
+        ]
       : []),
     '',
     '# Profile',
@@ -502,7 +582,12 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     ...(state.settings.override ? { override: state.settings.override } : {}),
   });
 
-  const pre = preDigest(input.pastNotes ?? notesFromFiles(input.memory?.files ?? []), input.digest);
+  const pre = preDigest(input.memory?.files ?? [], input.digest);
+  const handoff = handoffNotes(input.memory?.files ?? []);
+  // plan.md 6.3 step 2 — the days that look like the one that closed. The
+  // day being planned is not known yet, so the last day is what the planner
+  // knows the shape of.
+  const similar = similarDays(state.history, input.digest ?? state.history[state.history.length - 1]);
   const recentTitles = state.history.flatMap((entry) => entry.quests.map((quest) => quest.title));
   // The dungeons that ran recently. The anti-repetition rejects a repeat,
   // so the model is told which ones those are.
@@ -555,6 +640,8 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     snapshot,
     ...(input.digest ? { digest: input.digest } : {}),
     pre,
+    handoff,
+    similar,
     profile: state.profile,
     stats: state.stats.map((stat) => ({
       name: stat.name,

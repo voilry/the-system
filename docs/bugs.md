@@ -517,6 +517,19 @@ the history survives context loss.*
 | B-501 | engine/world | The chain shut with no reason on the screen | Fixed |
 | B-502 | engine/validator | The scaled-down fallback kept the chain's full reward | Fixed |
 | B-503 | engine/validator | The window rule refused a window that wraps past midnight | Fixed |
+| B-504 | ai/planner | The pre-digest handed whole files to the planner, not snippets | Fixed |
+| B-505 | ai/planner | The planner and the tool had two retrieval rules, and they disagreed | Fixed |
+| B-506 | memory/search | The raw archive competed with the summary in the retrieval | Fixed |
+| B-507 | memory/search | The frozen core competed with the user's memory in the retrieval | Fixed |
+| B-508 | ai/planner | The handoff notes were written but never read | Fixed |
+| B-509 | memory/journal | The handoff line carried no context | Fixed |
+| B-510 | memory/journal | A planning run left no handoff at all | Fixed |
+| B-511 | memory/journal | A log line was written at the end of the file, outside its section | Fixed |
+| B-512 | memory/files | Appending to a section grew two empty lines for every line | Fixed |
+| B-513 | memory/files | The description header was stored beside the body, not in it | Fixed |
+| B-514 | ai/planner | The usage patterns of the day were never tagged | Fixed |
+| B-515 | ai/planner | The planner never saw a similar past day | Fixed |
+| B-516 | memory/journal | A full log dropped from sixty lines to five | Fixed |
 
 ---
 
@@ -12726,3 +12739,308 @@ validator and the engine agree on what a window is.
 **Verification.** `tests/validator.test.ts` — "the chain has to be a chain"
 accepts a window that wraps past midnight. `tests/dungeon.test.ts` — "the
 window of the chain" reads a window that wraps past midnight.
+
+## B-504 — The pre-digest handed whole files to the planner, not snippets
+
+**File:** `src/ai/planner.ts`, `src/memory/search.ts`
+**Status:** Fixed
+
+**Symptom.** The nightly prompt carried whole memory files under "Relevant
+past notes". A file of 1,400 characters was handed over for the one line in
+it that matched the day. plan.md 17.1 calls the snippet retrieval "the
+biggest token saver", and the pre-digest was doing the opposite of it.
+
+**Root cause.** The pre-digest indexed one entry per *file* and returned the
+whole body of the entry that won. The tool the AI calls indexed one entry
+per *line* and returned the line. Two retrieval systems, two shapes, and the
+one that cost the most was the one the planner used on every single night.
+
+**Fix.** The retrieval is now one module, `src/memory/search.ts`, and both
+callers use it. It indexes per line, and a hit is a line: the path, the
+section and the text of it, cut to a readable length. The pre-digest returns
+snippets and the prompt prints them as `path > section: text`.
+
+**Verification.** `tests/memory.test.ts` — "the pre-digest" — "returns a
+snippet, not a whole file" writes three lines into one section and asserts
+that the hit names one of them and not the two around it.
+
+## B-505 — The planner and the tool had two retrieval rules, and they disagreed
+
+**File:** `src/ai/planner.ts`, `src/memory/tools.ts`
+**Status:** Fixed
+
+**Symptom.** The tool the AI calls dropped a hit that shared no word with
+the question, because the local embedder finds similarity by hashing words
+and two short texts can land close by accident. The pre-digest had no such
+gate and a lower floor, so the planner was handed collisions that the tool
+would have refused. The same question, asked of the same memory, gave two
+different answers.
+
+**Root cause.** The rule was written twice. The second copy was made for the
+planner and left the word gate behind, so the two drifted the moment one of
+them was touched.
+
+**Fix.** One rule, one module. `MemorySearch` owns the floor (0.1), the word
+gate, the pool and the per-line index; the tool and the pre-digest both call
+it. There is no second copy to drift.
+
+**Verification.** `tests/memory.test.ts` — "the tool layer" — "says when
+nothing in memory matches" asserts the floor and the gate together: a query
+that shares no word with anything finds nothing.
+
+## B-506 — The raw archive competed with the summary in the retrieval
+
+**File:** `src/memory/search.ts`
+**Status:** Fixed
+
+**Symptom.** A probe over a seeded memory showed `quests/archive.md` — 1,410
+characters of raw history — retrieved ahead of `quests/history-summary.md`,
+which was 56 characters long and said the same thing in one line. The raw
+archive won the search because a wall of raw lines always looks closer to a
+question than the short answer does.
+
+**Root cause.** The archive was in the pool. plan.md 12.3 is explicit:
+"Raw history lives in the archive and is almost never opened. The AI reads
+summaries." Nothing enforced it, so the retrieval was free to open it.
+
+**Fix.** The archive is not part of the retrieval pool. The AI can still read
+it on purpose, with `readFile`, the way the plan says it may — but a
+similarity search is not a decision to open it.
+
+**Verification.** `tests/memory.test.ts` — "the pre-digest" — "does not draw
+from the raw archive" puts the matching words in the archive and asserts
+that no hit comes from it.
+
+## B-507 — The frozen core competed with the user's memory in the retrieval
+
+**File:** `src/memory/search.ts`
+**Status:** Fixed
+
+**Symptom.** The tool's search answered "reported injury training" out of
+`core/rules.md` — the frozen safety rules. The pre-digest had always left
+`core/` out, with the reason that the frozen prompt is already in the system
+message and the rules are not the user's history. The tool did not, so the
+model's own instructions came back as if they were a past note.
+
+**Root cause.** The same rule was written twice and only one of the copies
+had the exclusion.
+
+**Fix.** `core/` is out of the pool for both callers, and the reason is
+written down in `isRetrievalSource`. The rules are still readable on
+purpose: `readFile('core/rules.md')` still works.
+
+**Verification.** `tests/memory.test.ts` — "the tool layer" — "does not
+search the frozen core" asks for the words of the safety floor and asserts
+that nothing comes back.
+
+## B-508 — The handoff notes were written but never read
+
+**File:** `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md 12.3: "Every run ends with a line or two in notes to
+self, so the next run starts with context without rereading history." The
+app wrote the lines — the day close, the weekly review, the Awakening all
+wrote them — and no prompt ever read them. The file grew for months and the
+planner never saw a word of it.
+
+**Root cause.** Nothing read `scratch/notes-to-self.md`. The retrieval could
+have found it, but the pre-digest searched for the day's words, and a handoff
+line about a day that closed three weeks ago does not match today's debrief.
+
+**Fix.** The handoff is read on its own and carried in the prompt under its
+own heading: `handoffNotes` reads the recent lines of the notes to self, and
+`buildPlanningUserPrompt` prints them under "# Handoff from the last runs".
+
+**Verification.** `tests/planner.test.ts` — "carries the handoff the last
+runs left behind" writes a note into the file and asserts that the prompt
+the model receives carries it. `tests/memory.test.ts` — "the handoff" — "reads
+the notes the last runs left behind" covers the reader itself.
+
+## B-509 — The handoff line carried no context
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** The handoff the day close wrote was `- 2026-01-01: closed with
+1 done`. A count the summary already holds, about a day the summary already
+describes. It was a note that carried nothing.
+
+**Root cause.** The line was written from the cheapest field on the digest.
+
+**Fix.** The line says what happened: the focus of the day, what was
+cleared, what was dropped, the mood the user tapped and what they wrote
+about it. That is the context the next run cannot get anywhere else, and it
+is the context plan.md 12.3 asks the note to carry.
+
+**Verification.** `tests/memory.test.ts` — "the handoff" — "is written when a
+day closes" asserts the focus, the cleared quest, the dropped quest, the
+mood and the user's own words are all in the line.
+
+## B-510 — A planning run left no handoff at all
+
+**File:** `src/memory/journal.ts`, `src/state/store.tsx`, `src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** Only the day close and the weekly review wrote to the notes to
+self. A planning run — the one that wrote the day — left nothing behind, so
+the handoff file was a diary of what happened rather than of what was
+decided. The next run could not see that the day before it had been planned
+for a reason.
+
+**Root cause.** The handoff was written where a writer happened to be, not
+where a run ends. plan.md 6.3 step 5 puts the handoff at the end of the
+planning run, and the planning run had no writer.
+
+**Fix.** `journalPlan` writes the handoff of a plan that landed: the day,
+how many quests it holds, the focus and the plan's own decision. The store
+writes it after a plan goes into the book — the model's plan, the starter
+plan and the mid-day rewrite — and the background worker writes it after
+the night plan. A day that already had a plan is not handed off twice.
+
+**Verification.** `tests/memory.test.ts` — "the handoff" — "is written when a
+plan lands" asserts the line exists, names the day and says what was
+planned.
+
+## B-511 — A log line was written at the end of the file, outside its section
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** Every log the app writes — the history summary, the archive,
+the events, the decisions, the notes to self — was appended with
+`writeNote`, which appends to the end of the *file*. Every one of those
+files holds exactly one section today, so the line landed inside it by
+accident. The day a file grew a second section, every new line would land
+outside the section it belongs to, and the section read could not find it:
+the record of the day would exist in the file and nowhere else.
+
+**Root cause.** The journal had one writer and it wrote at the end of the
+file, because that was the writer it had.
+
+**Fix.** The journal writes into the section the log is named after. The
+section and the line count live in one table, and the write goes through
+`appendToSection`. A file without the section still takes the line at the
+end, so a record is never dropped for a missing heading.
+
+**Verification.** `tests/memory.test.ts` — "the logs" — "writes the line into
+the section the log is named after" appends to the first section of a file
+with two and asserts that the second one is untouched.
+
+## B-512 — Appending to a section grew two empty lines for every line
+
+**File:** `src/memory/files.ts`
+**Status:** Fixed
+
+**Symptom.** `appendToSection` moved the blank lines at the end of a section
+to after the new line, one by one. A file that ended with a newline had one
+empty line there; the next append made two, and the one after that made
+three. A log that grew a line a day filled its budget with empty space and
+then refused the lines that would have fitted.
+
+**Root cause.** The blank lines were carried along instead of normalised.
+
+**Fix.** The section keeps one blank line before the section that follows
+it, and the file ends with exactly one newline whatever it had before. The
+empty lines are not carried along one by one.
+
+**Verification.** `tests/memory.test.ts` — "the logs" — "does not pile up
+empty lines" appends twice and asserts that the file holds one empty line
+and both records.
+
+## B-513 — The description header was stored beside the body, not in it
+
+**File:** `src/memory/files.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md 12.3: "Each file starts with a one-line description
+header, which is how the map stays accurate." The description was a field
+beside the body, and `renderFile` — the function that would have put the
+header in — was never called by anything. The AI read a file and saw a body
+with no indication of what it was, and the header and the body could drift
+apart without anything noticing.
+
+**Root cause.** The header was a rendering step that was never wired into
+the writing step.
+
+**Fix.** The header is the first line of the body. `makeFile` puts it there
+and keeps it in step with the description, `migrateMemory` puts it on the
+files an older version saved, and the search index leaves it out — it is the
+header of every file, so it would match every query.
+
+**Verification.** `tests/memory.test.ts` — "memory files" — "starts every
+file with its description header" and "puts the header on a file saved by an
+older version".
+
+## B-514 — The usage patterns of the day were never tagged
+
+**File:** `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md 6.3 step 2: the pre-digest tags free text *and usage
+patterns* ("38 min social scroll"). Only the free text was tagged. The
+numbers were in the digest, but the tag that says what kind of day it was
+never existed, so a day of heavy scrolling and a day of a long walk looked
+the same to everything downstream.
+
+**Root cause.** The usage half of the rule was never written.
+
+**Fix.** `usageTags` reads the usage digest and tags it against
+`USAGE_SIGNAL_RULES` — the same thresholds the signals use, so the tag and
+the signal cannot disagree about what counts as heavy scrolling. A usage
+digest that was not granted carries no tag.
+
+**Verification.** `tests/memory.test.ts` — "the pre-digest" — "tags the usage
+patterns of the day" and "tags nothing when the user did not share the
+usage".
+
+## B-515 — The planner never saw a similar past day
+
+**File:** `src/engine/similarDays.ts`, `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md 6.3 step 2 asks the pre-digest for "the few most
+relevant past notes *and similar past days*", and 17.6 calls similar past
+days "the evidence to sharpen prediction versus actual". The planner saw one
+day — the one that had just closed — and a fortnight of averages. The day
+the user cleared a run before work, and the day they dropped the same run
+for no reason, were both invisible.
+
+**Root cause.** The feature was never written. The calibration scores the
+days in aggregate, and the pre-digest searched the files, and neither of
+those is "the days that look like this one".
+
+**Fix.** `similarDays` finds the past days that look like the day that
+closed — the words of the focus and the titles of the quests, with the need
+and the kind of day as the rest of the score — and the prompt carries them
+under "# Days like this one". The line says what the day was and what came
+of it; the model decides what it means.
+
+**Verification.** `tests/similarDays.test.ts` covers the finder. `tests/planner.test.ts` — "carries the days that look like the one that closed" — asserts that the prompt the model receives names the day.
+
+`tests/codex.test.ts` — "carries the days that look like the one that closed"
+covers the prompt builder on its own.
+
+## B-516 — A full log dropped from sixty lines to five
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** When a log filled its budget, the first trim measured the room
+without the new line, so the line still did not fit and the second trim cut
+the log to five lines. The notes to self, the summary and the events all
+kept sixty lines and then fell to five the first time they were full: most
+of the history was gone in one write.
+
+**Root cause.** The room was measured against the file, not against the file
+plus the line that was being written. The write could never succeed after
+the first trim, so the second trim always ran.
+
+**Fix.** The room is measured with the new line already in it, so the line
+that is being written is the line that survives and the log keeps its sixty
+lines. The second trim is still there for the file that will not fit even
+after the first one.
+
+**Verification.** `tests/memory.test.ts` — "the logs" covers the write into
+the section; the trim path is the same write the day close makes sixty
+times.

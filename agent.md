@@ -155,6 +155,7 @@ Every file, with a one-line purpose.
 | `src/engine/market.ts` | Prices and purchases: the price bounds and the purse. What a bought item *does* belongs to the world, because an item can change the day, the quests and the collection — not just the purse. |
 | `src/engine/digest.ts` | The day digest compiled for the planner. It carries the need the day served and the need each quest served, so the weekly review can check the balance of the needs (plan.md 10.4), and the dungeon theme, so the anti-repetition can compare the chain (plan.md 17). It also reads a stored day back: a day written by an older build is repaired, not dropped. |
 | `src/engine/calibration.ts` | Scores the last fourteen closed days against the mode's target and writes the verdict the planner reads. |
+| `src/engine/similarDays.ts` | The past days that look like the day that closed (plan.md 6.3 step 2, 17.6): the words of the focus and the titles of the quests, with the need and the kind of day as the rest of the score. Pure, so the evidence the planner reads can be held by a test. |
 | `src/engine/taper.ts` | The world phases and the fading of the game layer (plan.md 9.6, 10.7). |
 | `src/engine/reviewSchema.ts` | The shapes the weekly review and the Awakening hand back, with the bounds code owns (plan.md 10.1, 10.6, 13, 17). Both answers have to carry something: an empty answer is a call that did not happen, not a review that learned nothing. |
 | `src/engine/starterPlan.ts` | The locally authored plan used when no model is reachable. It honours the override: a light day, no question card where the override holds the questions back, and no stake where the stake is voided. Its chain is ranked where the user stands, so the letter beside the chain's name means what it says on the first day as well as on the hundredth. |
@@ -169,7 +170,7 @@ Every file, with a one-line purpose.
 | `src/ai/personas.ts` | The three persona style guides. |
 | `src/ai/client.ts` | OpenAI-compatible client, JSON extraction, and the rule for when there is a model to talk to. The deadline covers the whole exchange, and a call that was cancelled before it started does not start. The request is sent in the shape the provider takes: a refusal that names a parameter buys one more shape, inside the same deadline. |
 | `src/ai/providerCompat.ts` | What a provider will accept, away from the network: the endpoint as the user typed it, the refusal it sent back, what the app learned about it, which hosts are the user's own, and whether the connection is encrypted. The rules are pure, so they are tested without a server. |
-| `src/ai/planner.ts` | The nightly planning flow: pre-digest, prompt, validate, retry, fallback. The prompt is a pure function of its parts, so it can be read in a test. The two-day plan set. The mid-day rewrite, which carries the reason it happened. The weekly review. The on-device tags, including the mood the user tapped. The override is applied to the day it was set on: a plan for tomorrow is written without it. The prompt carries the stats the System invented, and the dungeon that ran recently, so the day is written from the progress that came before it. The votes the user has cast are in it too, so the model writes the next day in the same story. |
+| `src/ai/planner.ts` | The nightly planning flow: pre-digest, prompt, validate, retry, fallback. The prompt is a pure function of its parts, so it can be read in a test. The two-day plan set. The mid-day rewrite, which carries the reason it happened. The weekly review. The on-device tags, including the mood the user tapped and the usage patterns of the day. The override is applied to the day it was set on: a plan for tomorrow is written without it. The prompt carries the stats the System invented, and the dungeon that ran recently, so the day is written from the progress that came before it. The votes the user has cast are in it too, so the model writes the next day in the same story. The handoff the last runs left behind is in it, and the past days that look like the one that closed: the two are what lets a run start from the last run instead of from the whole history. |
 | `src/ai/awakening.ts` | The awakening distillation: one call that reads the letter and writes down the profile, the needs map and the first stats. |
 | `src/ai/prompts/frozen.ts` | The frozen system prompt and the safety floor block. The tool contract is written out of the tool layer's own list, so the prompt and the app cannot disagree about what the model may do. |
 | `src/ai/prompts/tasks.ts` | The nightly planning, weekly review and awakening task prompts. Every shape the schema accepts is taught here, and every number comes from the engine's own table. The chain's entry condition is taught as the condition object the schema takes, and the prompt says where the user stands, so the rank the model writes is the rank the validator allows. |
@@ -178,10 +179,11 @@ Every file, with a one-line purpose.
 
 | Path | Purpose |
 |---|---|
-| `src/memory/files.ts` | File model, size budgets, section reads, patch writes, the seed folder, the repair that reads the stored files back, and the migration that adds a file a later version introduced — and a section one later version introduced inside a file that already exists. `user/identity.md` holds the votes the user's cleared quests cast. |
+| `src/memory/files.ts` | File model, size budgets, section reads, patch writes, the seed folder, the repair that reads the stored files back, and the migration that adds a file a later version introduced — and a section one later version introduced inside a file that already exists. Every file starts with its one-line description header (plan.md 12.3), so a file that is read on its own says what it is, and the header is kept in step with the description. `user/identity.md` holds the votes the user's cleared quests cast. |
 | `src/memory/map.ts` | The regenerated MAP and the tiny state snapshot. |
+| `src/memory/search.ts` | The one retrieval rule: the tool the AI calls and the pre-digest the planner runs draw from the same pool, with the same floor and the same word gate. A hit is a line, not a file (plan.md 17.1). The raw archive and the frozen core are out of the pool: the archive is what the summary stands for, and the rules are already in the frozen prompt. |
 | `src/memory/tools.ts` | The tool layer with permission tiers, budgets and read-before-write. The gated tier spends the live day's ledger, and a cooldown it hands out is armed in its own ledger. The free tier can search the memory by meaning. `TOOL_CONTRACT` is the contract the frozen prompt writes out, so the prompt cannot name a tool the app does not have. |
-| `src/memory/journal.ts` | Folds a closed day, the live world, the profile, the needs map, the stats, the lore, a question answer, a Gate pull and a weekly review into the memory files. The logs roll over instead of filling up: every log the app writes on its own is trimmed so the newest line always goes in. The identity votes of the cleared quests go into `user/identity.md`. The titles and the class have one writer — `journalTitles` — so a title from the Awakening, from a weekly review and from a finished set all land in the same place. |
+| `src/memory/journal.ts` | Folds a closed day, the live world, the profile, the needs map, the stats, the lore, a question answer, a Gate pull and a weekly review into the memory files. The logs roll over instead of filling up: every log the app writes on its own is trimmed so the newest line always goes in, and the line goes into the section the log is named after. The handoff is written twice: the day close writes what happened, and a planning run writes the day it planned and the reason — so the next run starts from there (plan.md 12.3). The identity votes of the cleared quests go into `user/identity.md`. The titles and the class have one writer — `journalTitles` — so a title from the Awakening, from a weekly review and from a finished set all land in the same place. |
 | `src/memory/embeddings.ts` | The embedder, the cosine index and the rebuildable sidecar. The search can look inside a known set of ids. |
 | `src/memory/compact.ts` | Memory compaction: merges near-duplicate observations and trims the logs that would otherwise fill. |
 
@@ -273,7 +275,8 @@ Every file, with a one-line purpose.
 | `tests/dungeon.test.ts` | The chain: its window, its entry condition, its rank and its reward — the fields plan.md 7.2 gives the chain and the engine now runs. |
 | `tests/gates.test.ts` | Odds, pity, duplicates, the rarity fallback, the guaranteed pull, the pool merge, market purchases and price bounds. |
 | `tests/timers.test.ts` | Quiet hours measured to the minute, expiry, the awake time left, date and week keys, the plan window, the digest. |
-| `tests/memory.test.ts` | Files, the map, the tool tiers, embeddings, the pre-digest, the plan answer and the journal. |
+| `src/memory.test.ts` | Files, the map, the tool tiers, embeddings, the pre-digest, the handoff, the logs and the journal. |
+| `tests/similarDays.test.ts` | The past days that look like the one that closed: the finder, the floor, and the line the prompt carries. |
 | `tests/selectors.test.ts` | The view models: the current plan, the next plan, the Space line, the close state. |
 | `tests/awakening.test.ts` | The awakening distillation: the profile, the needs map, the stats, the titles and their bounds. |
 | `tests/sealed.test.ts` | The sealed quests: the reveal, the lifecycle, the payout, the stakes and the merge of a rewritten day. |
@@ -356,8 +359,8 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 5.5 Missed days and return flow | done | `markMissedDays`, `app/return.tsx`, one planning call with `days_missed`. A day that was never opened is missed even when a plan was written for it, because a written plan does not open the day. A day closed in the past does not plan for a day in the past: the next day the user can live is today. **Pass 40 held the streak to the days.** A day closed after a later day was already missed does not raise the streak — the miss broke it, and a close cannot give it back — while a miss a streak shield absorbed leaves the streak standing, which is what the shield bought. |
 | 6.1 What a plan contains | done | Every field is in `src/engine/types.ts` and the zod schema. **Pass 37 held the two together.** The schema and the types now agree field for field, and the compiler says so: a field the model can write and the engine cannot read is a field that means nothing, and a field the engine reads and the model cannot write is a mark the app owns. The marks the app owns — the plan's state, the fallback flag, the moment the day was amended, the reveal mark, the mark that says a market item was bought — are not in the schema, so the model cannot set them. **Pass 41 found the last field that meant nothing.** The chain's entry condition was a line of prose in the schema and a sentence in the prompt; it is a condition object now, the shape the engine runs, and a chain that waits for a quest that does not exist is refused. |
 | 6.2 Plan length | done | `settings.planLengthDays` is a user setting (one or two days). The planner asks for one or two days, the answer carries a list, and the second day waits for its date. The days are matched by the date each plan claims, and a day the model did not write is filled in by the starter plan, so the book always holds every day of the request — in the app and in the background worker alike, because one function fills the window for both. Two days can sit in the book at once, so their ids are kept apart by `src/engine/planIds.ts`, and the book itself is `src/engine/planBook.ts`. **Pass 36 held the calls.** One model call at a time, and one call per day: the tick asks for today's plan every thirty seconds, and a request for a day that is already being written joins that call instead of queueing a second one, so a slow model cannot make the queue grow faster than it drains. **Deviation** — logged in section 5. |
-| 6.3 The nightly planning flow | done | Digest → pre-digest → prompt → validate → retry → fallback, in `src/ai/planner.ts`. The digest names every quest the day held, sealed content included. The plan carries the decision line and the journal writes it into `ops/decisions-log.md`. The warnings the validator raised on the last plan travel with the world and are handed to the next prompt. The prompt teaches every market effect shape the schema accepts, so a stock the code can honour survives the night, and every contingency effect the engine runs. The days are matched by the date the plan claims, not by the position of the answer, and the retry prompt carries the errors of the attempt it is fixing. The stats the System invented are in the prompt, with the evidence that moves them, and the dungeons that ran recently are in it, so the model writes the day from the progress that came before it. |
-| 6.3b If the planning call fails | done | `scaleDownPlan` runs the lighter version of the previous plan; `buildStarterPlan` covers the first run. The fallback carries the average of its own quest predictions and the stakes of the mode it is built for, so it passes the validator it exists to satisfy: the target follows the timer, the scale factor follows the effort cap of the day it runs in, and the sealed content is scaled and reserved with it. A mid-day rewrite has no fallback: the day stays as it is. **Pass 37 kept the old day out of the new one.** The fallback is a new plan for a new day, so it does not inherit the marks of the day it was built from: the reveal mark and the amended mark are dropped, and a fallback day shows its reveal like any other day. |
+| 6.3 The nightly planning flow | done | Digest → pre-digest → prompt → validate → retry → fallback, in `src/ai/planner.ts`. The digest names every quest the day held, sealed content included. The plan carries the decision line and the journal writes it into `ops/decisions-log.md`. The warnings the validator raised on the last plan travel with the world and are handed to the next prompt. The prompt teaches every market effect shape the schema accepts, so a stock the code can honour survives the night, and every contingency effect the engine runs. The days are matched by the date the plan claims, not by the position of the answer, and the retry prompt carries the errors of the attempt it is fixing. The stats the System invented are in the prompt, with the evidence that moves them, and the dungeons that ran recently are in it, so the model writes the day from the progress that came before it. **Pass 42 gave the step its two halves.** The pre-digest retrieves snippets and not whole files, out of one pool the tool the AI calls also uses, and the usage patterns of the day are tagged against the thresholds the signals use. The prompt carries the handoff the last runs left behind and the past days that look like the one that closed: the two are what lets a run start from the last run instead of from the whole history. |
+| 6.3b If the planning call fails | done | `scaleDownPlan` runs the lighter version of the previous plan; `buildStarterPlan` covers the first run. The fallback carries the average of its own quest predictions and the stakes of the mode it is built for, so it passes the validator it exists to satisfy: the target follows the timer, the scale factor follows the effort cap of the day it runs in, and the sealed content is scaled and reserved with it. A mid-day rewrite has no fallback: the day stays as it is. **Pass 37 kept the old day out of the new one.** The fallback is a new plan for a new day, so it does not inherit the marks of the day it was built from: the reveal mark and the amended mark are dropped, and a fallback day shows its reveal like any other day. **Pass 42 left a trace of it.** A day that ran as a fallback says so in the handoff, so the next run knows the day before it was not the model's own plan. |
 | 6.4 Mid-day AI wakes | done | The plan's wake triggers are evaluated by the same condition evaluator the contingency rules use. A trigger rewrites the rest of the day once, inside the budget, and the plan becomes `amended`. The user can also wake the System by setting an override. **Pass 35 held the rewrite.** The rewrite is namespaced against the book, so it cannot write its quests over another day's quests; it spends the day's own wake budget, so the third rewrite of a day is refused by the engine and not only by the screen; and it never asks a card the user already skipped. |
 | 6.5 Random-time behaviour | done | Sealed events carry a window; code rolls the exact moment inside it. |
 | 7.1 Quests | done | Full anatomy, eight states, two timer kinds, quiet-hour pausing, three verification methods. A finish-by quest shows its deadline, not its length, and the two-minute version has its own two-minute clock. A quest can be dodged: the quest screen offers the way out of a quest without doing it, the stakes are on the screen first, and the engine records what the dodge actually cost. The price of a dodge is one number, owned by the engine: what the mode takes of the written stake, raised by the dodges so far. The celebration shows what the quest actually paid, after the roll and the boost. The quiet hours are measured against the span and not to the hour, so a window that starts inside the night gets exactly the minutes it was promised, and the time left on the screen is the awake time that is left. **Pass 37 gave the identity vote a home.** Every quest carries one, and it was written every night and dropped: the digest keeps it now, the journal writes the cleared quests' votes into `user/identity.md`, and the next prompt carries them, so the votes continue the same story. The sealed flag that nothing read is gone from the schema and from the type: the runtime's `sealed` is the one that is real. **Pass 40 gave each clock its own day.** A "finish by" deadline belongs to the quest's own day, so a quest accepted after its deadline is over rather than on the clock into tomorrow, and the run carries the kind of clock it is on, so the two-minute version's two awake minutes are counted on the two-minute clock rather than on the clock the plan wrote. |
@@ -381,7 +384,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 10.6 The weekly review | done | `runWeeklyReview` in `src/ai/planner.ts`, wired into the store: it runs once a week, `applyWeeklyReview` owns the limits and `journalReview` writes the result down. The review is given the week's digests and the memory files, because "reviews which quest types and timings worked" needs the evidence. The review's own record is written the way the day's is written: the log makes room first, and the patterns are merged and cut down rather than dropped when they do not fit. A review that never reached the model does not consume the week, and a review that carries nothing is a failed call rather than a week spent on an empty answer. |
 | 10.7 World phases | done | `phaseForDays` and the taper multipliers in `src/engine/taper.ts`. The phase is written into the profile when a day goes live, when a day closes and when a day is missed. |
 | 11. The self-improvement foundation | done | Goals plus feedback, self-monitoring, cues, two-minute versions, identity votes, calibrated difficulty. |
-| 12. The brain: memory and files | done | Folders, file budgets, MAP, section reads, patch writes, handoff notes, read-before-write, read-only `core/`. A patch replaces the whole section, so what is written can be read back, and the logs roll over instead of filling up and dropping a closed day — every log the app writes on its own is trimmed so the newest line always goes in, the pattern file included. `src/memory/compact.ts` merges near-duplicate observations and trims the logs. A path that walks out of the memory is refused at the tool level, so the model cannot write outside the folders the brain is made of. The world bible is written: the stats, the sets, the classes and titles, and the lore are on their pages, and the migration adds a section a later version introduced to a file that already exists. **Pass 39 made the bible hold.** The bible exists to prevent renaming, forgetting and contradiction, so a set the AI named is not renamed by a later review, and a set's size only grows. |
+| 12. The brain: memory and files | done | Folders, file budgets, MAP, section reads, patch writes, handoff notes, read-before-write, read-only `core/`. A patch replaces the whole section, so what is written can be read back, and the logs roll over instead of filling up and dropping a closed day — every log the app writes on its own is trimmed so the newest line always goes in, the pattern file included. `src/memory/compact.ts` merges near-duplicate observations and trims the logs. A path that walks out of the memory is refused at the tool level, so the model cannot write outside the folders the brain is made of. The world bible is written: the stats, the sets, the classes and titles, and the lore are on their pages, and the migration adds a section a later version introduced to a file that already exists. **Pass 39 made the bible hold.** The bible exists to prevent renaming, forgetting and contradiction, so a set the AI named is not renamed by a later review, and a set's size only grows. **Pass 42 made the notes worth writing.** The handoff was written and never read; it is read now and carried in the prompt, the line carries what happened instead of a count, and a planning run writes one too. Every file starts with its one-line description header, as the section asks, so a file read on its own says what it is. A log line goes into the section the log is named after, and a full log keeps its sixty lines instead of falling to five. |
 | 13. Frozen versus free | done | The frozen list is enforced in code: bounds, odds, states, budgets, safety floor, tool tiers. A mid-day rewrite cannot push the day over the interrupt or question budget. A rule the engine cannot run is not in the schema, and a number the prompt teaches comes from the engine's own table. |
 | 14.1 Signals | done | Every signal type has a producer now, and the day's signals are written into `ops/events.md` when the day closes. The app opening, the health summary, the review coming due and the user's own note are recorded with a reason for the run; `idle_detected` and `scroll_threshold_hit` are computed by code from the usage, once, at the crossing. **Pass 40 gave the signals the caller's clock.** The engine stamps an event with the time the call that caused it carried, so an event is filed under the day it happened in even when the call that closed the day started the minute before. |
 | 14.2 States | done | All state enums match the document. The user overrides exist and the System respects them: the stakes are void, the interrupts and questions are held back, the notices stop and the planner writes a lighter day — and the engine holds the lighter day to the same cap it teaches, the local starter plan honours it too, and an override shapes the day it was set on rather than the day after it. The review and the Awakening have schemas, so an answer that breaks the bounds is a failed call rather than a broken world. |
@@ -392,13 +395,13 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 16.2 The AI stack | done | OpenAI-compatible endpoint, JSON-schema mode, caching of the frozen prompt, one call per day. A model on the user's own machine needs no key, so "is there a model" and "is there an API key" are two questions. The call has a deadline that covers the whole exchange, headers and body alike: a provider that answers and then goes quiet is given up on at ninety seconds. A call that was cancelled before it started does not start. A mid-day rewrite carries the reason it happened, so the model writes the day around what changed instead of guessing. The mode is used where the provider supports it: a refusal that names the token field, the structured-output mode or the temperature buys one more shape, inside the same deadline, and the lesson is kept for the session. The endpoint is read as the user wrote it, scheme and all. |
 | 16.3 Small on-device models as stagehands | deviated | The pre-digest uses a deterministic local hashing embedder, not a learned small model. It is offline and free, but it is not a MiniLM. Logged in section 5. |
 | 16.4 Privacy | done | Digests only, on-device usage summaries, explicit signal toggles. The usage digest is read when the app comes back to the foreground and only when the user shared the signal; nothing is collected in the background, and no app list ever crosses the bridge. Turning the signal off takes the numbers the app already read with it. **Pass 33 held the promise down.** The backup is off, so the letter, the goals and the days stay on the phone that holds them; the key lives in the secure store and the plain copy an older build left in the app's files is thrown away; a remote endpoint has to be https, and the bearer token never goes on a plain connection; the Settings screen names the host the day goes to; the notices are private, so the lock screen shows the app's name and not the System's line. |
-| 17. Embeddings | deviated | The full embedding pipeline exists (index, cosine search, rebuildable sidecar) but ships a hashed bag-of-words model instead of a downloaded ONNX MiniLM. The search works off it: the index is per line, the fingerprint is a hash of the body, and a hit has to share a word with the question. Logged in section 5. The anti-repetition this section describes is complete: the quest and the dungeon are both embedded, and code rejects a new one that is too close to a recent one. |
+| 17. Embeddings | deviated | The full embedding pipeline exists (index, cosine search, rebuildable sidecar) but ships a hashed bag-of-words model instead of a downloaded ONNX MiniLM. The search works off it: the index is per line, the fingerprint is a hash of the body, and a hit has to share a word with the question. Logged in section 5. The anti-repetition this section describes is complete: the quest and the dungeon are both embedded, and code rejects a new one that is too close to a recent one. **Pass 42 made the first item mean what it says.** "Gets 5 snippets instead of whole files" is what the planner gets now, and what the tool gets: one retrieval rule, one pool, one floor and one word gate, shared by both. The raw archive and the frozen core are out of the pool, because the summary stands for the archive and the prompt stands for the core. The similar past days the section names are found by `src/engine/similarDays.ts` and carried in the prompt as the evidence they are. |
 | 18. Failure handling | done | Retry, fallback, tool rejection, missed days, unreachable model, killed auto-run, map drift. A failure that comes and go is tried again inside the budget the night already had; a refusal is not, because it is the same refusal twice. A call the app cancelled is not a failure: the day is left as it is, with no fallback over it. A weekly review that never reached the model stays due. |
 | 19. Risks | done | Addressed by the corresponding implementation. |
 | 20. Screens and UI grammar | done | Every listed window exists and renders from the fixed component set. The title-unlock window opens on the Space when the weekly review earns a title, and the title waits in the state until the user has seen it. **Pass 38 made it a queue.** The unlocks earned in one night play one after the other, and the moment is keyed by the unlock so each one gets its own beat. |
 | 21. Parked and out of scope | done | Nothing from the parked list was built. |
 | 22. Open decisions | done | Each lean is implemented and logged in section 5. |
-| 23. Validation and build order | in progress | The build order was followed. The hand-simulated chat prototype of step 0 was not run: it needs a human to judge plan quality. The code itself is held by 1093 tests in 58 files. |
+| 23. Validation and build order | in progress | The build order was followed. The hand-simulated chat prototype of step 0 was not run: it needs a human to judge plan quality. The code itself is held by 1158 tests in 60 files. |
 | 24. Glossary | done | The terms are used consistently in the code. |
 
 ### `docs/design.md`
@@ -811,6 +814,17 @@ Choices the documents did not specify, or where a lean was needed.
 | 360 | The chain's window may wrap past midnight. | The validator refused any window whose end was not after its start, which refused every night window — while the engine had always read that shape correctly for the sealed events. A string comparison cannot tell "later today" from "tomorrow". The rule now refuses only the empty window, and the engine reads it with the same reader everywhere. |
 | 361 | A day key is a day that exists. | "2026-02-30" has the right shape and is not a day, and a plan keyed by it is a plan the world can never find again. The date and clock helpers live in the timers module now, with the engine's own rule for what a day is, and the validator uses them. |
 | 362 | The tests run on the local clock. | The fixtures built their moments with `Date.UTC`, which is a moment in UTC and not a moment in the machine's timezone: a test that meant seven in the morning meant noon in Pakistan and seven in the morning in CI. The tests that read a window or a deadline now build their moments the way the app does, in local time. |
+| 363 | One retrieval rule, two callers. | The tool the AI calls and the pre-digest the planner runs were two copies of the same thing, and they disagreed: one searched line by line and dropped the hits that shared no word, the other searched file by file and kept whole files. Two copies of a rule is a rule that will drift, so there is one now — `src/memory/search.ts` — and both callers use it. The floor, the word gate and the pool live there. |
+| 364 | A hit is a line, not a file. | plan.md 17.1 calls the snippet retrieval "the biggest token saver", and the pre-digest was handing the planner whole files: 1,400 characters of archive for the sake of one line. The index is per line, the hit names the file, the section and the line, and the line is cut to a readable length. |
+| 365 | The raw archive and the frozen core are out of the retrieval pool. | The archive is what the summary stands for, and a wall of raw lines always looks closer to a question than the short answer does. The core is the app's own rules, and the frozen prompt is already in the system message. Both are still readable on purpose — with `readFile` — because "almost never opened" is not "never opened". |
+| 366 | The handoff is read on its own. | The retrieval could not be trusted to find it: a handoff about a day that closed three weeks ago does not match today's debrief. The notes to self are read by their own rule and carried in the prompt under their own heading, because that is what they are for. |
+| 367 | The handoff says what happened, not how many. | The line used to say how many quests were done, which is a number the summary already holds. It says the focus of the day, what was cleared, what was dropped, the mood and the user's own words: the context the next run cannot get anywhere else. |
+| 368 | A planning run ends with a handoff too. | plan.md 6.3 step 5 puts the handoff at the end of the run, and the run that writes the day had no writer. The store writes one after a plan goes into the book — the model's plan, the starter plan and the mid-day rewrite — and the background worker writes one after the night plan. A day that already had a plan is not handed off twice. |
+| 369 | A log line goes into its section. | The journal had one writer and it wrote at the end of the file. Every log file holds one section today, so the line landed inside it by accident; the day a file grows a second section, every new line would land outside the section it belongs to, and the section read could not find it. |
+| 370 | The room in a log is measured with the line in it. | The trim measured the room against the file, not against the file plus the line being written, so the write could never succeed after the first trim and the second trim always ran: a log that kept sixty lines fell to five the first time it filled. |
+| 371 | A file starts with its description header. | plan.md 12.3 asks for it, and the header was a field beside the body — `renderFile`, the function that would have put it in, was called by nothing. The header is the first line of the body now, kept in step with the description, and the migration puts it on the files an older build saved. It is left out of the search index: it is the header of every file, so it would match every query. |
+| 372 | The similar past days are found by the same words. | The section asks for "similar past days" twice, and nothing found them. The score is the words of the focus and the titles of the quests, with the need and the kind of day as the rest of it: two days can serve the same need with completely different words and still be the same day for this user. The line says what the day was and what came of it — the model decides what it means. |
+| 373 | The usage patterns are tagged against the signal thresholds. | plan.md 6.3 step 2 names "38 min social scroll" as a thing the pre-digest tags, and only the free text was tagged. The thresholds are `USAGE_SIGNAL_RULES`, the same ones the signals use, so the tag and the signal cannot disagree about what counts as heavy scrolling. A usage digest that was not granted carries no tag. |
 
 ---
 
@@ -853,7 +867,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 1136 tests, 59 files, all passing. |
+| Engine | `npm test` | 1158 tests, 60 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -887,6 +901,89 @@ Choices the documents did not specify, or where a lean was needed.
 | 39 | The truth pass: every place where the code, the prompts and the documents say different things — the level curve, the tool contract, the class change, the sets, the first stats. | **Done.** B-472…B-477. The answer was "the app said things it did not do": the level curve was a table that froze the level count at 101 and the progress line read more XP than the level could hold; the frozen prompt named a plan-submit tool, a class tool and a read of the world bible that no tool ever asked for; the weekly cap's comment described a rule the code does not follow; a class change was not gated at all, so the user's identity could turn over every week; a review could shrink a set, blank the line its title carries and rename a set the world bible exists to protect; and the Awakening could invent a wall of lore. |
 | 40 | The day and clock pass: the last four rules that had never been written down — the streak, the weekly cap, the deadline and the engine's own clock. | **Done.** B-478…B-482. The answer was "the app was right about the days and wrong about the order": the streak was a counter two calls moved in turn, so the Return screen and the Space contradicted each other; the weekly cap was not per week, so a user away across a boundary paid the last week's days against this week's room; a deadline that had passed rolled over into the next day and reached past the Complete Day time; the two-minute version's countdown was computed by a different rule than the expiry it was written with; and one helper in the engine still read the phone's clock behind the caller's back. |
 | 41 | The validator and dungeon reading pass: plan.md §7.2 read against what the chain actually is, and the gate that lets a plan through read field by field. | **Done.** B-483…B-503. The answer was "the chain was a picture of a chain": every field the section gives it existed and none of it meant anything. The entry condition was a line of prose, the window was never read, the reward was never paid, the rank was a free letter, a floor could belong to another chain, and six tables of ids were free to collide. |
+| 42 | The memory pass: what the app writes down and what the planner reads back — plan.md §12 and §17.1 read against the memory layer and the pre-digest. | **Done.** B-504…B-516. The answer was "the brain wrote everything down and read almost none of it": the planner was handed whole files instead of snippets, out of a pool the tool the AI calls did not share; the raw archive competed with the summary; the frozen core competed with the user's memory; the handoff was written for months and never read; a planning run left no handoff at all; a log line landed outside its section; a full log fell from sixty lines to five; and no file carried the description header the section asks for. |
+
+**Pass 42 is the memory pass.** The last four passes read the engine's rules
+about itself, the orchestration around it, the contract between the model and
+the app, the claims the app makes about itself and the gate that lets a plan
+through. This one read the *brain*: what the app writes down, and what the
+planner reads back.
+
+plan.md §12.3 says: "Handoff notes. Every run ends with a line or two in
+notes to self, so the next run starts with context without rereading
+history." The app wrote the lines — the day close, the weekly review, the
+Awakening all wrote them — and no prompt ever read them. The file grew for
+months and the planner never saw a word of it. A run that writes a diary
+nobody reads is not a memory; it is a log with a private life.
+
+plan.md §17.1 says the retrieval "gets 5 snippets instead of whole files.
+This is the biggest token saver." The pre-digest handed the planner whole
+files: a probe over a seeded memory showed `quests/archive.md` — 1,410
+characters of raw history — retrieved ahead of
+`quests/history-summary.md`, which was 56 characters long and said the same
+thing in one line. The raw archive won the search because a wall of raw
+lines always looks closer to a question than the short answer does, and
+plan.md §12.3 says the opposite: "Raw history lives in the archive and is
+almost never opened. The AI reads summaries."
+
+The reason all three things went wrong at once is that the retrieval was
+written twice. The tool the AI calls indexed one entry per *line*, dropped
+the hits that shared no word with the question and kept the floor at 0.1.
+The pre-digest indexed one entry per *file*, had no word gate and a floor
+of 0.05. The same question, asked of the same memory, gave two different
+answers, and the one the planner used was the expensive one. There is one
+retrieval rule now — `src/memory/search.ts` — and both callers use it: one
+pool, one floor, one word gate, one hit shape. The raw archive and the
+frozen core are out of the pool, because the summary stands for the archive
+and the frozen prompt stands for the core. Both are still readable on
+purpose: "almost never opened" is not "never opened".
+
+The handoff needed three fixes and not one. It had to be *read* — the
+retrieval could not be trusted to find it, because a handoff about a day
+that closed three weeks ago does not match today's debrief, so the notes to
+self are read by their own rule and carried in the prompt under their own
+heading. It had to *say* something — the line used to say how many quests
+were done, which is a number the summary already holds, and it says the
+focus of the day, what was cleared, what was dropped, the mood and the
+user's own words now. And a run had to *write* one: plan.md §6.3 step 5 puts
+the handoff at the end of the run, and the run that writes the day had no
+writer at all, so the store writes one after a plan goes into the book and
+the background worker writes one after the night plan.
+
+The logs were writing to the wrong place and throwing away their history.
+The journal had one writer and it appended at the end of the *file*; every
+log file holds one section today, so the line landed inside it by accident,
+and the day a file grows a second section every new line would land outside
+the section it belongs to. And when a log filled its budget, the first trim
+measured the room without the new line, so the write could never succeed
+after it and the second trim always ran: a log that kept sixty lines fell
+to five the first time it filled, in one write.
+
+Two smaller truths came out of the same reading. Every file is supposed to
+start with a one-line description header — "which is how the map stays
+accurate" — and the header was a field beside the body, with
+`renderFile`, the function that would have put it in, called by nothing. And
+the pre-digest was supposed to tag "free text and usage patterns"; only the
+free text was tagged, so a day of heavy scrolling and a day of a long walk
+looked the same to everything downstream.
+
+And one thing the sections ask for was never written at all: "similar past
+days as evidence, to sharpen prediction versus actual" (§17.6), and "the few
+most relevant past notes *and similar past days*" (§6.3 step 2). The planner
+saw one day — the one that had just closed — and a fortnight of averages. The
+day the user cleared a run before work, and the day they dropped the same
+run for no reason, were both invisible. `src/engine/similarDays.ts` finds
+them by the words of the focus and the titles of the quests, with the need
+and the kind of day as the rest of the score, and the prompt carries them
+under "# Days like this one". The line says what the day was and what came
+of it; the model decides what it means.
+
+After pass 42 the brain is not just a place things are written: the planner
+reads snippets out of one pool, it reads the handoff the last runs left
+behind, it reads the days that look like the one that closed, and every file
+says what it is. What remains is not another reading pass: the Kotlin
+compile, the on-device pass and the live-model runs are all blocked on
+hardware and tooling.
 
 **Pass 41 is the validator and dungeon reading pass.** The last three passes
 read the engine's rules about itself, the orchestration around it, the contract
@@ -1255,7 +1352,7 @@ ranking could show the same option twice.
    build. The next step is one dispatch with `target: debug`.
 2. **The audit pass is finished.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 503 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 516 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen, pass 27 closed the
    conformance sweep against `docs/plan.md` §-by-§, pass 29 read the
    background, the motion and the components against design.md §4.4, §8, §10,
@@ -1276,10 +1373,11 @@ ranking could show the same option twice.
    economy and the progression, pass 39 read the claims: every
    sentence the app makes about itself against what the code does,
    pass 40 read the rules that had never been written down: the streak,
-   the weekly cap, the deadline and the engine's own clock, and pass 41
+   the weekly cap, the deadline and the engine's own clock, pass 41
    read the gate and the chain: every field plan.md §7.2 gives the chain
    now means something, and every table the engine keys by an id holds
-   unique keys.
+   unique keys, and pass 42 read the brain: what the app writes down and
+   what the planner reads back, so the two are the same memory again.
    What is left is the on-device pass: the drag gestures, the morning flow,
    130% font scale and reduced motion.
 3. **The mid-day rewrite is written but never exercised against a real
@@ -1732,3 +1830,24 @@ ranking could show the same option twice.
 140. The night window is a window. With a provider configured, ask for a chain
     that runs from 22:00 to 04:00: the plan is accepted, and the chain is
     open in the evening and shut in the morning.
+141. The planner reads snippets. With a provider configured, let a night run
+    and read the prompt the app sends: it must carry the matched lines of the
+    past notes and not the whole files. A file of raw history must not be
+    in it, and neither must the frozen rules.
+142. The handoff is read. Let a day close, then let a night run, and read the
+    prompt: it must carry the line the day close wrote — the focus, the
+    cleared quest, the dropped one, the mood and the user's own words.
+143. The planning run leaves a handoff. Let a night run and open the memory:
+    `scratch/notes-to-self.md` must name the day that was planned and what
+    was planned for it, and a day that already had a plan must not be
+    handed off twice.
+144. The log keeps its history. Let the events log fill past sixty lines:
+    it must roll over to sixty, not fall to five, and the newest line must
+    be inside the section the log is named after.
+145. The file says what it is. Open any file in the memory and read its
+    first line: it is the one-line description header, and the MAP's
+    description for it is the same line.
+146. The days that look like this one. With a provider configured, let a
+    night run after a day that had a clear focus and a clear failure: the
+    prompt must carry the past days that look like the one that closed, and
+    say what came of them.
