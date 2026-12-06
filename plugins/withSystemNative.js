@@ -39,7 +39,22 @@ const PERMISSIONS = [
 const GRADLE_DEPENDENCIES = [
   'androidx.health.connect:connect-client:1.1.0',
   'androidx.activity:activity:1.9.3',
+  // The bridge calls runBlocking, and the Health Connect client only brings
+  // the coroutines in through the app's own dependencies. A library's
+  // transitive dependency is not on the compile classpath of the code that
+  // calls it, so the one the bridge uses is named here.
+  'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2',
 ];
+
+/**
+ * The Health Connect provider.
+ *
+ * On Android 14 and later Health Connect is an app, and package visibility
+ * filtering hides it from an app that has not asked for it by name. Without
+ * this the client reports "not available" on most modern phones, and the
+ * health signal quietly never works.
+ */
+const HEALTH_CONNECT_PACKAGE = 'com.google.android.apps.healthdata';
 
 const withSystemNative = (config) => {
   config = withAndroidManifest(config, (cfg) => {
@@ -58,6 +73,21 @@ const withSystemNative = (config) => {
       });
     }
     manifest['uses-permission'] = list;
+
+    // The Health Connect provider has to be visible to the app.
+    const queries = manifest.queries || [];
+    const visible = queries.some((entry) =>
+      (entry.package || []).some(
+        (pkg) => pkg.$ && pkg.$['android:name'] === HEALTH_CONNECT_PACKAGE,
+      ),
+    );
+    if (!visible) {
+      queries.push({
+        package: [{ $: { 'android:name': HEALTH_CONNECT_PACKAGE } }],
+      });
+    }
+    manifest.queries = queries;
+
     return cfg;
   });
 

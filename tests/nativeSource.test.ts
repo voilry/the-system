@@ -1,0 +1,283 @@
+/**
+ * THE SYSTEM — the native bridge, checked from the outside.
+ *
+ * Source of truth: docs/plan.md 16.1 (Android only: Usage Access, the
+ * interrupt overlay, Health Connect, battery optimisation, exact alarms) and
+ * docs/design.md 15.4 (the interrupt takeover).
+ *
+ * The Kotlin has never been compiled on the machine it was written on, and
+ * the CI is the only compiler there is. A rule the compiler would catch is
+ * still a rule, and it can be held by a test that reads the source: a
+ * `const val` initialised with a call, a Kotlin class's getter read as a
+ * property, a manifest that hides the Health Connect provider — these are
+ * things a test can see and a reader cannot.
+ *
+ * The plugin is run, not read: the manifest and the Gradle file it writes
+ * are the build's own inputs, and the build has to be the same every time it
+ * is run.
+ */
+
+import { readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const require = createRequire(import.meta.url);
+
+const ROOT = process.cwd();
+const NATIVE_DIR = join(ROOT, 'native', 'system-native');
+
+const kotlinSources = readdirSync(NATIVE_DIR)
+  .filter((name) => name.endsWith('.kt'))
+  .map((name) => ({ name, text: readFileSync(join(NATIVE_DIR, name), 'utf8') }));
+
+const moduleSource = kotlinSources.find((entry) => entry.name === 'SystemNativeModule.kt');
+const overlaySource = kotlinSources.find((entry) => entry.name === 'InterruptOverlay.kt');
+
+/**
+ * The code, with the comments taken out.
+ *
+ * The rules are about what the bridge does, not about what the source says
+ * about it. A comment that mentions a forbidden name is not a use of it.
+ */
+function code(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ');
+}
+
+describe('the native sources', () => {
+  it('are there to check', () => {
+    expect(kotlinSources.length).toBeGreaterThanOrEqual(3);
+    expect(moduleSource).toBeDefined();
+    expect(overlaySource).toBeDefined();
+  });
+
+  it('are balanced', () => {
+    // No compiler here: a brace that does not close is a file the compiler
+    // refuses before it says anything useful about the rest of it.
+    for (const source of kotlinSources) {
+      const stripped = code(source.text)
+        .replace(/"""[\s\S]*?"""/g, ' ')
+        .replace(/"(?:[^"\\\n]|\\.)*"/g, ' ')
+        .replace(/'(?:[^'\\\n]|\\.)*'/g, ' ');
+      let braces = 0;
+      let parens = 0;
+      let brackets = 0;
+      for (const character of stripped) {
+        if (character === '{') braces += 1;
+        else if (character === '}') braces -= 1;
+        else if (character === '(') parens += 1;
+        else if (character === ')') parens -= 1;
+        else if (character === '[') brackets += 1;
+        else if (character === ']') brackets -= 1;
+        if (braces < 0 || parens < 0 || brackets < 0) break;
+      }
+      expect({ file: source.name, braces, parens, brackets }).toEqual({
+        file: source.name,
+        braces: 0,
+        parens: 0,
+        brackets: 0,
+      });
+    }
+  });
+});
+
+describe('rule one: a const val is a constant expression', () => {
+  it('holds no constant that is initialised with a call', () => {
+    // Kotlin only allows a constant expression in a `const val`: a literal,
+    // another constant, or arithmetic on them. A method call is not one, and
+    // `0xFF100D0C.toInt()` is a call — the colour literals are the reason
+    // this rule exists.
+    for (const source of kotlinSources) {
+      const offenders = code(source.text).match(/const\s+val\s+\w+\s*=\s*[^=\n]*\(/g);
+      expect(offenders ?? []).toEqual([]);
+    }
+  });
+
+  it('keeps the palette in the overlay', () => {
+    const text = overlaySource?.text ?? '';
+    expect(text).toContain('COLOR_SPACE');
+    expect(text).toContain('COLOR_EMBER');
+    expect(text).toContain('COLOR_CLAY');
+  });
+});
+
+describe('rule two: a Kotlin getter is not a property', () => {
+  it('reads the activity through the context', () => {
+    // The base class declares `getCurrentActivity()` in Kotlin, and a Kotlin
+    // function is not a property: `currentActivity` does not resolve. The
+    // context's own getter does, because that class is Java.
+    for (const source of kotlinSources) {
+      const offenders = code(source.text).match(/(^|[^.\w])currentActivity\b/g);
+      expect(offenders ?? []).toEqual([]);
+    }
+  });
+});
+
+describe('rule three: the decision names the interrupt on the screen', () => {
+  it('carries the id out of the overlay', () => {
+    const text = moduleSource?.text ?? '';
+    // The overlay is kept between interrupts, so the callback cannot close
+    // over the payload it was built with: the id has to travel with the
+    // decision.
+    expect(text).toMatch(/InterruptOverlay\(reactContext\)\s*\{\s*id,\s*decision\s*->/);
+    expect(text).toContain('emitDecision(id, decision)');
+    expect(text).not.toContain('emitDecision(data.id');
+  });
+
+  it('takes the id from the payload it is showing', () => {
+    const text = overlaySource?.text ?? '';
+    expect(text).toMatch(/currentId\s*=\s*payload\.id/);
+    expect(text).toMatch(/onDecision\(id,\s*decision\)/);
+  });
+});
+
+describe('rule four: the takeover is the whole screen', () => {
+  it('paints the field on the window, not on the content', () => {
+    const text = overlaySource?.text ?? '';
+    const root = text.indexOf('return FrameLayout(context).apply {');
+    const field = text.indexOf('setBackgroundColor(COLOR_SPACE)');
+    expect(root).toBeGreaterThan(-1);
+    expect(field).toBeGreaterThan(root);
+  });
+
+  it('marks the stakes as a loss', () => {
+    // design.md 4.2 — clay is the only colour that means a loss. The stakes
+    // under Decline are a loss, and the reward under Accept is not.
+    const text = overlaySource?.text ?? '';
+    expect(text).toMatch(/val stakes = line\([^)]*COLOR_CLAY/);
+    expect(text).toMatch(/val reward = line\([^)]*COLOR_EMBER/);
+  });
+});
+
+describe('rule five: the bridge reads the window it was given', () => {
+  it('does not widen a window that is too short', () => {
+    const text = moduleSource?.text ?? '';
+    expect(text).not.toContain('coerceAtLeast(windowStart.toLong() + 60_000L)');
+    expect(text).not.toContain('coerceAtLeast(startMillis + 60_000L)');
+  });
+});
+
+describe('rule six: usage access is the user’s grant', () => {
+  it('reads only the mode the device records as allowed', () => {
+    // MODE_DEFAULT is the mode the device keeps when the user has not made
+    // a decision. Reading it as a grant is how the app tells the user it
+    // can see their day on a device where it cannot.
+    const text = moduleSource?.text ?? '';
+    expect(text).toContain('mode == AppOpsManager.MODE_ALLOWED');
+    expect(text).not.toContain('AppOpsManager.MODE_DEFAULT');
+  });
+});
+
+describe('rule seven: the plugin asks for what the bridge needs', () => {
+  it('makes the Health Connect provider visible', async () => {
+    const plugin = require('../plugins/withSystemNative.js') as (
+      config: Record<string, unknown>,
+    ) => {
+      mods: {
+        android: {
+          manifest: (config: {
+            modResults: Record<string, unknown>;
+            modRequest: Record<string, unknown>;
+          }) => Promise<{ modResults: Record<string, unknown> }>;
+          appBuildGradle: (config: {
+            modResults: { contents: string; language: string };
+            modRequest: Record<string, unknown>;
+          }) => Promise<{ modResults: { contents: string } }>;
+        };
+      };
+    };
+
+    const config = plugin({ name: 'The System', slug: 'the-system' });
+    const manifest = await config.mods.android.manifest({
+      modResults: { 'uses-permission': [] },
+      modRequest: { platformProjectRoot: '/tmp/the-system', projectRoot: '/tmp/the-system' },
+    });
+
+    const queries = manifest.modResults.queries as
+      | { package?: { $?: { 'android:name'?: string } }[] }[]
+      | undefined;
+    const names = (queries ?? []).flatMap((entry) =>
+      (entry.package ?? []).map((pkg) => pkg.$?.['android:name']),
+    );
+    expect(names).toContain('com.google.android.apps.healthdata');
+
+    // The permissions the bridge needs are there too.
+    const permissions = (
+      manifest.modResults['uses-permission'] as { $?: { 'android:name'?: string } }[]
+    ).map((entry) => entry.$?.['android:name']);
+    expect(permissions).toContain('android.permission.PACKAGE_USAGE_STATS');
+    expect(permissions).toContain('android.permission.health.READ_STEPS');
+    expect(permissions).toContain('android.permission.health.READ_SLEEP');
+  });
+
+  it('is the same every time it is run', async () => {
+    const plugin = require('../plugins/withSystemNative.js') as (
+      config: Record<string, unknown>,
+    ) => {
+      mods: {
+        android: {
+          manifest: (config: {
+            modResults: Record<string, unknown>;
+            modRequest: Record<string, unknown>;
+          }) => Promise<{ modResults: Record<string, unknown> }>;
+        };
+      };
+    };
+
+    const config = plugin({ name: 'The System', slug: 'the-system' });
+    const first = await config.mods.android.manifest({
+      modResults: { 'uses-permission': [] },
+      modRequest: { platformProjectRoot: '/tmp/the-system', projectRoot: '/tmp/the-system' },
+    });
+    const second = await config.mods.android.manifest({
+      modResults: first.modResults,
+      modRequest: { platformProjectRoot: '/tmp/the-system', projectRoot: '/tmp/the-system' },
+    });
+
+    expect(second.modResults.queries).toEqual(first.modResults.queries);
+    expect(second.modResults['uses-permission']).toEqual(first.modResults['uses-permission']);
+  });
+
+  it('pins the coroutines the bridge calls', async () => {
+    const plugin = require('../plugins/withSystemNative.js') as (
+      config: Record<string, unknown>,
+    ) => {
+      mods: {
+        android: {
+          appBuildGradle: (config: {
+            modResults: { contents: string; language: string };
+            modRequest: Record<string, unknown>;
+          }) => Promise<{ modResults: { contents: string } }>;
+        };
+      };
+    };
+
+    const config = plugin({ name: 'The System', slug: 'the-system' });
+    const gradle = await config.mods.android.appBuildGradle({
+      modResults: {
+        language: 'groovy',
+        contents: [
+          'dependencies {',
+          '    packagingOptions {',
+          '    signingConfigs {',
+          '        debug {',
+          '    buildTypes {',
+          '        release {',
+          '            signingConfig signingConfigs.debug',
+          '            def enableShrinkResources',
+          '        }',
+          '    }',
+          '}',
+        ].join('\n'),
+      },
+      modRequest: { platformProjectRoot: '/tmp/the-system', projectRoot: '/tmp/the-system' },
+    });
+
+    const contents = gradle.modResults.contents;
+    expect(contents).toContain('androidx.health.connect:connect-client');
+    expect(contents).toContain('androidx.activity:activity');
+    // The bridge calls runBlocking, and a transitive dependency is not on the
+    // compile classpath of the code that calls it.
+    expect(contents).toContain('kotlinx-coroutines-android');
+  });
+});

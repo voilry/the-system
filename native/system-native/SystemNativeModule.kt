@@ -49,6 +49,16 @@ class SystemNativeModule(private val reactContext: ReactApplicationContext) :
 
     private val executor = Executors.newSingleThreadExecutor()
     private var overlay: InterruptOverlay? = null
+
+    /**
+     * The permission question that is open right now.
+     *
+     * The answer comes back on the main thread while the question is asked
+     * on the module's own thread, so the field is volatile: a promise that
+     * is not seen by the thread that has to settle it is a promise that is
+     * never settled.
+     */
+    @Volatile
     private var healthPermissionPromise: Promise? = null
 
     /**
@@ -95,8 +105,18 @@ class SystemNativeModule(private val reactContext: ReactApplicationContext) :
     override fun invalidate() {
         super.invalidate()
         executor.shutdownNow()
-        overlay?.hide()
-        overlay = null
+        // The window belongs to the main thread, and the module is torn down
+        // on the JavaScript thread. Removing a window from the wrong thread
+        // throws, and the throw is swallowed below — the takeover would then
+        // stay on the screen with nothing left to answer it.
+        reactContext.runOnUiQueueThread {
+            overlay?.hide()
+            overlay = null
+        }
+        // A permission question that will never be answered must not leave
+        // the screen waiting for one.
+        healthPermissionPromise?.resolve(false)
+        healthPermissionPromise = null
     }
 
     // ---------------------------------------------------------------- usage
@@ -119,6 +139,15 @@ class SystemNativeModule(private val reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun getUsageDigest(windowStart: Double, windowEnd: Double, promise: Promise) {
+        val start = windowStart.toLong().coerceAtLeast(0L)
+        val end = windowEnd.toLong()
+        if (end <= start) {
+            // The window is empty. Reading a minute of it anyway would be a
+            // reading nobody asked for, and the day would carry minutes it
+            // never had.
+            promise.resolve(emptyUsageDigest(false))
+            return
+        }
         if (!hasUsageAccess()) {
             promise.resolve(emptyUsageDigest(false))
             return
@@ -130,13 +159,7 @@ class SystemNativeModule(private val reactContext: ReactApplicationContext) :
             return
         }
         try {
-            promise.resolve(
-                computeUsageDigest(
-                    manager,
-                    windowStart.toLong().coerceAtLeast(0L),
-                    windowEnd.toLong().coerceAtLeast(windowStart.toLong() + 60_000L),
-                ),
-            )
+            promise.resolve(computeUsageDigest(manager, start, end))
         } catch (error: Throwable) {
             promise.resolve(emptyUsageDigest(false))
         }
@@ -173,10 +196,14 @@ class SystemNativeModule(private val reactContext: ReactApplicationContext) :
             )
         reactContext.runOnUiQueueThread {
             try {
+                // The overlay is kept between interrupts, and the decision
+                // names the interrupt it is showing: the callback carries the
+                // id, so it can never answer for a question that is no
+                // longer on the screen.
                 val view =
                     overlay
-                        ?: InterruptOverlay(reactContext) { decision ->
-                                emitDecision(data.id, decision)
+                        ?: InterruptOverlay(reactContext) { id, decision ->
+                                emitDecision(id, decision)
                             }.also { overlay = it }
                 promise.resolve(view.show(data))
             } catch (error: Throwable) {
@@ -238,16 +265,31 @@ class SystemNativeModule(private val reactContext: ReactApplicationContext) :
             promise.resolve(false)
             return
         }
-        val activity = currentActivity
+        // The activity belongs to the main thread, and it is read now: by
+        // the time the question is asked the user may have left the screen.
+        val activity = reactContext.currentActivity
         if (activity == null) {
             promise.resolve(false)
             return
         }
+        // A second question while the first is still open would leave the
+        // first promise unanswered for ever. The old one is answered first:
+        // the user can only answer one permission screen at a time, and a
+        // promise that is never settled is a screen that waits for ever.
+        healthPermissionPromise?.resolve(false)
         healthPermissionPromise = promise
         try {
             val contract = PermissionController.createRequestPermissionResultContract()
             val intent = contract.createIntent(reactContext, healthPermissions())
-            activity.startActivityForResult(intent, HEALTH_PERMISSION_REQUEST)
+            reactContext.runOnUiQueueThread {
+                try {
+                    activity.startActivityForResult(intent, HEALTH_PERMISSION_REQUEST)
+                } catch (error: Throwable) {
+                    val pending = healthPermissionPromise
+                    healthPermissionPromise = null
+                    pending?.resolve(false)
+                }
+            }
         } catch (error: Throwable) {
             healthPermissionPromise = null
             promise.resolve(false)
@@ -265,7 +307,13 @@ class SystemNativeModule(private val reactContext: ReactApplicationContext) :
         // digest. A day settled late must not report today's steps as
         // yesterday's.
         val startMillis = windowStart.toLong().coerceAtLeast(0L)
-        val endMillis = windowEnd.toLong().coerceAtLeast(startMillis + 60_000L)
+        val endMillis = windowEnd.toLong()
+        if (endMillis <= startMillis) {
+            // The window is empty. Reading a minute of it anyway would be a
+            // reading nobody asked for.
+            promise.resolve(emptyHealthSummary())
+            return
+        }
         executor.execute {
             try {
                 val result =
@@ -377,7 +425,13 @@ class SystemNativeModule(private val reactContext: ReactApplicationContext) :
                     android.os.Process.myUid(),
                     reactContext.packageName,
                 )
-            mode == AppOpsManager.MODE_ALLOWED || mode == AppOpsManager.MODE_DEFAULT
+            // The mode is MODE_DEFAULT when the user has not granted usage
+            // access. The permission being in the manifest is not the grant:
+            // the grant is the user's decision, and the device records it as
+            // MODE_ALLOWED. Reading MODE_DEFAULT as a grant is how the app
+            // ends up telling the user it can see their day on a device
+            // where it cannot.
+            mode == AppOpsManager.MODE_ALLOWED
         } catch (error: Throwable) {
             false
         }

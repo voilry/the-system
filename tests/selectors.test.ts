@@ -19,6 +19,7 @@ import {
   lastOpenDate,
   morningMinutes,
   morningRevealPlan,
+  nextInterruptToDeliver,
   nextPlan,
   planWaits,
   revealPlan,
@@ -26,6 +27,7 @@ import {
   staleOpenDate,
 } from '../src/domain/selectors';
 import { activatePlan, acceptInterrupt, closeDay, createWorld, evaluateSealedEvents, setOverride, startQuest } from '../src/engine/world';
+import type { InterruptRuntime } from '../src/engine/types';
 import { validPlan } from './fixtures';
 
 const NOW = new Date(2026, 0, 1, 9, 0).getTime();
@@ -451,5 +453,41 @@ describe('a plan that waits in the book', () => {
     const state = waiting();
     state.settings.revealPlanAt = 'close';
     expect(planWaits(state, '2026-01-03', MORNING)).toBe(true);
+  });
+});
+
+describe('the interrupt that comes next', () => {
+  const AT = new Date(2026, 0, 2, 7, 30).getTime();
+
+  function shown(id: string): InterruptRuntime {
+    return { id, questId: `q-${id}`, state: 'shown', firedAt: AT };
+  }
+
+  it('is the one the engine armed and the app has not shown', () => {
+    const pending = nextInterruptToDeliver([shown('e1')], new Set());
+    expect(pending?.id).toBe('e1');
+  });
+
+  it('is nothing when there is no interrupt waiting', () => {
+    expect(nextInterruptToDeliver([], new Set())).toBeUndefined();
+    const armed: InterruptRuntime = { id: 'e1', questId: 'q1', state: 'armed' };
+    expect(nextInterruptToDeliver([armed], new Set())).toBeUndefined();
+  });
+
+  it('waits while an interrupt it already asked is still unanswered', () => {
+    // One question at a time. A second takeover would replace the first, and
+    // the first would never be answered.
+    const interrupts = [shown('e1'), shown('e2')];
+    expect(nextInterruptToDeliver(interrupts, new Set(['e1']))).toBeUndefined();
+  });
+
+  it('asks the next one once the first has been answered', () => {
+    const answered: InterruptRuntime = { ...shown('e1'), state: 'accepted' };
+    const interrupts = [answered, shown('e2')];
+    expect(nextInterruptToDeliver(interrupts, new Set(['e1']))?.id).toBe('e2');
+  });
+
+  it('does not ask the same one twice', () => {
+    expect(nextInterruptToDeliver([shown('e1')], new Set(['e1']))).toBeUndefined();
   });
 });

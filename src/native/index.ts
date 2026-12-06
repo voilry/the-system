@@ -17,6 +17,8 @@
 
 import { Linking, NativeModules, Platform } from 'react-native';
 
+import { withDeadline } from '../services/deadline';
+
 interface SystemNativeModule {
   isUsageAccessGranted(): Promise<boolean>;
   getUsageDigest(windowStart: number, windowEnd: number): Promise<{
@@ -145,10 +147,23 @@ export async function hasHealthPermissions(): Promise<boolean> {
   }
 }
 
+/**
+ * How long the Health Connect permission screen is given to answer.
+ *
+ * The screen is a screen the user reads, and the answer comes when the user
+ * comes back. A minute is long enough for a person and short enough that a
+ * screen that never comes back does not leave the switch waiting for ever.
+ */
+const HEALTH_PERMISSION_DEADLINE_MS = 60_000;
+
 export async function requestHealthPermissions(): Promise<boolean> {
   if (!native) return false;
   try {
-    return await native.requestHealthPermissions();
+    return await withDeadline(
+      native.requestHealthPermissions(),
+      HEALTH_PERMISSION_DEADLINE_MS,
+      false,
+    );
   } catch {
     return false;
   }

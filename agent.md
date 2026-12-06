@@ -231,7 +231,7 @@ Every file, with a one-line purpose.
 
 | Path | Purpose |
 |---|---|
-| `src/domain/selectors.ts` | Pure view models: the Space line, the primary action, the close state, the plan on show, the plan the reveal shows, which floor of a chain is the boss, and whether a plan waits in the book or goes on the stage. |
+| `src/domain/selectors.ts` | Pure view models: the Space line, the primary action, the close state, the plan on show, the plan the reveal shows, which floor of a chain is the boss, whether a plan waits in the book or goes on the stage, and which interrupt the System asks next — one question at a time. |
 | `src/domain/planning.ts` | The questions the store asks before it calls the model: may this day be planned, may this day be rewritten, how many wakes the day has spent, and which days one call covers. Pure, so the rules the app acts on are held by tests. |
 | `src/domain/replies.ts` | The reply-line picker: which pre-written line the System says after a quest ends. |
 | `src/domain/lines.ts` | The System's own lines: the interrupt line, written by the plan or derived from the condition, and the line that says why a chain is shut — the hour it opens, or the moment it waits for. |
@@ -241,23 +241,23 @@ Every file, with a one-line purpose.
 | `src/hooks/useCountUp.ts` | The count-up used by the ceremony numerals. Takes a delay so the rewards line up one after another. |
 | `src/hooks/useAmbientPhase.ts` | The ambient clock: one phase, thirty frames a second, stopped when the user cannot see it and never reset. The background grain and the Core's breathing share it. |
 | `src/hooks/useReducedMotion.ts` | The one reader of the system's reduce-motion setting. The Core, the moment and the background all answer it here. |
-| `src/hooks/useAppLifecycle.ts` | Notifications, auto-run, expiry, missed days, interrupt delivery, the wake triggers. |
+| `src/hooks/useAppLifecycle.ts` | Notifications, auto-run, expiry, missed days, interrupt delivery, the wake triggers. The System asks one question at a time: while an interrupt it already asked is still waiting for its answer, it does not ask another one. |
 | `src/hooks/useSignalSync.ts` | Reads the system permissions when the app comes back to the foreground. |
-| `src/native/index.ts` | The typed bridge to the Kotlin `SystemNative` module. |
+| `src/native/index.ts` | The typed bridge to the Kotlin `SystemNative` module. Every call degrades safely, and every wait is bounded: the Health Connect question is given a minute, so a screen that never comes back does not leave the switch waiting. |
 
 ### `native/` — the Android bridge (Kotlin)
 
 | Path | Purpose |
 |---|---|
-| `native/system-native/SystemNativeModule.kt` | Usage Access, Health Connect, overlay, battery exemption, the usage digest. |
+| `native/system-native/SystemNativeModule.kt` | Usage Access, Health Connect, overlay, battery exemption, the usage digest. The takeover's decision names the interrupt on the screen, so an answer can only ever belong to the question the user was asked. The usage grant is the user's decision and nothing else, and the bridge reads the window it was given. |
 | `native/system-native/SystemNativePackage.kt` | The React Native package registration. |
-| `native/system-native/InterruptOverlay.kt` | The native overlay interrupt, drawn with the design tokens. |
+| `native/system-native/InterruptOverlay.kt` | The native overlay interrupt, drawn with the design tokens. A takeover, not a card: the field is the whole window, and the consequence sits under its own choice. |
 
 ### `plugins/`
 
 | Path | Purpose |
 |---|---|
-| `plugins/withSystemNative.js` | The Expo config plugin: permissions, Gradle dependencies, release signing, lint gate, package registration, and the copy of `native/system-native/` into the generated project. |
+| `plugins/withSystemNative.js` | The Expo config plugin: permissions, the Health Connect provider's visibility, the Gradle dependencies the bridge itself calls, release signing, lint gate, package registration, and the copy of `native/system-native/` into the generated project. |
 
 ### `tests/`
 
@@ -315,6 +315,7 @@ Every file, with a one-line purpose.
 | `tests/awakeningModel.test.ts` | The distillation's model side: the call, the answer, and the failed calls that leave the profile as the user wrote it. |
 | `tests/notifications.test.ts` | The notices: the private channels, the morning and the closing notices, the exact-alarm question, and the tapped notice that opens the right screen. |
 | `tests/native.test.ts` | The bridge: every call with the native module, every call without it, and every call the device refuses. |
+| `tests/nativeSource.test.ts` | The native bridge, checked from the outside: the rules a compiler would catch in the Kotlin, and the plugin run for what it writes into the manifest and the Gradle file. |
 | `tests/haptics.test.ts` | The haptics: the switch that actually stops them, and the heavy impact that is followed by a success. |
 | `tests/interrupts.test.ts` | The takeover: the lines it shows and the three delivery paths — the overlay, the screen, the notification. |
 | `tests/signals.test.ts` | The signals: the usage and the health digest, read only when the user shared them, and carrying no package names. |
@@ -365,7 +366,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 6.5 Random-time behaviour | done | Sealed events carry a window; code rolls the exact moment inside it. |
 | 7.1 Quests | done | Full anatomy, eight states, two timer kinds, quiet-hour pausing, three verification methods. A finish-by quest shows its deadline, not its length, and the two-minute version has its own two-minute clock. A quest can be dodged: the quest screen offers the way out of a quest without doing it, the stakes are on the screen first, and the engine records what the dodge actually cost. The price of a dodge is one number, owned by the engine: what the mode takes of the written stake, raised by the dodges so far. The celebration shows what the quest actually paid, after the roll and the boost. The quiet hours are measured against the span and not to the hour, so a window that starts inside the night gets exactly the minutes it was promised, and the time left on the screen is the awake time that is left. **Pass 37 gave the identity vote a home.** Every quest carries one, and it was written every night and dropped: the digest keeps it now, the journal writes the cleared quests' votes into `user/identity.md`, and the next prompt carries them, so the votes continue the same story. The sealed flag that nothing read is gone from the schema and from the type: the runtime's `sealed` is the one that is real. **Pass 40 gave each clock its own day.** A "finish by" deadline belongs to the quest's own day, so a quest accepted after its deadline is over rather than on the clock into tomorrow, and the run carries the kind of clock it is on, so the two-minute version's two awake minutes are counted on the two-minute clock rather than on the clock the plan wrote. |
 | 7.2 Dungeons | done | 2–5 floors, boss last, one active dungeon, collapse and reopen. The floor lock lives in the engine, so a locked floor cannot be accepted or started by any path. The chain's own states run: taking a floor enters the dungeon, clearing a floor moves it on, the boss floor is entered as `boss` and clearing it ends the chain. A chain that is broken by a dodge, or that was not cleared when the day closed, collapses — and the digest says so, so the planner can reopen it smaller. **Pass 41 made the chain a chain.** Every field the section gives the chain now means something: the floors belong to the chain that holds them, the window covers the chain's deadlines and holds the door, the entry condition is a condition code can evaluate and the chain waits for it, the rank follows the user's own, and the reward is paid when the chain is cleared — inside the ceiling of the mode and inside the day's budget. A chain that is shut says why. |
-| 7.3 Hidden, event and interrupt quests | done | Sealed events, contingencies, interrupt cap, decline cooldown, quiet hours, native overlay delivery. A sealed quest is a quest like any other once it is revealed: it can be accepted, run, completed and paid, and it counts in the day it belongs to. It is also bounded like any other quest: the safety floor, the timer bounds, the anti-repetition and the copy rules reach it, so a hidden quest cannot ask for twenty reps while an injury is reported. All three kinds of sealed event fire on their own schedule when they have no rule. The usage conditions — scrolling and idling — are evaluated against the real minutes the phone read, and the System line names the real number. Quiet hours hold every path that fires an interrupt, including the one a contingency rule triggers. **Pass 36 held the delivery.** The overlay and the notification are bounded: a device that does not answer falls back to the takeover route, which is the path that always works. |
+| 7.3 Hidden, event and interrupt quests | done | Sealed events, contingencies, interrupt cap, decline cooldown, quiet hours, native overlay delivery. A sealed quest is a quest like any other once it is revealed: it can be accepted, run, completed and paid, and it counts in the day it belongs to. It is also bounded like any other quest: the safety floor, the timer bounds, the anti-repetition and the copy rules reach it, so a hidden quest cannot ask for twenty reps while an injury is reported. All three kinds of sealed event fire on their own schedule when they have no rule. The usage conditions — scrolling and idling — are evaluated against the real minutes the phone read, and the System line names the real number. Quiet hours hold every path that fires an interrupt, including the one a contingency rule triggers. **Pass 36 held the delivery.** The overlay and the notification are bounded: a device that does not answer falls back to the takeover route, which is the path that always works. **Pass 43 held the question.** The System asks one question at a time: while an interrupt it already asked is still waiting for its answer, it does not ask another one. The takeover's answer names the interrupt that is on the screen, so an answer can only ever belong to the question the user was asked. |
 | 7.4 Question cards | done | Five input types, hidden learning reason, daily cap, a real delivery path: the plan's cards are queued on activation, the Space shows them over the top, and a skipped card is never asked again. A card that was already waiting survives a rewrite. One card is asked at a time: the cards are live UI, not a form, and the day does not open with three sheets in a row. The next card waits for the Space to have been in front of the user for a while, and a card is never pushed over another screen, so the queue is drained without a stack and without a card that is never asked. A sealed question is a card like any other and is checked the same way. The answer is not a dead end: it is filed in the memory at the location its hidden reason names, and the last answers are given to the planner, so the next day is written from what the user said. A ranking is filed with its places, so the order the user set survives into the memory and into the next plan. A written answer is capped by code, because the file it is filed into has a budget of its own. The day an answer belongs to is the user's local day, like every other day in the app. |
 | 7.5 Stats, ranks, classes and titles | done | Ranks from the code curve; stat evidence is declared; at most one stat per week is enforced by the cap and by the code that applies the review: the review may move every stat it names, but it may only introduce one. The first stats come from the awakening distillation, so they exist from day one. Classes are earned through behavior: the weekly review may award one, the unlock window opens once, and the world bible keeps the list. **Pass 38 made the window a queue.** A night that earns two unlocks plays two moments, and an unlock that arrives while another one is waiting is kept instead of dropped. A finished set grants a title of its own, so the collection ends in something. **Pass 39 held the rules that were only words.** The Awakening may introduce three stats and no more — the one distillation that starts the world was the one that could invent fifteen — and a class change is a gated act: a week between two classes and ten cleared quests behind the new one, with the refusal recorded as a signal. The level curve keeps counting past the old cap, so the XP floor a penalty cannot cut through keeps rising with the level. |
 | 7.6 Personas and voice | done | The System, Sarcastic and Cute; style guides in `core/personas/`. The pre-written reply lines (plan.md 6.1) are picked and shown when a quest ends: on time, late, partial, streak, personal best or dodged. |
@@ -391,7 +392,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 14.3 Budgets | done | Nudges, interrupts, questions, mid-day wakes, quiet hours, rest cadence. The day keeps a ledger of what it has spent (`WorldState.budget`), and the caps live in one place, `DAY_BUDGET_LIMITS`. A budget that is spent stays spent, whatever the plan asked for. |
 | 14.4 Tool permission tiers | done | Free, validated, gated and forbidden, enforced in `src/memory/tools.ts`. The gated tier spends the live day's ledger, so the tool layer and the stage cannot disagree about what the day has left. The free tier can search the memory by meaning and answers with snippets; a hit counts as a read. The validated tier writes the file it names and only after that file was read. **Pass 39 made the contract one thing.** The tiers are written in the frozen prompt out of the tool layer's own list, so the prompt cannot name a tool the app does not have or leave one out; and the class change is a real gate now, with a cooldown and a count of the work behind it. |
 | 15. The prompts | done | Frozen prompt plus the three task prompts. Every shape the schema accepts is taught, and every bound in a prompt is read from the engine's own table, so the text and the code cannot drift apart. `tests/prompts.test.ts` holds the seam. **Pass 39 held the frozen one.** The tool contract is written out of the code, and the prompts teach the gates the engine enforces: the class change needs a week and ten cleared quests, a set keeps the size and the name it was given, and the Awakening starts with three stats. |
-| 16.1 Android only | done | Usage Access, overlay, exact alarms, Health Connect, battery exemption, offline-first. A tapped notice is followed only while the interrupt it points at is still waiting for an answer, and a notice is acted on once: the stored response is cleared when it is used. The world is read back through a migration that repairs the plans inside it, so a day written by an older build opens instead of crashing. The world and the memory are read on their own: one broken note file does not cost the user their levels, their days and their money — and neither does one broken field inside the world. The world is written down when the app goes to the background, so the last change of a session is not lost to a debounce the platform cancelled. The bridge runs on the phones the app supports: the sleep is measured in milliseconds, because the minutes method arrived in Java 9 and the app runs from API 26. A record that reaches over the edge of the day is clipped to the day, so a night of sleep is not counted twice, and the app that was in the foreground keeps its minutes. **Pass 35 repaired the world as it was read.** A world that is broken in a way no version wrote — a negative purse, a record keyed wrongly, a card queued twice — is put back together when it is loaded, so a half-written file costs the field and not the history. |
+| 16.1 Android only | done | Usage Access, overlay, exact alarms, Health Connect, battery exemption, offline-first. A tapped notice is followed only while the interrupt it points at is still waiting for an answer, and a notice is acted on once: the stored response is cleared when it is used. The world is read back through a migration that repairs the plans inside it, so a day written by an older build opens instead of crashing. The world and the memory are read on their own: one broken note file does not cost the user their levels, their days and their money — and neither does one broken field inside the world. The world is written down when the app goes to the background, so the last change of a session is not lost to a debounce the platform cancelled. The bridge runs on the phones the app supports: the sleep is measured in milliseconds, because the minutes method arrived in Java 9 and the app runs from API 26. A record that reaches over the edge of the day is clipped to the day, so a night of sleep is not counted twice, and the app that was in the foreground keeps its minutes. **Pass 35 repaired the world as it was read.** A world that is broken in a way no version wrote — a negative purse, a record keyed wrongly, a card queued twice — is put back together when it is loaded, so a half-written file costs the field and not the history. **Pass 43 read the bridge itself.** The Kotlin had never been compiled and had never been read line by line: two of its lines could not compile at all (a `const val` initialised with a call, and a Kotlin getter read as a property), the grant for Usage Access was read as granted when the user had not granted it, the Health Connect provider was invisible to the app on Android 14 and later, the coroutines the bridge calls rested on another library's transitive dependency, the takeover answered for the wrong interrupt, and the window it read was not the window it was given. |
 | 16.2 The AI stack | done | OpenAI-compatible endpoint, JSON-schema mode, caching of the frozen prompt, one call per day. A model on the user's own machine needs no key, so "is there a model" and "is there an API key" are two questions. The call has a deadline that covers the whole exchange, headers and body alike: a provider that answers and then goes quiet is given up on at ninety seconds. A call that was cancelled before it started does not start. A mid-day rewrite carries the reason it happened, so the model writes the day around what changed instead of guessing. The mode is used where the provider supports it: a refusal that names the token field, the structured-output mode or the temperature buys one more shape, inside the same deadline, and the lesson is kept for the session. The endpoint is read as the user wrote it, scheme and all. |
 | 16.3 Small on-device models as stagehands | deviated | The pre-digest uses a deterministic local hashing embedder, not a learned small model. It is offline and free, but it is not a MiniLM. Logged in section 5. |
 | 16.4 Privacy | done | Digests only, on-device usage summaries, explicit signal toggles. The usage digest is read when the app comes back to the foreground and only when the user shared the signal; nothing is collected in the background, and no app list ever crosses the bridge. Turning the signal off takes the numbers the app already read with it. **Pass 33 held the promise down.** The backup is off, so the letter, the goals and the days stay on the phone that holds them; the key lives in the secure store and the plain copy an older build left in the app's files is thrown away; a remote endpoint has to be https, and the bearer token never goes on a plain connection; the Settings screen names the host the day goes to; the notices are private, so the lock screen shows the app's name and not the System's line. |
@@ -401,7 +402,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 20. Screens and UI grammar | done | Every listed window exists and renders from the fixed component set. The title-unlock window opens on the Space when the weekly review earns a title, and the title waits in the state until the user has seen it. **Pass 38 made it a queue.** The unlocks earned in one night play one after the other, and the moment is keyed by the unlock so each one gets its own beat. |
 | 21. Parked and out of scope | done | Nothing from the parked list was built. |
 | 22. Open decisions | done | Each lean is implemented and logged in section 5. |
-| 23. Validation and build order | in progress | The build order was followed. The hand-simulated chat prototype of step 0 was not run: it needs a human to judge plan quality. The code itself is held by 1158 tests in 60 files. |
+| 23. Validation and build order | in progress | The build order was followed. The hand-simulated chat prototype of step 0 was not run: it needs a human to judge plan quality. The code itself is held by 1178 tests in 61 files. |
 | 24. Glossary | done | The terms are used consistently in the code. |
 
 ### `docs/design.md`
@@ -425,7 +426,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 15.1 Space | done | `app/index.tsx`. One line, one action, one quiet extra. The action is always the one that matters: a running quest, an accepted one, an offered one, the close of a day that is ready — and the close of a day the user left open, which is the only way out when the new day's plan is waiting. Before the wake time, with the plan written and held for the morning, the Space says it is waiting for the morning instead of saying that nothing is scheduled. |
 | 15.2 Today | done | `app/today.tsx`. The floors, the sealed quests that were revealed, an honest line when the day runs on pre-written content, and a line when the day was rewritten mid-flight. A floor's screen-reader label carries its state. The empty state names the state it is in: a plan waiting for the morning, a day still open, or no plan at all. The biggest floor is the one the engine will clear the chain on — the screen asks the engine, so the two cannot disagree. **Pass 41 gave the shut chain a reason.** The line under the chain's name says when it opens, or what it is waiting for, and the reason comes from the engine rather than from the view. |
 | 15.3 Quest | done | `app/quest.tsx`. The target, the timer and the title follow the quest: a finish-by quest shows its deadline, and the two-minute version shows the small target and the secondary pill. The header names the dungeon and the floor, the chips show every currency that is paid, and the completion Moment carries the pre-written reply line and exactly what was paid. A half-done quest has its own ending. The completion is felt for what it was: a plain success for a quest done, a heavy impact and then a success when the rank moved or a boss floor was cleared. |
-| 15.4 Interrupt | done | `app/interrupt.tsx` plus the native overlay. Both read the plan that actually holds the interrupt, and both show a System line that carries a fact — written by the plan, or derived from the condition. Both quote the same amounts, written by one formatter. The takeover is a choice only while the interrupt is waiting for one. |
+| 15.4 Interrupt | done | `app/interrupt.tsx` plus the native overlay. Both read the plan that actually holds the interrupt, and both show a System line that carries a fact — written by the plan, or derived from the condition. Both quote the same amounts, written by one formatter. The takeover is a choice only while the interrupt is waiting for one. **Pass 43 made the overlay the same screen.** The native takeover is a takeover and not a band: the field is the whole window. The consequence sits under its own choice, and the stakes are clay there as they are in the app, because clay is the only colour that means a loss. The answer it sends back names the interrupt that is on the screen. |
 | 15.5 Complete Day | done | `app/complete-day.tsx`. The ceremony counts the quests the day held, sealed content included, and it never strands the user. The three reward numerals count up one after another and they count what the purse really paid. The tally counts up once and stays: the number of the day does not fall back to zero when the rewards appear. The Core contracts while the day ends and pulses while the plan is written, and the first line says what is true at that moment. The mood the user taps is a signal the next night reads: it is mapped to the tags the planner already understands. |
 | 15.6 Return | done | `app/return.tsx`. The facts, the cost, and the day that closes. |
 | 15.7 Plan reveal | done | `app/plan-reveal.tsx`. The beat plays itself in 2.4 seconds and shows the plan that is about to run — today's in the morning, tomorrow's at the close of the night before. The screen is told which plan it shows, so the mark and the picture cannot disagree. It plays once per plan: the plan records that it has played, and the mark survives the day opening. Enter opens Today only when the plan is live. When the book holds more than one day, the reveal shows the earliest day ahead, never the last one in the book. |
@@ -825,6 +826,13 @@ Choices the documents did not specify, or where a lean was needed.
 | 371 | A file starts with its description header. | plan.md 12.3 asks for it, and the header was a field beside the body — `renderFile`, the function that would have put it in, was called by nothing. The header is the first line of the body now, kept in step with the description, and the migration puts it on the files an older build saved. It is left out of the search index: it is the header of every file, so it would match every query. |
 | 372 | The similar past days are found by the same words. | The section asks for "similar past days" twice, and nothing found them. The score is the words of the focus and the titles of the quests, with the need and the kind of day as the rest of it: two days can serve the same need with completely different words and still be the same day for this user. The line says what the day was and what came of it — the model decides what it means. |
 | 373 | The usage patterns are tagged against the signal thresholds. | plan.md 6.3 step 2 names "38 min social scroll" as a thing the pre-digest tags, and only the free text was tagged. The thresholds are `USAGE_SIGNAL_RULES`, the same ones the signals use, so the tag and the signal cannot disagree about what counts as heavy scrolling. A usage digest that was not granted carries no tag. |
+| 374 | The takeover owns the id it is showing. | The overlay was kept between interrupts and its callback closed over the first payload, so every later answer came back under the first interrupt's id: the engine settled the wrong question and the real one waited for ever. The id is read from the screen at the moment of the answer, not captured when the window was built. |
+| 375 | One question at a time. | The engine can arm two interrupts in a day, and the app delivered both: the second takeover replaced the first, and the first was never answered. The choice is a selector now — while an interrupt the System already asked is still waiting, it does not ask another one. A delivery that failed is forgotten, so the question can be asked again. |
+| 376 | Usage access is the user's decision and nothing else. | The check read `MODE_DEFAULT` as a grant, which is the mode the device keeps when the user has made no decision — so Settings said "Granted" on a phone where the user had never granted it, and the digest that followed said nothing was read. Only `MODE_ALLOWED` is a grant. |
+| 377 | The bridge's dependencies are the bridge's own. | The coroutines the bridge calls were only in the build because another library brought them in, and a library's transitive dependency is not on the compile classpath of the code that calls it. They are pinned in the plugin, beside the Health Connect client. |
+| 378 | The manifest asks for the Health Connect provider by name. | On Android 14 and later Health Connect is an app, and package visibility filtering hides it from an app that has not asked for it. Without the `<queries>` entry the client reports "not available" on most modern phones and the health signal quietly never works. |
+| 379 | A window is read as it is given. | The bridge widened a window shorter than a minute to a minute and reported the minutes as if they were the day's. A clamp is a quiet correction, and a quiet correction is a reading the caller cannot see. An empty window reads nothing. |
+| 380 | The rules a compiler would catch are held by a test. | The Kotlin has never been compiled on the machine it was written on, and two of its lines could not compile at all. A rule the compiler would catch is still a rule: `tests/nativeSource.test.ts` reads the Kotlin and refuses a `const val` initialised with a call, a Kotlin getter read as a property, a decision that does not carry the id, a field that is not on the window, and a grant that is not the user's. The plugin is run, not read: the manifest and the Gradle file it writes are the build's own inputs. |
 
 ---
 
@@ -867,7 +875,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 1158 tests, 60 files, all passing. |
+| Engine | `npm test` | 1178 tests, 61 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -902,6 +910,82 @@ Choices the documents did not specify, or where a lean was needed.
 | 40 | The day and clock pass: the last four rules that had never been written down — the streak, the weekly cap, the deadline and the engine's own clock. | **Done.** B-478…B-482. The answer was "the app was right about the days and wrong about the order": the streak was a counter two calls moved in turn, so the Return screen and the Space contradicted each other; the weekly cap was not per week, so a user away across a boundary paid the last week's days against this week's room; a deadline that had passed rolled over into the next day and reached past the Complete Day time; the two-minute version's countdown was computed by a different rule than the expiry it was written with; and one helper in the engine still read the phone's clock behind the caller's back. |
 | 41 | The validator and dungeon reading pass: plan.md §7.2 read against what the chain actually is, and the gate that lets a plan through read field by field. | **Done.** B-483…B-503. The answer was "the chain was a picture of a chain": every field the section gives it existed and none of it meant anything. The entry condition was a line of prose, the window was never read, the reward was never paid, the rank was a free letter, a floor could belong to another chain, and six tables of ids were free to collide. |
 | 42 | The memory pass: what the app writes down and what the planner reads back — plan.md §12 and §17.1 read against the memory layer and the pre-digest. | **Done.** B-504…B-516. The answer was "the brain wrote everything down and read almost none of it": the planner was handed whole files instead of snippets, out of a pool the tool the AI calls did not share; the raw archive competed with the summary; the frozen core competed with the user's memory; the handoff was written for months and never read; a planning run left no handoff at all; a log line landed outside its section; a full log fell from sixty lines to five; and no file carried the description header the section asks for. |
+| 43 | The native bridge pass: the Kotlin, the config plugin and the manifest read against plan.md §16.1 and design.md §15.4. | **Done.** B-517…B-529. The answer was "the bridge had never been compiled and had never been read": two of its lines could not compile at all, the grant for Usage Access was read as granted when the user had not granted it, the Health Connect provider was invisible to the app on Android 14 and later, the coroutines rested on a transitive dependency, the takeover answered for the wrong interrupt, and the window it read was not the window it was given. |
+
+**Pass 43 is the native bridge pass.** The last five passes read the engine's
+rules about itself, the orchestration around it, the contract between the
+model and the app, the claims the app makes about itself, the gate that lets
+a plan through, and the brain. This one read the **bridge**: the Kotlin that
+talks to the phone, the config plugin that writes the manifest and the
+Gradle file, and the JavaScript on the other side of it.
+
+The Kotlin had never been compiled — the CI is the only compiler there is,
+and its one run failed with an error nobody could read — and it had never
+been read line by line. It turns out the compiler would have refused two
+lines outright:
+
+```kotlin
+private const val COLOR_SPACE = 0xFF100D0C.toInt()   // a call is not a constant
+val activity = currentActivity                        // a Kotlin getter is not a property
+```
+
+The first is a `const val` initialised with a method call; Kotlin only
+allows a constant expression there, and `0xFF100D0C` is a Long literal that
+does not fit in an Int, so the conversion cannot be folded away. The second
+reads the base class's `getCurrentActivity()` as a property — but that base
+class is itself Kotlin now, and a Kotlin function is not a property. Both
+were written the way Java would write them. There were six of the first and
+one of the second, and `docs/build-status.md` had guessed at the first one
+and been wrong about it: Kotlin does *not* allow primitive conversions
+inside a constant expression.
+
+The rest of the bridge was wrong in ways a compiler would never catch. The
+check for Usage Access read `MODE_DEFAULT` as a grant, which is the mode
+the device keeps when the user has made **no decision** — so Settings said
+"Granted" on a phone where the user had never granted it, and the digest
+that followed said nothing was read. The manifest declared the health
+permissions and the Gradle file declared the client, but nothing asked for
+the Health Connect *provider*: on Android 14 and later it is an app, and
+package visibility filtering hides it from an app that has not asked for it
+by name, so the health signal quietly never worked on most modern phones.
+And the coroutines the bridge calls were only in the build because another
+library brought them in — a library's transitive dependency is not on the
+compile classpath of the code that calls it.
+
+The takeover had the worst bug of the lot, and it was the one the plan
+speaks about most: **the overlay answered for the first interrupt it ever
+showed.** The overlay is kept between interrupts, and its decision callback
+closed over the payload of the first one, so every later answer came back to
+JavaScript under the first interrupt's id. The engine accepted or declined
+the wrong question, and the interrupt the user actually answered stayed
+waiting for ever. The id is now read from the screen at the moment of the
+answer. On the way there, the takeover also stopped being a takeover — the
+dark field was on the content instead of on the window, so the app the user
+was in showed through above and below — and the stakes lost their colour:
+design.md §4.2 says clay is the only colour that means a loss, and the
+overlay painted the stakes in the quiet text tone.
+
+And the app asked two questions at once. The engine can arm two interrupts
+in a day, and the delivery looked for "an interrupt that is shown and has not
+been delivered" without asking whether the one it had already delivered was
+still waiting. The second takeover replaced the first, and the first was
+never answered. The choice is a selector now — `nextInterruptToDeliver` —
+so it can be held by a test like every other rule.
+
+The last thing the pass did was to make the compiler's job smaller. The
+rules a compiler would catch are now rules a test catches: `tests/nativeSource.test.ts`
+reads the Kotlin and refuses a `const val` initialised with a call, a Kotlin
+getter read as a property, a decision that does not carry the id, a field
+that is not on the window, a grant that is not the user's, and a window that
+is not the one that was asked for. And the plugin is *run*, not read: the
+manifest and the Gradle file it writes are the build's own inputs, and the
+test checks that the Health Connect provider is in the manifest, that the
+coroutines are in the Gradle file, and that running it twice changes
+nothing.
+
+What this pass cannot do is compile the Kotlin. Two lines that could not
+compile are fixed and a dozen more risks are named, but the next GitHub
+dispatch is still the first compiler to see this file.
 
 **Pass 42 is the memory pass.** The last four passes read the engine's rules
 about itself, the orchestration around it, the contract between the model and
@@ -1352,7 +1436,7 @@ ranking could show the same option twice.
    build. The next step is one dispatch with `target: debug`.
 2. **The audit pass is finished.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 516 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 529 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen, pass 27 closed the
    conformance sweep against `docs/plan.md` §-by-§, pass 29 read the
    background, the motion and the components against design.md §4.4, §8, §10,
@@ -1376,8 +1460,10 @@ ranking could show the same option twice.
    the weekly cap, the deadline and the engine's own clock, pass 41
    read the gate and the chain: every field plan.md §7.2 gives the chain
    now means something, and every table the engine keys by an id holds
-   unique keys, and pass 42 read the brain: what the app writes down and
-   what the planner reads back, so the two are the same memory again.
+   unique keys, pass 42 read the brain: what the app writes down and
+   what the planner reads back, so the two are the same memory again, and
+   pass 43 read the bridge: the Kotlin, the plugin and the manifest, the
+   code that had never been compiled and had never been read.
    What is left is the on-device pass: the drag gestures, the morning flow,
    130% font scale and reduced motion.
 3. **The mid-day rewrite is written but never exercised against a real
@@ -1851,3 +1937,23 @@ ranking could show the same option twice.
     night run after a day that had a clear focus and a clear failure: the
     prompt must carry the past days that look like the one that closed, and
     say what came of them.
+147. The grant is the truth. Open Settings on a phone where Usage Access
+    was never granted: the row must not say "Granted". Grant it in the
+    system settings, come back, and the row must say granted and the day
+    must carry the minutes.
+148. The health signal works. On a phone with Health Connect installed,
+    grant the two permissions in Settings: the row must read granted, and
+    the closed day must carry the steps and the sleep.
+149. The takeover is a takeover. Let an interrupt arrive while another app
+    is in front: the whole screen must be the System's field, and the app
+    behind it must not show through above and below.
+150. The answer belongs to the question. Let one interrupt arrive, answer
+    it, and let a second one arrive later: the second answer must settle
+    the second interrupt, and the first must already be settled.
+151. One question at a time. Let two interrupts be armed on the same day:
+    the second must wait for the first to be answered, not replace it.
+152. The stakes are a loss. Let an interrupt arrive and read the takeover:
+    the stakes must be clay there as they are in the app.
+153. The permission question comes back. Turn the health signal on and
+    leave the permission screen open for a minute: the switch must settle
+    on its own rather than waiting for ever.

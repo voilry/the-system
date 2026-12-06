@@ -530,6 +530,19 @@ the history survives context loss.*
 | B-514 | ai/planner | The usage patterns of the day were never tagged | Fixed |
 | B-515 | ai/planner | The planner never saw a similar past day | Fixed |
 | B-516 | memory/journal | A full log dropped from sixty lines to five | Fixed |
+| B-517 | native/overlay | The overlay answered for the first interrupt it ever showed | Fixed |
+| B-518 | native/overlay | The takeover was a band, not a takeover | Fixed |
+| B-519 | native/overlay | The stakes were not marked as a loss | Fixed |
+| B-520 | native/module | The app said it could see the day on a device where it could not | Fixed |
+| B-521 | native/module | A second permission question left the first promise unanswered | Fixed |
+| B-522 | plugins/withSystemNative | The Health Connect provider was invisible to the app | Fixed |
+| B-523 | plugins/withSystemNative | The bridge rested on a transitive dependency | Fixed |
+| B-524 | native/module | The bridge read a minute nobody asked for | Fixed |
+| B-525 | native/overlay | The Kotlin could not compile: a const val initialised with a call | Fixed |
+| B-526 | native/module | The Kotlin could not compile: a Kotlin getter read as a property | Fixed |
+| B-527 | hooks/useAppLifecycle | The System asked two questions at once | Fixed |
+| B-528 | native/index | The Health permission question could hang the screen for ever | Fixed |
+| B-529 | native/module | The takeover was removed from the wrong thread | Fixed |
 
 ---
 
@@ -13044,3 +13057,292 @@ after the first one.
 **Verification.** `tests/memory.test.ts` — "the logs" covers the write into
 the section; the trim path is the same write the day close makes sixty
 times.
+
+## B-517 — The overlay answered for the first interrupt it ever showed
+
+**File:** `native/system-native/InterruptOverlay.kt`, `native/system-native/SystemNativeModule.kt`
+**Status:** Fixed
+
+**Symptom.** The native takeover was created once and kept between
+interrupts. Its decision callback closed over the payload of the **first**
+interrupt it was ever shown, so every later answer came back to JavaScript
+under the first interrupt's id. The engine accepted or declined the wrong
+question: the interrupt the user actually answered stayed `shown` for ever,
+and the interrupt nobody was looking at was settled.
+
+**Root cause.** The id of the question was captured by the thing that
+displayed it, instead of being read from the thing that is on the screen at
+the moment the answer is given.
+
+**Fix.** The takeover owns the id it is showing. The callback carries the id
+and the decision, the module emits what it is given, and the id on the
+screen is the id in the answer. A takeover that is already up is rewritten
+with the new lines rather than refused, so the id can never be a question
+that is no longer there.
+
+**Verification.** `tests/nativeSource.test.ts` — "rule three: the decision
+names the interrupt on the screen" reads the Kotlin: the callback takes an
+id, the module emits that id, and the old capture of the payload is gone.
+
+## B-518 — The takeover was a band, not a takeover
+
+**File:** `native/system-native/InterruptOverlay.kt`
+**Status:** Fixed
+
+**Symptom.** The dark field was painted on the content column, whose height
+is only as tall as its content. The app the user was in — a browser, a
+message thread, a game — showed through above and below the band, and the
+System's takeover read as a card floating over the other app.
+
+**Root cause.** The colour was on the content instead of on the window. The
+root is the window; the column is only what is in it.
+
+**Fix.** The field belongs to the root, which is the whole window. design.md
+§15.4 calls it "the most dramatic screen in the app" — a takeover, not a
+band.
+
+**Verification.** `tests/nativeSource.test.ts` — "rule four: the takeover is
+the whole screen" — the field is painted after the root is built, not before
+it.
+
+## B-519 — The stakes were not marked as a loss
+
+**File:** `native/system-native/InterruptOverlay.kt`
+**Status:** Fixed
+
+**Symptom.** The overlay painted the stakes in the quiet text tone, and put
+both consequences in a row above the two buttons. The one line in the app
+that says what declining costs was a grey sentence on a dark band.
+
+**Root cause.** The overlay was built before design.md §4.2 was read: clay is
+the only colour that means a loss, and the consequence belongs under the
+choice it belongs to.
+
+**Fix.** The reward sits under Accept in ember and the stakes under Decline
+in clay, which is what the in-app takeover does with the same two numbers.
+The overlay now answers the same question as the screen.
+
+**Verification.** `tests/nativeSource.test.ts` — "rule four" — the stakes are
+drawn in clay and the reward in ember.
+
+## B-520 — The app said it could see the day on a device where it could not
+
+**File:** `native/system-native/SystemNativeModule.kt`
+**Status:** Fixed
+
+**Symptom.** Settings read "Granted" for Usage Access on a phone where the
+user had never granted it. The row and the bridge disagreed with each
+other: the row said yes, and the digest that followed said nothing was
+read.
+
+**Root cause.** The check accepted `MODE_DEFAULT` as a grant. `MODE_DEFAULT`
+is the mode the device keeps when the user has made no decision about an
+operation — it is what an ungranted Usage Access looks like. The permission
+being in the manifest is not the grant; the grant is the user's decision,
+and the device records it as `MODE_ALLOWED`.
+
+**Fix.** Only `MODE_ALLOWED` is a grant. The two answers now agree: the row
+says granted exactly when the digest can be read.
+
+**Verification.** `tests/nativeSource.test.ts` — "rule six: usage access is
+the user's grant" — the mode the device keeps for an undecided operation is
+not read as a grant.
+
+## B-521 — A second permission question left the first promise unanswered
+
+**File:** `native/system-native/SystemNativeModule.kt`
+**Status:** Fixed
+
+**Symptom.** Asking for the Health Connect permission twice — once from the
+Awakening and once from Settings — left the first promise unanswered for
+ever. The first screen waited on an answer that had already been given to
+the second question.
+
+**Root cause.** The pending promise was a field that was overwritten, and
+the field was written on the module's thread and read on the main thread
+without a memory barrier. A promise that is overwritten is a promise that
+is never settled.
+
+**Fix.** The previous promise is answered before a new one is asked, the
+field is volatile, the permission screen is launched on the main thread, and
+the module settles the question when it is torn down.
+
+**Verification.** The rule is in the Kotlin and is read by
+`tests/nativeSource.test.ts`; the JavaScript side of it is covered by
+B-528.
+
+## B-522 — The Health Connect provider was invisible to the app
+
+**File:** `plugins/withSystemNative.js`
+**Status:** Fixed
+
+**Symptom.** On Android 14 and later, Health Connect is provided by an app
+rather than by the platform. Package visibility filtering hides it from an
+app that has not asked for it by name, so `getSdkStatus` reported "not
+available" and the health signal quietly never worked: the steps and the
+sleep were simply absent, with nothing to say why.
+
+**Root cause.** The manifest declared the health *permissions* and the
+Gradle file declared the client, but nothing asked for the provider
+itself.
+
+**Fix.** The plugin writes the `<queries>` entry for the Health Connect
+provider into the manifest, so the client can reach it. The entry is added
+once: running the plugin again changes nothing.
+
+**Verification.** `tests/nativeSource.test.ts` — "rule seven: the plugin asks
+for what the bridge needs" runs the plugin and reads the manifest it writes:
+the provider is there, the permissions are there, and a second run produces
+the same manifest.
+
+## B-523 — The bridge rested on a transitive dependency
+
+**File:** `plugins/withSystemNative.js`
+**Status:** Fixed
+
+**Symptom.** The bridge calls `kotlinx.coroutines.runBlocking`, and the
+coroutines were only in the build because another library brought them in.
+A library's transitive dependency is not on the compile classpath of the
+code that calls it, so the import was a coin toss the build had to settle.
+
+**Root cause.** The dependency list named what the bridge reads and forgot
+what the bridge calls.
+
+**Fix.** The coroutines are pinned in the plugin, beside the Health Connect
+client and the activity library the permission contract lives in. The
+bridge's own dependencies are now its own.
+
+**Verification.** `tests/nativeSource.test.ts` — "rule seven" — "pins the
+coroutines the bridge calls" runs the plugin's Gradle mod and reads the
+file it writes.
+
+## B-524 — The bridge read a minute nobody asked for
+
+**File:** `native/system-native/SystemNativeModule.kt`
+**Status:** Fixed
+
+**Symptom.** A window shorter than a minute was widened to a minute before
+it was read. The caller asked for the seconds it had; the bridge read the
+minute after them and reported the minutes as if they were the day's.
+
+**Root cause.** The window was clamped rather than refused: a clamp is a
+quiet correction, and a quiet correction is a reading the caller did not
+ask for and cannot see.
+
+**Fix.** An empty window reads nothing. The digest and the health summary
+both answer "nothing was read" rather than inventing a minute.
+
+**Verification.** `tests/nativeSource.test.ts` — "rule five: the bridge reads
+the window it was given" — the two clamps are gone.
+
+## B-525 — The Kotlin could not compile: a const val initialised with a call
+
+**File:** `native/system-native/InterruptOverlay.kt`
+**Status:** Fixed
+
+**Symptom.** The Gradle build failed on the first Kotlin compile, and the
+compiler error had never been read. It was here: `private const val
+COLOR_SPACE = 0xFF100D0C.toInt()`. A `const val` takes a constant
+expression — a literal, another constant, arithmetic on them — and
+`.toInt()` is a method call. Six colour constants, six errors.
+
+**Root cause.** The colours were written the way a Java constant would be,
+in a language whose constants are stricter. `0xFF100D0C` is a Long literal
+that does not fit in an Int, so the conversion cannot be folded away.
+
+**Fix.** The colours are plain `val`s. Nothing in the overlay needs a
+compile-time constant, and the compiler now has nothing to refuse.
+
+**Verification.** `tests/nativeSource.test.ts` — "rule one: a const val is a
+constant expression" reads every Kotlin file and refuses a `const val` whose
+initializer holds a call. The same file also refuses a source whose braces
+do not close: a file that does not balance is a file the compiler refuses
+before it says anything useful about the rest of it.
+
+## B-526 — The Kotlin could not compile: a Kotlin getter read as a property
+
+**File:** `native/system-native/SystemNativeModule.kt`
+**Status:** Fixed
+
+**Symptom.** The second compiler error was here too:
+`val activity = currentActivity`. The base class declares
+`getCurrentActivity()` **in Kotlin**, and a Kotlin function is not a
+property — the synthetic property access Kotlin offers for Java getters
+does not apply to a Kotlin superclass. The line did not resolve.
+
+**Root cause.** The Java habit of reading a getter as a property was carried
+into a Kotlin file, against a base class that had itself been converted to
+Kotlin in React Native 0.88.
+
+**Fix.** The activity is read through the context —
+`reactContext.currentActivity` — which is the Java getter and does resolve.
+React Native's own modules read it the same way.
+
+**Verification.** `tests/nativeSource.test.ts` — "rule two: a Kotlin getter
+is not a property" reads every Kotlin file and refuses a bare
+`currentActivity`.
+
+## B-527 — The System asked two questions at once
+
+**File:** `src/hooks/useAppLifecycle.ts`, `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** When the engine armed a second interrupt while the first was
+still waiting for its answer, the app delivered the second one too. The
+takeover replaced the first, and the first was never answered: it stayed
+`shown` in the world for the rest of the day.
+
+**Root cause.** The delivery looked for "an interrupt that is shown and has
+not been delivered" and did not ask whether the one it had already
+delivered was still waiting.
+
+**Fix.** The rule is a selector now: `nextInterruptToDeliver`. While an
+interrupt the System already asked is still waiting for its answer, the
+System does not ask another one. A delivery that failed is forgotten, so
+the question can be asked again — an interrupt nobody saw is not an
+interrupt that was answered.
+
+**Verification.** `tests/selectors.test.ts` — "the interrupt that comes
+next" covers the rule: the first one, the one that waits, the one that
+follows an answered question, and the one that is not asked twice.
+
+## B-528 — The Health permission question could hang the screen for ever
+
+**File:** `src/native/index.ts`
+**Status:** Fixed
+
+**Symptom.** Turning on the Health Connect signal in Settings awaited a
+native promise with no deadline. A device that never answered — a process
+that was killed while the permission screen was open, a bridge that never
+came back — left the switch waiting and the screen half-changed for ever.
+
+**Root cause.** Every other wait on the device was bounded, and this one was
+not: the bridge was the only call in the app that was allowed to wait
+without a deadline.
+
+**Fix.** The question is given a minute. The Health Connect screen is a
+screen a person reads, so the deadline is long enough for a person and
+short enough that a screen that never comes back does not wait for ever.
+
+**Verification.** `tests/native.test.ts` — "the health" — "gives up on a
+permission screen that never comes back" holds the clock and answers.
+
+## B-529 — The takeover was removed from the wrong thread
+
+**File:** `native/system-native/SystemNativeModule.kt`
+**Status:** Fixed
+
+**Symptom.** When the module was torn down, the takeover was taken off the
+screen from the JavaScript thread. `WindowManager.removeView` has to run on
+the main thread; from the wrong one it throws, and the throw was swallowed
+by the overlay's own guard. The takeover stayed on the screen with a bridge
+that no longer existed: the user was looking at a question that could not
+be answered.
+
+**Root cause.** The window belongs to the main thread, and the module is
+torn down on another one.
+
+**Fix.** The window is removed on the main thread, where it was added.
+
+**Verification.** `tests/nativeSource.test.ts` reads the Kotlin: the teardown
+hands the removal to the UI queue.

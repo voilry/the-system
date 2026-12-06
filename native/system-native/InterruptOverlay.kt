@@ -21,17 +21,45 @@ import android.widget.TextView
  *
  * The overlay is drawn with plain Android views so that it can appear over
  * any app, without the React surface being visible.
+ *
+ * The takeover owns the id of the interrupt it is showing. The decision that
+ * comes back names that id, so the answer the user gives can only ever
+ * belong to the question they were asked: an overlay that remembered the
+ * first question it ever showed would answer for every later one in the
+ * name of the first.
  */
 class InterruptOverlay(
     private val context: Context,
-    private val onDecision: (decision: String) -> Unit,
+    private val onDecision: (id: String, decision: String) -> Unit,
 ) {
     private var root: View? = null
     private var manager: WindowManager? = null
 
-    /** Show the takeover. Returns false when the overlay permission is missing. */
+    /** The interrupt on the screen right now. */
+    private var currentId: String = ""
+
+    private var systemLine: TextView? = null
+    private var questLine: TextView? = null
+    private var rewardLine: TextView? = null
+    private var stakesLine: TextView? = null
+
+    /**
+     * Show the takeover. Returns false when the overlay permission is missing.
+     *
+     * A takeover that is already up is rewritten with the new lines rather
+     * than refused: the System does not stack its questions, and a takeover
+     * that still showed the old one would answer for the wrong interrupt.
+     */
     fun show(payload: InterruptPayload): Boolean {
-        if (root != null) return true
+        currentId = payload.id
+
+        if (root != null) {
+            systemLine?.text = payload.systemLine
+            questLine?.text = payload.questLine
+            rewardLine?.text = payload.reward
+            stakesLine?.text = payload.stakes
+            return true
+        }
 
         val windowManager =
             context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return false
@@ -73,6 +101,10 @@ class InterruptOverlay(
         val windowManager = manager
         root = null
         manager = null
+        systemLine = null
+        questLine = null
+        rewardLine = null
+        stakesLine = null
         if (view == null || windowManager == null) return
         try {
             windowManager.removeView(view)
@@ -81,13 +113,24 @@ class InterruptOverlay(
         }
     }
 
+    /**
+     * The answer to the question on the screen.
+     *
+     * The id is taken before the window goes away: the decision has to name
+     * the interrupt the user was looking at.
+     */
+    private fun decide(decision: String) {
+        val id = currentId
+        hide()
+        onDecision(id, decision)
+    }
+
     private fun buildView(payload: InterruptPayload): View {
         val column =
             LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(dp(24), dp(48), dp(24), dp(48))
-                setBackgroundColor(COLOR_SPACE)
             }
 
         column.addView(
@@ -104,47 +147,58 @@ class InterruptOverlay(
             },
         )
 
+        val system = line(payload.systemLine, 30f, COLOR_BONE, Typeface.BOLD).apply {
+            gravity = Gravity.CENTER
+        }
+        systemLine = system
+        column.addView(system)
+
+        val quest = line(payload.questLine, 20f, COLOR_TEXT_2, Typeface.NORMAL).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(16), 0, dp(32))
+        }
+        questLine = quest
+        column.addView(quest)
+
+        // design.md 15.4 — the consequence sits under its own choice: the
+        // reward under Accept, the stakes under Decline. design.md 4.2 —
+        // clay is the only colour that means a loss, so the stakes are clay
+        // here as they are in the app.
+        val reward = line(payload.reward, 16f, COLOR_EMBER, Typeface.NORMAL).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        }
+        rewardLine = reward
         column.addView(
-            line(payload.systemLine, 30f, COLOR_BONE, Typeface.BOLD).apply {
-                gravity = Gravity.CENTER
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                addView(pill("Accept", filled = true) { decide("accept") })
+                addView(reward)
             },
         )
 
+        val stakes = line(payload.stakes, 16f, COLOR_CLAY, Typeface.NORMAL).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        }
+        stakesLine = stakes
         column.addView(
-            line(payload.questLine, 20f, COLOR_TEXT_2, Typeface.NORMAL).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, dp(16), 0, dp(32))
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(0, dp(24), 0, 0)
+                addView(pill("Decline", filled = false) { decide("decline") })
+                addView(stakes)
             },
-        )
-
-        column.addView(
-            line(payload.reward, 16f, COLOR_EMBER, Typeface.NORMAL).apply {
-                gravity = Gravity.CENTER
-            },
-        )
-
-        column.addView(
-            line(payload.stakes, 16f, COLOR_TEXT_2, Typeface.NORMAL).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, dp(4), 0, dp(40))
-            },
-        )
-
-        column.addView(
-            pill("Accept", filled = true) {
-                hide()
-                onDecision("accept")
-            },
-        )
-
-        column.addView(
-            pill("Decline", filled = false) {
-                hide()
-                onDecision("decline")
-            }.apply { setPadding(0, dp(12), 0, 0) },
         )
 
         return FrameLayout(context).apply {
+            // design.md 15.4 — a takeover, not a card. The field is the whole
+            // screen: the app the user was in is gone, and the System is what
+            // is in front of them. The colour belongs to the root, because
+            // the root is the window and the column is only its content.
+            setBackgroundColor(COLOR_SPACE)
             // design.md 17 — the overlay is its own window, so it has to
             // tell the system that its contents are worth reading. Without
             // this the screen reader walks straight past the takeover.
@@ -198,13 +252,18 @@ class InterruptOverlay(
         (value * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
 
     companion object {
-        // docs/design.md 4.1 — the core palette.
-        private const val COLOR_SPACE = 0xFF100D0C.toInt()
-        private const val COLOR_SURFACE_2 = 0xFF262120.toInt()
-        private const val COLOR_BONE = 0xFFF1EBDD.toInt()
-        private const val COLOR_TEXT_2 = 0xFFB0A79A.toInt()
-        private const val COLOR_EMBER = 0xFFF5A524.toInt()
-        private const val COLOR_INK = 0xFF14110F.toInt()
+        // docs/design.md 4.1 — the core palette. The values are not `const`:
+        // a colour literal with a `.toInt()` on it is a call, and a `const
+        // val` may only be initialised with a constant expression. The
+        // compiler refuses the other one, and nothing here needs a
+        // compile-time constant.
+        private val COLOR_SPACE = 0xFF100D0C.toInt()
+        private val COLOR_SURFACE_2 = 0xFF262120.toInt()
+        private val COLOR_BONE = 0xFFF1EBDD.toInt()
+        private val COLOR_TEXT_2 = 0xFFB0A79A.toInt()
+        private val COLOR_EMBER = 0xFFF5A524.toInt()
+        private val COLOR_CLAY = 0xFFE8684A.toInt()
+        private val COLOR_INK = 0xFF14110F.toInt()
     }
 }
 

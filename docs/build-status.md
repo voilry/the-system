@@ -63,7 +63,7 @@ source of release-day failures.
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries `--noUnusedLocals --noUnusedParameters`, so CI and the local machine ask the same question. |
-| Engine | `npm test` | 1158 tests, 60 files, all passing. |
+| Engine | `npm test` | 1178 tests, 61 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. **Not re-run on the current machine** — a Metro bundle is memory-hungry and this box has four gigabytes; the check belongs on GitHub. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
@@ -87,6 +87,14 @@ outline. None of it needs a new dependency and none of it touches the
 manifest, so the risk is a compile error and nothing else — but a compile
 error is exactly what this machine cannot see. **The next dispatch has to
 come before the next device pass.**
+
+**Pass 43 changed the Kotlin again, and this time the compiler has to be
+the judge.** Two lines that could not compile at all were fixed — a `const
+val` initialised with a call, and a Kotlin getter read as a property — and
+the bridge's behaviour was corrected in seven more places (see section 5.3).
+The manifest gained the Health Connect provider's `<queries>` entry and the
+Gradle file gained the coroutines the bridge calls, so the next prebuild
+produces a different native project than the last one did.
 
 ---
 
@@ -176,43 +184,90 @@ summary. If the summary is not enough, the full log is still in the
 
 ## 5. What is probably wrong in the Kotlin
 
+**Pass 43 read the Kotlin line by line, against the React Native 0.88
+sources in `node_modules` and the Android APIs it uses.** Two of the lines
+could not compile at all, and they are fixed now. What is left is the list
+of what a compiler might still refuse.
+
+### 5.1 The two that could not compile — both fixed
+
+```kotlin
+private const val COLOR_SPACE = 0xFF100D0C.toInt()
+val activity = currentActivity
+```
+
+**The colour constants.** A `const val` takes a constant expression — a
+literal, another constant, arithmetic on them — and `.toInt()` is a method
+call. `0xFF100D0C` is a Long literal (it does not fit in an Int), so the
+conversion cannot be folded away. The earlier note in this file guessed that
+Kotlin allowed primitive conversions inside a constant expression; it does
+not. There were six of these, one per colour.
+
+**The activity.** `ReactContextBaseJavaModule.getCurrentActivity()` is
+declared **in Kotlin** in React Native 0.88, and a Kotlin function is not a
+property: the synthetic property access Kotlin offers for Java getters does
+not apply. `currentActivity` did not resolve. The context's own getter does,
+because `ReactContext` is still Java — which is how React Native's own
+modules read it (`reactApplicationContext.getCurrentActivity()`).
+
+### 5.2 What a compiler might still refuse
+
 The Kotlin was written against the published AndroidX and React Native
 references, and every API used was checked against the sources in
 `node_modules` — but **no compiler has ever seen it**. These are the places
 most likely to fail, in the order I would bet on them:
 
-1. **`const val` with a colour literal.** `InterruptOverlay.kt` declares
-   `private const val COLOR_SPACE = 0xFF100D0C.toInt()`. Kotlin allows
-   primitive conversions inside a constant expression, so this should
-   compile — but if it does not, the fix is `private val`.
-2. **`Health Connect` suspend calls.** `client.readRecords(...)` is a
+1. **`Health Connect` suspend calls.** `client.readRecords(...)` is a
    suspend function and is called inside `runBlocking`. The coroutines
-   library has to be on the compile classpath. It comes transitively from
-   `expo-modules-core` as `api "kotlinx-coroutines-android:1.10.2"` — but
-   `api` in a Gradle dependency of a *library* is only exposed to the
-   consumer if the consumer resolves it. If `runBlocking` is unresolved,
-   the fix is to add `implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")`
-   to the plugin's dependency list.
-3. **`ActivityResultContract` import.** `androidx.activity` is not a
+   library has to be on the compile classpath. It came in transitively
+   through `expo-modules-core` (as an `api` dependency), and it is now
+   pinned by the config plugin as well, so the bridge does not rest on
+   another library's dependency graph.
+2. **`ActivityResultContract` import.** `androidx.activity` is not a
    transitive dependency of Health Connect, so the plugin pins
    `androidx.activity:activity:1.9.3` explicitly. If the import fails, the
    version is too low for `ActivityResultContract`.
-4. **`java.time`.** `Instant` and `Duration` are API 26+. `minSdkVersion`
+3. **`java.time`.** `Instant` and `Duration` are API 26+. `minSdkVersion`
    is 26 in the generated project, so this is fine — but only just.
-5. **`PermissionController.createRequestPermissionResultContract()`.** This
+4. **`PermissionController.createRequestPermissionResultContract()`.** This
    lives in `androidx.health.connect.client`, *not* in
    `androidx.health.connect.client.permission`. If the signature differs in
    1.1.0, the permission request will not compile.
-6. **The `ReadableMap` payload.** `showInterruptOverlay(payload: ReadableMap, …)`
+5. **The `ReadableMap` payload.** `showInterruptOverlay(payload: ReadableMap, …)`
    matches the JS side. If the bridge rejects it at runtime rather than at
    compile time, the fallback path (the in-app route) covers it.
-7. **The health window.** `readHealthSummary(windowStart, windowEnd)` now takes
+6. **The health window.** `readHealthSummary(windowStart, windowEnd)` now takes
    the same window as the usage digest, so a day that is settled late reports
    its own steps and sleep. The change mirrors `getUsageDigest` exactly:
    `Instant.ofEpochMilli` and `TimeRangeFilter.between` are the same calls the
    old code made, with the bounds passed in instead of computed from
    `Instant.now()`. `Duration` is still used for the sleep length, so the
    import stays.
+
+### 5.3 What the pass changed that a compiler cannot see
+
+The compile is the small part of the bridge. The bigger part is what the
+bridge does, and it was wrong in ways only a reader could find:
+
+- the takeover answered for the **first interrupt it ever showed**, because
+  its callback closed over the first payload;
+- the takeover was a **band**, not a takeover: the dark field was on the
+  content instead of on the window, so the app behind it showed through;
+- the stakes were painted in the quiet text tone, and design.md §4.2 says
+  clay is the only colour that means a loss;
+- Usage Access was read as **granted** when the user had not granted it,
+  because `MODE_DEFAULT` — the mode the device keeps when the user has made
+  no decision — was accepted as a grant;
+- the manifest never asked for the **Health Connect provider**, which
+  package visibility filtering hides on Android 14 and later, so the health
+  signal quietly never worked;
+- the window the bridge read was **not the window it was given**: a window
+  shorter than a minute was widened to a minute;
+- the app asked **two questions at once**: a second takeover replaced the
+  first, and the first was never answered.
+
+The findings and their fixes are in `docs/bugs.md` (B-517…B-529), and the
+rules a compiler would catch are held by `tests/nativeSource.test.ts`.
 
 Every one of these is a compile-time or runtime failure of the **bridge
 only**. The rest of the app does not depend on any of it: every native call

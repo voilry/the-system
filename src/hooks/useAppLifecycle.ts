@@ -10,7 +10,7 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
-import { planForSealedEvent } from '../domain/selectors';
+import { nextInterruptToDeliver, planForSealedEvent } from '../domain/selectors';
 import { overrideRules } from '../engine/overrides';
 import {
   evaluateSealedEvents,
@@ -281,9 +281,11 @@ export function useAppLifecycle(): void {
   // Deliver an interrupt as soon as the engine arms it.
   useEffect(() => {
     if (!ready) return;
-    const pending = state.interrupts.find(
-      (entry) => entry.state === 'shown' && !deliveredRef.current.has(entry.id),
-    );
+    // One question at a time. While an interrupt the System already asked is
+    // still waiting for its answer, the System does not ask another one: a
+    // second takeover would replace the first, and the first would never be
+    // answered.
+    const pending = nextInterruptToDeliver(state.interrupts, deliveredRef.current);
     if (!pending) return;
     deliveredRef.current.add(pending.id);
     // The interrupt belongs to a day. The plan that holds it may not be
@@ -293,8 +295,13 @@ export function useAppLifecycle(): void {
     const facts = usageFactsFor(state, dateKey(new Date()));
     const delivery = buildDelivery(pending, planForSealedEvent(state, pending.id), facts);
     // The delivery never rejects, but the guard is here so a broken device
-    // cannot take the stage down with an unhandled rejection.
-    void deliverInterrupt(delivery).catch(() => undefined);
+    // cannot take the stage down with an unhandled rejection. A delivery
+    // that did fail is forgotten, so the next time the world changes the
+    // question can be asked again: an interrupt nobody saw is not an
+    // interrupt that was answered.
+    void deliverInterrupt(delivery).catch(() => {
+      deliveredRef.current.delete(pending.id);
+    });
   }, [ready, state.interrupts, state]);
 
   // The native overlay sits above the app. Its decision comes back here.

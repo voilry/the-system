@@ -9,7 +9,7 @@
 import { DAY_RULES } from '../engine/budgets';
 import { overrideRules } from '../engine/overrides';
 import { addDaysKey, dateKey, nextDayKey, remainingMinutes } from '../engine/timers';
-import type { Plan, Quest } from '../engine/types';
+import type { InterruptRuntime, Plan, Quest } from '../engine/types';
 import {
   activePlan,
   bossFloorId,
@@ -417,6 +417,28 @@ export function isBossQuest(plan: Plan | undefined, quest: Quest | undefined): b
   const dungeon = plan.dungeons.find((entry) => entry.id === quest.floorId);
   if (!dungeon) return false;
   return bossFloorId(dungeon) === quest.id;
+}
+
+/**
+ * The interrupt the System should deliver next.
+ *
+ * One question at a time. While an interrupt the System already asked is
+ * still waiting for its answer, the System does not ask another one: a second
+ * takeover would replace the first, and the first would never be answered.
+ *
+ * The delivered set is the app's own memory of what it has already shown.
+ * An interrupt that was delivered and is still waiting blocks the next one;
+ * an interrupt that was delivered and answered does not.
+ */
+export function nextInterruptToDeliver(
+  interrupts: InterruptRuntime[],
+  delivered: ReadonlySet<string>,
+): InterruptRuntime | undefined {
+  const waiting = interrupts.find(
+    (entry) => entry.state === 'shown' && delivered.has(entry.id),
+  );
+  if (waiting) return undefined;
+  return interrupts.find((entry) => entry.state === 'shown' && !delivered.has(entry.id));
 }
 
 /** The quest the Space should open. */

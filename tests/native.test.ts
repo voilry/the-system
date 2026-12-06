@@ -19,6 +19,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const native = vi.hoisted(() => ({
   present: true,
   throwOn: new Set<string>(),
+  hangOn: new Set<string>(),
   calls: [] as string[],
   overlayShown: true,
   overlayPayload: undefined as Record<string, unknown> | undefined,
@@ -84,6 +85,10 @@ vi.mock('react-native', () => ({
             requestHealthPermissions: async () => {
               native.calls.push('requestHealthPermissions');
               if (native.throwOn.has('requestHealthPermissions')) throw new Error('no');
+              if (native.hangOn.has('requestHealthPermissions')) {
+                // A permission screen the user never comes back from.
+                await new Promise(() => undefined);
+              }
               return true;
             },
             readHealthSummary: async () => {
@@ -118,6 +123,7 @@ async function load(): Promise<Bridge> {
 beforeEach(() => {
   native.present = true;
   native.throwOn.clear();
+  native.hangOn.clear();
   native.calls.length = 0;
   native.overlayShown = true;
   native.overlayPayload = undefined;
@@ -251,6 +257,21 @@ describe('the health', () => {
   it('asks for the permission', async () => {
     const bridge = await load();
     expect(await bridge.requestHealthPermissions()).toBe(true);
+  });
+
+  it('gives up on a permission screen that never comes back', async () => {
+    // The Health Connect screen is a screen the user reads. A screen that is
+    // never answered must not leave the switch waiting for ever.
+    vi.useFakeTimers();
+    try {
+      native.hangOn.add('requestHealthPermissions');
+      const bridge = await load();
+      const pending = bridge.requestHealthPermissions();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await pending).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reads steps and sleep and nothing else', async () => {
