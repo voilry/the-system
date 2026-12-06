@@ -20,8 +20,15 @@ import { Text } from '../src/components/Text';
 import { currentPlan, isBossQuest } from '../src/domain/selectors';
 import { chainGateLine } from '../src/domain/lines';
 import { replyLine, replyMomentFor } from '../src/domain/replies';
-import { questStakesFor } from '../src/engine/economy';
-import { formatClock, questProgress, questTimerLabel, remainingMinutes, remainingSeconds as remainingSecondsOf } from '../src/engine/timers';
+import { questStakesFor, smallerQuestReward } from '../src/engine/economy';
+import {
+  formatClock,
+  pastDeadline,
+  questProgress,
+  questTimerLabel,
+  remainingMinutes,
+  remainingSeconds as remainingSecondsOf,
+} from '../src/engine/timers';
 import { chainBroken, chainWaitReason, findQuest, isFloorLocked } from '../src/engine/world';
 import { haptics } from '../src/services/haptics';
 import { leaveScreen } from '../src/services/navigation';
@@ -57,10 +64,23 @@ export default function QuestScreen(): React.ReactElement {
   // Whether the quest is on the clock. It is read before the early return,
   // because the countdown's tick is a hook and a hook cannot move.
   const running = runtime?.state === 'in-progress';
+  // The clock runs from the moment the quest is taken on, not from the
+  // moment it is started: the time in between is the user's, and the screen
+  // shows it running down.
+  const onClock = runtime?.state === 'accepted' || runtime?.state === 'in-progress';
   // The engine decides which floor is the boss (a plan may not flag one, and
   // then the last floor is the boss). The screen asks it, so the celebration
   // for a cleared boss is the same celebration the engine's clear produced.
   const boss = useMemo(() => isBossQuest(plan, quest), [plan, quest]);
+  // The chain this floor belongs to broke. The reason a floor is closed is
+  // not always the same one, and the screen says the true one.
+  const broken = chainBroken(state, quest);
+  // A chain that is shut says when it opens, or what it waits for. The
+  // floor under it is locked for that reason, not for the floor above it.
+  const gate = useMemo(
+    () => (dungeon ? chainGateLine(dungeon, chainWaitReason(state, dungeon, now), now) : undefined),
+    [dungeon, state, now],
+  );
 
   /**
    * The clock.
@@ -72,10 +92,23 @@ export default function QuestScreen(): React.ReactElement {
    */
   useEffect(() => {
     setNow(Date.now());
-    if (!running) return undefined;
+    if (!onClock) return undefined;
     const handle = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(handle);
-  }, [running]);
+  }, [onClock]);
+
+  /**
+   * The clock ran out.
+   *
+   * The engine owns the expiry — the screen asks for it rather than
+   * deciding it, so the world and the screen cannot tell different stories
+   * about the same quest.
+   */
+  const outOfTime = runtime ? pastDeadline(runtime, now) : false;
+  useEffect(() => {
+    if (!outOfTime) return;
+    actions.expireOverdue();
+  }, [outOfTime, actions]);
 
   // plan.md 7.6 — the reply lines are pre-written by the plan and code picks
   // the matching one. The line is shown when the quest ends.
@@ -84,7 +117,7 @@ export default function QuestScreen(): React.ReactElement {
   // disappears between two renders must not change the number of hooks.
   const line = useMemo(() => {
     if (!quest) return undefined;
-    const moment = replyMomentFor(state, runtime, now);
+    const moment = replyMomentFor(state, runtime);
     if (!moment) return undefined;
     return replyLine({
       moment,
@@ -93,7 +126,7 @@ export default function QuestScreen(): React.ReactElement {
       quest,
       state,
     });
-  }, [state, quest, runtime, plan, now]);
+  }, [state, quest, runtime, plan]);
 
   if (!quest) {
     return (
@@ -113,20 +146,15 @@ export default function QuestScreen(): React.ReactElement {
   // under a broken chain, and the floor the user put down is one of them —
   // but a finished quest has nothing left to lock.
   const locked = !closed && isFloorLocked(state, quest, now);
-  // The chain this floor belongs to broke. The reason a floor is closed is
-  // not always the same one, and the screen says the true one.
-  const broken = chainBroken(state, quest);
-  // A chain that is shut says when it opens, or what it waits for. The
-  // floor under it is locked for that reason, not for the floor above it.
-  const gate = useMemo(
-    () => (dungeon ? chainGateLine(dungeon, chainWaitReason(state, dungeon, now), now) : undefined),
-    [dungeon, state, now],
-  );
   // The two-minute version is a smaller quest with its own title, target and
   // clock. Once it is taken, the screen shows the smaller thing.
   const small = runtime?.usedTwoMinute === true;
   const title = small ? quest.twoMinute.title : quest.title;
   const target = small ? quest.twoMinute.target : quest.target;
+  // What the quest pays. The two-minute version is worth a quarter of the
+  // quest it stands in for, and it carries no stake: it is the way into the
+  // work, not a bet on it.
+  const written = small ? smallerQuestReward(quest.reward) : quest.reward;
   // The run carries the clock it is on. The two-minute version runs on its
   // own window, so the countdown follows the run and not the plan.
   const timerKind = runtime?.timerKind ?? quest.timer.kind;
@@ -142,7 +170,7 @@ export default function QuestScreen(): React.ReactElement {
   // The number the user sees is the number the next dodge will cost: the
   // engine owns the arithmetic, so the screen cannot quote a wrong price.
   const dodgeCount = runtime?.declines ?? 0;
-  const stakes = quest.stakes
+  const stakes = quest.stakes && !small
     ? questStakesFor(quest.stakes, state.profile.mode, dodgeCount)
     : undefined;
   /**
@@ -153,9 +181,9 @@ export default function QuestScreen(): React.ReactElement {
    * purse received, and the celebration shows that number.
    */
   const payout = runtime?.paid ?? {
-    xp: partial ? Math.round(quest.reward.xp * 0.5) : quest.reward.xp,
-    gold: partial ? Math.round(quest.reward.gold * 0.5) : quest.reward.gold,
-    keys: quest.reward.keys,
+    xp: partial ? Math.round(written.xp * 0.5) : written.xp,
+    gold: partial ? Math.round(written.gold * 0.5) : written.gold,
+    keys: written.keys,
   };
   // No Mercy hands the quest back. The screen has to say so, or the quest
   // looks like it was never touched.
@@ -180,6 +208,9 @@ export default function QuestScreen(): React.ReactElement {
     }
     if (running) {
       const outcome = actions.completeQuest(quest.id);
+      // The clock ran out: the quest expired instead of being completed, and
+      // there is nothing to celebrate.
+      if (outcome?.expired) return;
       // A rank that moved is a bigger event than the completion itself:
       // design.md 9 gives it a heavy impact and then a success.
       setRankUp(Boolean(outcome?.rankUp));
@@ -200,6 +231,7 @@ export default function QuestScreen(): React.ReactElement {
   // cleared floor. The day is honest about what happened.
   const handlePartial = () => {
     const outcome = actions.partialQuest(quest.id);
+    if (outcome?.expired) return;
     setRankUp(Boolean(outcome?.rankUp));
     setCelebrate(true);
   };
@@ -292,8 +324,8 @@ export default function QuestScreen(): React.ReactElement {
         ) : null}
 
         <View style={styles.chips}>
-          {quest.reward.xp + quest.reward.gold + quest.reward.keys > 0 ? (
-            <CurrencyChip amounts={quest.reward} tone="reward" />
+          {written.xp + written.gold + written.keys > 0 ? (
+            <CurrencyChip amounts={written} tone="reward" />
           ) : null}
           {stakes ? <CurrencyChip amounts={stakes} tone="stakes" /> : null}
         </View>
@@ -314,6 +346,14 @@ export default function QuestScreen(): React.ReactElement {
             {runtime?.state === 'declined' ? 'You put this one down.' : 'The clock ran out.'}
           </Text>
         ) : null}
+        {closed && line ? (
+          // plan.md 7.6 — the System says the line it wrote for this moment.
+          // A quest that timed out has a line of its own, and it was never
+          // spoken.
+          <Text variant="body" color={colors['text-2']} align="center">
+            {line}
+          </Text>
+        ) : null}
         <Button
           label={primaryLabel}
           onPress={handlePrimary}
@@ -323,7 +363,9 @@ export default function QuestScreen(): React.ReactElement {
         {running ? (
           <Button label="Half done" onPress={handlePartial} variant="quiet" />
         ) : null}
-        {!running && !done && !closed ? (
+        {!running && !done && !closed && !locked ? (
+          // The way into a quest that is too big today. A locked floor has no
+          // door: the chain is in the way.
           <Button
             label="Two-minute version"
             onPress={() => actions.useTwoMinuteVersion(quest.id)}

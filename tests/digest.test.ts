@@ -55,7 +55,7 @@ describe('the day digest', () => {
     });
     state = acceptQuest(state, 'iq1', AT(13, 31));
     state = startQuest(state, 'iq1', AT(13, 32));
-    state = completeQuest(state, 'iq1', AT(13, 40), () => 0.5);
+    state = completeQuest(state, 'iq1', AT(13, 33), () => 0.5);
 
     const result = closeDay(state, '2026-01-01', undefined, AT(20, 0));
     const sealed = result.digest.quests.find((quest) => quest.questId === 'iq1');

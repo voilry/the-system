@@ -19,6 +19,7 @@ import {
   ROLL_MULTIPLIER,
   ROLL_ODDS,
   STAKE_CEILINGS,
+  TWO_MINUTE_REWARD_FACTOR,
   xpForLevel,
 } from './budgets';
 import type { EconomyState, IntensityMode, QuestReward, Rank, RollTier } from './types';
@@ -215,6 +216,25 @@ export function applyQuestReward(
     keysGained,
     levelsGained,
     ranksGained,
+  };
+}
+
+/**
+ * What the two-minute version of a quest is worth.
+ *
+ * The market says it in plain words: the reroll swaps a quest for its
+ * two-minute version "at a quarter of the reward". The fallback in the
+ * quest window is the same swap, so it is worth the same thing — otherwise
+ * two minutes of work would pay for the whole quest.
+ *
+ * A reward of nothing stays nothing: the smaller version does not invent a
+ * payout the quest never carried.
+ */
+export function smallerQuestReward(reward: QuestReward): QuestReward {
+  return {
+    xp: reward.xp > 0 ? Math.max(1, Math.round(reward.xp * TWO_MINUTE_REWARD_FACTOR)) : 0,
+    gold: reward.gold > 0 ? Math.max(1, Math.round(reward.gold * TWO_MINUTE_REWARD_FACTOR)) : 0,
+    keys: reward.keys,
   };
 }
 

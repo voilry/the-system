@@ -90,6 +90,15 @@ export const TIMER_BOUNDS: Record<TimerKind, { min: number; max: number }> = {
 /** The two-minute version is fixed at two minutes of effort. */
 export const TWO_MINUTE_TARGET_MINUTES = 2;
 
+/**
+ * What the two-minute version of a quest is worth.
+ *
+ * The market says it in plain words: the reroll swaps a quest for its
+ * two-minute version "at a quarter of the reward". The fallback in the
+ * quest window is the same swap, so it is worth the same thing.
+ */
+export const TWO_MINUTE_REWARD_FACTOR = 0.25;
+
 /* ------------------------------------------------------------------ *
  * Economy (plan.md 9) — code owns the curve, ceilings and odds.
  * ------------------------------------------------------------------ */

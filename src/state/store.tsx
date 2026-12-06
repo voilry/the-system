@@ -106,6 +106,13 @@ export interface QuestOutcome {
   rank: Rank;
   /** True when the rank moved. */
   rankUp: boolean;
+  /**
+   * True when the clock ran out and the quest expired instead of finishing.
+   *
+   * The engine decides, and the screen has to know the difference: a quest
+   * that expired is not a quest that was completed.
+   */
+  expired?: boolean;
 }
 
 export interface StoreValue {
@@ -860,6 +867,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           // A rank up is a rank higher, not any change: a rank that dropped
           // is a loss, and a loss is never felt as a success.
           rankUp: rankIndex(next.economy.rank) > rankIndex(current.economy.rank),
+          expired: next.questRuntimes[questId]?.state === 'expired',
         };
       },
       partialQuest: (questId) => {
@@ -870,6 +878,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         return {
           rank: next.economy.rank,
           rankUp: rankIndex(next.economy.rank) > rankIndex(current.economy.rank),
+          expired: next.questRuntimes[questId]?.state === 'expired',
         };
       },
       declineQuest: (questId) => update((previous) => declineQuest(previous, questId, now())),

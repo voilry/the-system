@@ -37,6 +37,7 @@ import {
   questStakesPenalty,
   rollMultiplier,
   rollTier,
+  smallerQuestReward,
   type Rng,
 } from './economy';
 import { performPull, toCodexEntry, duplicateToShards, guaranteedPull, poolHasRareOrBetter, activeSetPool, completedSets, type GatePoolItem, type GatePullResult } from './gates';
@@ -63,6 +64,7 @@ import {
   daysBetween,
   isQuietTime,
   minutesOfDay,
+  pastDeadline,
   weekKey,
   weekKeyOf,
 } from './timers';
@@ -920,6 +922,8 @@ export function startQuest(state: WorldState, questId: string, now: number): Wor
   if (!runtime) return state;
   if (runtime.state === 'accepted') {
     if (isFloorLocked(state, findQuest(activePlan(state), questId), now)) return state;
+    // A quest whose clock ran out cannot be started. It expired instead.
+    if (pastDeadline(runtime, now)) return expireQuest(state, questId, now);
     const next = transitionQuest(runtime.state, 'in-progress');
     if (!next.ok) return state;
     const plan = activePlan(state);
@@ -957,6 +961,10 @@ export function completeQuest(
 ): WorldState {
   const runtime = state.questRuntimes[questId];
   if (!runtime) return state;
+  // The clock decides. A quest whose time ran out is not completed: it
+  // expired (plan.md 7.1). The expiry is the engine's and not the tick's,
+  // so the answer does not depend on when the app happened to notice.
+  if (pastDeadline(runtime, now)) return expireQuest(state, questId, now);
   const next = transitionQuest(runtime.state, 'completed');
   if (!next.ok) return state;
 
@@ -966,7 +974,10 @@ export function completeQuest(
   // plan.md 9.6 — the taper. The game layer fades as the habit solidifies,
   // so the roll gets rarer in the later phases.
   const tier = rollTier(rng, rollOddsFor(state.profile.worldPhase));
-  const reward = applyQuestReward(state.economy, boostedReward(state, quest.reward, now), tier);
+  // The two-minute version is worth a quarter of the quest it stands in for:
+  // the market says so in as many words, and the fallback is the same swap.
+  const written = runtime.usedTwoMinute ? smallerQuestReward(quest.reward) : quest.reward;
+  const reward = applyQuestReward(state.economy, boostedReward(state, written, now), tier);
 
   let updated: WorldState = {
     ...state,
@@ -1011,11 +1022,18 @@ export function boostedReward(state: WorldState, reward: QuestReward, now: numbe
 export function partialQuest(state: WorldState, questId: string, now: number): WorldState {
   const runtime = state.questRuntimes[questId];
   if (!runtime) return state;
+  // The clock decides here too: half of a quest whose time ran out is not
+  // half of a quest, it is a quest that ran out of time.
+  if (pastDeadline(runtime, now)) return expireQuest(state, questId, now);
   const next = transitionQuest(runtime.state, 'partial');
   if (!next.ok) return state;
 
   const quest = findQuest(activePlan(state), questId);
   if (!quest) return state;
+
+  // The two-minute version is worth a quarter of the quest, and a partial is
+  // worth half of what the run was worth.
+  const base = runtime.usedTwoMinute ? smallerQuestReward(quest.reward) : quest.reward;
 
   // A bought xp boost applies to a partial exactly as it applies to a
   // complete one: the market says "multiplies xp by 1.5 for 60 minutes", and
@@ -1026,9 +1044,9 @@ export function partialQuest(state: WorldState, questId: string, now: number): W
     boostedReward(
       state,
       {
-        xp: Math.round(quest.reward.xp * 0.5),
-        gold: Math.round(quest.reward.gold * 0.5),
-        keys: quest.reward.keys,
+        xp: Math.round(base.xp * 0.5),
+        gold: Math.round(base.gold * 0.5),
+        keys: base.keys,
       },
       now,
     ),
@@ -1072,8 +1090,14 @@ export function declineQuest(state: WorldState, questId: string, now: number): W
 
   let economy = state.economy;
   let paidStakes: QuestReward | undefined;
-  // An override voids the stakes. Declining is not a failure today.
-  if (quest?.stakes && !overrideRules(state.settings.override).voidStakes) {
+  // An override voids the stakes. Declining is not a failure today. The
+  // two-minute version carries none either: it is the way into the work,
+  // not a bet on it.
+  if (
+    quest?.stakes &&
+    !runtime.usedTwoMinute &&
+    !overrideRules(state.settings.override).voidStakes
+  ) {
     // plan.md 8 — Hard calls a dodge out and raises the stake; No Mercy
     // raises it too and hands the quest back. The number the quest is
     // offered at is the number the dodge costs.
@@ -1169,9 +1193,23 @@ export function useTwoMinuteVersion(state: WorldState, questId: string, now: num
   const runtime = state.questRuntimes[questId];
   if (!runtime) return state;
 
-  const accepted = transitionQuest(runtime.state, 'accepted');
-  if (!accepted.ok) return state;
-  const running = transitionQuest(accepted.state, 'in-progress');
+  // A locked floor cannot be taken on, whatever door the user comes in by.
+  if (isFloorLocked(state, findQuest(activePlan(state), questId), now)) return state;
+
+  // A quest whose clock ran out is over. The smaller version is a way into
+  // the work, not a way around the deadline.
+  if (pastDeadline(runtime, now)) return state;
+
+  // The fallback is offered before the work starts and after it was taken
+  // on: a quest that was accepted and not started can still be made the
+  // smaller one. A quest that is already running cannot.
+  if (runtime.state === 'offered') {
+    const accepted = transitionQuest(runtime.state, 'accepted');
+    if (!accepted.ok) return state;
+  } else if (runtime.state !== 'accepted') {
+    return state;
+  }
+  const running = transitionQuest('accepted', 'in-progress');
   if (!running.ok) return state;
 
   const quest = findQuest(activePlan(state), questId);
@@ -1509,6 +1547,58 @@ export function currentFloor(state: WorldState, dungeonId: string): Quest | unde
  * ------------------------------------------------------------------ */
 
 /**
+ * Expire one quest: the clock ran out and the quest is over.
+ *
+ * plan.md 7.1 — a quest that runs out of time enters the expired state.
+ * The stakes are paid, unless an override voids them or the run was the
+ * two-minute version, which is a fallback and not a bet.
+ */
+export function expireQuest(state: WorldState, questId: string, now: number): WorldState {
+  const runtime = state.questRuntimes[questId];
+  if (!runtime) return state;
+  if (runtime.state === 'completed' || runtime.state === 'partial') return state;
+  if (runtime.state === 'declined' || runtime.state === 'expired') return state;
+  const next = transitionQuest(runtime.state, 'expired');
+  if (!next.ok) return state;
+
+  const quest = findQuest(activePlan(state), questId);
+  const economy = expiryPenalty(state, state.economy, quest, runtime, now);
+  const updated: WorldState = {
+    ...state,
+    economy,
+    questRuntimes: {
+      ...state.questRuntimes,
+      [questId]: { ...runtime, state: next.state },
+    },
+  };
+  return emit(updated, 'quest_expired', 'timer ran out', now, { questId });
+}
+
+/**
+ * What a quest that ran out of time costs.
+ *
+ * The rule is the same everywhere a quest can end: an override voids the
+ * stakes, and the two-minute version is not a bet at all.
+ */
+function expiryPenalty(
+  state: WorldState,
+  economy: EconomyState,
+  quest: Quest | undefined,
+  runtime: QuestRuntime,
+  now: number,
+): EconomyState {
+  if (!quest?.stakes) return economy;
+  if (runtime.usedTwoMinute) return economy;
+  if (overrideRules(state.settings.override).voidStakes) return economy;
+  return questStakesPenalty(
+    economy,
+    quest.stakes,
+    state.profile.mode,
+    weekKey(new Date(now)),
+  ).economy;
+}
+
+/**
  * Expire every quest whose timer has run out. Called on app foreground and
  * on a timer tick.
  */
@@ -1533,18 +1623,7 @@ export function expireQuests(state: WorldState, now: number): WorldState {
 
     questRuntimes[quest.id] = { ...runtime, state: transition.state };
     changed = true;
-
-    // An override voids the stakes. The user is not punished for being sick,
-    // traveling or in exams.
-    if (quest.stakes && !overrideRules(state.settings.override).voidStakes) {
-      const penalty = questStakesPenalty(
-        economy,
-        quest.stakes,
-        state.profile.mode,
-        weekKey(new Date(now)),
-      );
-      economy = penalty.economy;
-    }
+    economy = expiryPenalty(state, economy, quest, runtime, now);
   }
 
   if (!changed) return state;
@@ -2419,6 +2498,7 @@ export function closeDay(
       quest.stakes &&
       !dodgedAndWaiting &&
       !neverOpened &&
+      !runtime.usedTwoMinute &&
       !overrideRules(state.settings.override).voidStakes
     ) {
       const penalty = questStakesPenalty(
@@ -3300,11 +3380,7 @@ function applyMarketPurchase(state: WorldState, item: MarketStockItem, now: numb
           ...quest.timer,
           minutes: Math.min(quest.timer.minutes, TWO_MINUTE_TARGET_MINUTES),
         },
-        reward: {
-          xp: Math.max(1, Math.round(quest.reward.xp * 0.25)),
-          gold: Math.max(1, Math.round(quest.reward.gold * 0.25)),
-          keys: quest.reward.keys,
-        },
+        reward: smallerQuestReward(quest.reward),
       };
       next = rerollQuest(next, questId, replacement);
       break;

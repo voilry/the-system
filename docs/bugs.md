@@ -554,6 +554,15 @@ the history survives context loss.*
 | B-538 | state/store | The gated tool budget ran on its own clock | Fixed |
 | B-539 | engine/world | Without a model the override did not bend the day | Fixed |
 | B-540 | ai/prompts | The sick prompt asked for a chain the validator would refuse | Fixed |
+| B-541 | app/quest | A hook sat below the early return, so the screen could crash | Fixed |
+| B-542 | domain/replies | The reply moment was read from the clock at the time it was asked | Fixed |
+| B-543 | engine/world | A quest whose clock ran out could still be completed for the full reward | Fixed |
+| B-544 | app/quest | The System's late line was never spoken | Fixed |
+| B-545 | app/quest | The countdown was frozen between accepting and starting | Fixed |
+| B-546 | engine/world | The two-minute version was refused on an accepted quest | Fixed |
+| B-547 | engine/economy | The two-minute version paid the full reward and carried the full stake | Fixed |
+| B-548 | engine/world | The two-minute version opened a floor the chain keeps locked | Fixed |
+| B-549 | app/today | Today showed the full quest after the two-minute version was taken | Fixed |
 
 ---
 
@@ -13585,3 +13594,202 @@ was written by hand and the floor bound was never read into it.
 
 **Verification.** `tests/prompts.test.ts` — "teaches the bounds the code
 enforces" reads the same number the validator uses.
+
+## B-541 — A hook sat below the early return, so the screen could crash
+
+**File:** `app/quest.tsx`
+**Status:** Fixed
+
+**Symptom.** The quest window could throw "Rendered fewer hooks than
+expected" and show nothing at all. The screen renders the quest it was
+asked for, and falls back to "This quest is gone." when there is none — but
+the hook that draws the chain's gate line sat *after* that early return, so
+the number of hooks changed with the quest.
+
+**Root cause.** The early return was written first and the gate line was
+added later, below it. React asks for the same hooks on every render of a
+component, so a hook that is sometimes reached and sometimes not is a crash
+waiting for the day the quest disappears — which is exactly what happens
+when the day closes under the screen.
+
+**Fix.** Every hook now sits above the early return. The gate line reads
+the chain and the clock, both of which the screen has before it knows
+whether the quest is still there.
+
+**Verification.** `npm run typecheck` and the full suite. The screen's hooks
+are unconditional: the file's own comment above the reply line says why,
+and the gate line now obeys it.
+
+## B-542 — The reply moment was read from the clock at the time it was asked
+
+**File:** `src/domain/replies.ts`
+**Status:** Fixed
+
+**Symptom.** A quest cleared on time was called late once the clock had
+passed its deadline. The celebration's line could change while it was on
+screen, and the same world answered two different ways depending on when
+it was asked about.
+
+**Root cause.** `replyMomentFor` compared `now` with the expiry. The moment
+a quest ended is a fact the world already holds — `completedAt` — and the
+comparison used the clock of the question instead. The test that covered it
+asked the question after the deadline, so it passed while the rule was
+wrong.
+
+**Fix.** The moment is read from the world: a quest is late when it ended
+after its deadline, and the two moments the world recorded are compared
+with each other. The clock is no longer part of the question.
+
+**Verification.** `tests/replies.test.ts` — "does not change with the clock
+it is asked at", and "is the late moment for a quest that ran out of time".
+
+## B-543 — A quest whose clock ran out could still be completed for the full reward
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The timer could be beaten by a race. The expiry was applied by
+a thirty-second tick, so in the half-minute before the tick ran, a quest
+whose clock had run out could still be completed — paid in full, counted as
+cleared, and it kept the stake it would have paid on the expiry. The same
+action gave two different answers depending on when the app happened to
+notice.
+
+**Root cause.** `completeQuest` and `partialQuest` never looked at the
+deadline. The deadline was enforced by a timer that ran elsewhere, so the
+engine's answer depended on the tick rather than on the clock.
+
+**Fix.** plan.md 7.1: "A quest that runs out of time enters the expired
+state." The clock decides, in the engine, at the moment of the action. A
+quest past its deadline cannot be completed, half-completed or started: it
+expires, the same way the tick would have expired it, and the stake is
+paid. `expireQuest` is the one place that expires a quest, and the tick
+and the action share it.
+
+**Verification.** `tests/quest.test.ts` — "does not complete a quest whose
+time ran out", "gives the same answer whether or not the tick ran".
+
+## B-544 — The System's late line was never spoken
+
+**File:** `app/quest.tsx`, `src/domain/replies.ts`
+**Status:** Fixed
+
+**Symptom.** The plan writes six lines for every quest — on time, late,
+partial, streak, personal best, dodged — and code picks the matching one.
+The late line was never shown. A quest that ran out of time said "The clock
+ran out." and nothing else, so the one line the System wrote for that
+moment was dead weight in every plan.
+
+**Root cause.** The reply line was only drawn inside the celebration, and
+the celebration only plays for a completion or a partial. An expiry has no
+celebration, so the line for it had nowhere to go.
+
+**Fix.** The quest window shows the line the plan wrote when the quest is
+closed, so the System says what it wrote for that moment. The line is the
+engine's choice of moment, and the screen only draws it.
+
+**Verification.** `tests/replies.test.ts` — "is the late moment for a quest
+that ran out of time", and the screen's closed block draws that line.
+
+## B-545 — The countdown was frozen between accepting and starting
+
+**File:** `app/quest.tsx`
+**Status:** Fixed
+
+**Symptom.** The quest's clock froze between the moment it was accepted and
+the moment it was started. The screen showed "60 min" and the number never
+moved, while the world counted the time down. The user read a clock that
+was not the clock.
+
+**Root cause.** The screen's interval ran only while the quest was
+`in-progress`. The clock, though, starts when the quest is accepted — the
+time in between is the user's to read the quest.
+
+**Fix.** The countdown ticks whenever the quest is on the clock: accepted
+or running. The screen and the world read the same deadline.
+
+**Verification.** `npm run typecheck` and the full suite. The screen reads
+the run's own clock in `src/engine/timers.ts`, and the timer tests cover
+the arithmetic.
+
+## B-546 — The two-minute version was refused on an accepted quest
+
+**File:** `src/engine/world.ts`, `app/quest.tsx`
+**Status:** Fixed
+
+**Symptom.** The quest window offered the two-minute version while the
+quest was accepted but not started, and pressing it did nothing. The engine
+moved the quest from `offered` to `accepted` and back, so a quest that was
+already accepted could not make the jump.
+
+**Root cause.** The transition was written as one path — offer, accept,
+run — and the screen's button was wider than the path behind it.
+
+**Fix.** The smaller version can be taken from an offered quest and from an
+accepted one. A quest that is already running cannot: the work has
+started.
+
+**Verification.** `tests/quest.test.ts` — "can be taken from a quest that
+was accepted and not started", "cannot be taken from a quest that is
+already running".
+
+## B-547 — The two-minute version paid the full reward and carried the full stake
+
+**File:** `src/engine/economy.ts`, `src/engine/world.ts`, `src/engine/budgets.ts`
+**Status:** Fixed
+
+**Symptom.** The fallback was the best deal in the app. Two minutes of work
+paid the whole quest's reward — the roll, the boost and all — and it carried
+the quest's full stake, so a user could take the smaller version of every
+quest and clear the day in minutes. The market's own copy said the opposite:
+the reroll "swaps one open quest for its two-minute version, at a quarter
+of the reward".
+
+**Root cause.** The market built a *new* quest with a quarter reward, and
+the fallback kept the quest it was standing in for, with its full reward and
+its full stake. The two were the same swap in the app's own words and
+nothing else.
+
+**Fix.** The two-minute version is worth a quarter of the reward, and it
+carries no stake: it is the way into the work, not a bet on it. One helper
+(`smallerQuestReward`) holds the arithmetic, and the market and the
+fallback both use it, so the copy and the code cannot drift apart.
+
+**Verification.** `tests/quest.test.ts` — "is worth a quarter of the quest
+it stands in for", "carries no stake", "costs nothing when it is put down".
+
+## B-548 — The two-minute version opened a floor the chain keeps locked
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The chain's order could be broken through the smaller door. A
+floor whose predecessor was not cleared was locked — the screen said so and
+the button was disabled — but taking the two-minute version took it anyway
+and moved the chain on.
+
+**Root cause.** `acceptQuest` asks the engine whether the floor is locked.
+The smaller version had its own door and never asked.
+
+**Fix.** The smaller version goes through the same door as every quest: a
+locked floor cannot be taken on, whichever way the user comes in.
+
+**Verification.** `tests/quest.test.ts` — "cannot be taken from a floor the
+chain keeps locked".
+
+## B-549 — Today showed the full quest after the two-minute version was taken
+
+**File:** `app/today.tsx`
+**Status:** Fixed
+
+**Symptom.** Two screens, two truths. The quest window showed "Two minute
+walk, 2 minutes, 2 min" while Today's floor row still showed "Morning
+walk, 20 minutes, 60 min" for the same quest.
+
+**Root cause.** The row read the quest from the plan and never looked at
+the run, so it did not know the user was living the smaller version.
+
+**Fix.** The row reads the run and shows the smaller title, the smaller
+target and the smaller clock when the two-minute version was taken.
+
+**Verification.** `npm run typecheck` and the full suite.

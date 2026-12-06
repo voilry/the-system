@@ -166,6 +166,9 @@ export default function TodayScreen(): React.ReactElement {
               quest={quest}
               index={index}
               state={state.questRuntimes[quest.id]?.state ?? 'offered'}
+              // The two-minute version is the quest the user is living now,
+              // so the row says what the row is about.
+              small={state.questRuntimes[quest.id]?.usedTwoMinute === true}
               isBoss={quest.id === bossId}
               locked={isLocked(quest)}
               onPress={() => router.push({ pathname: '/quest', params: { questId: quest.id } })}
@@ -193,6 +196,7 @@ function Floor({
   quest,
   index,
   state,
+  small,
   isBoss,
   locked,
   onPress,
@@ -200,6 +204,7 @@ function Floor({
   quest: Quest;
   index: number;
   state: string;
+  small: boolean;
   isBoss: boolean;
   locked: boolean;
   onPress: () => void;
@@ -213,6 +218,11 @@ function Floor({
   // the stake, so the screen says it, rather than showing an untouched
   // floor as if it were still waiting.
   const expired = state === 'expired';
+  // The two-minute version is the quest the user is living now: it has its
+  // own title, its own target and its own clock.
+  const title = small ? quest.twoMinute.title : quest.title;
+  const target = small ? quest.twoMinute.target : quest.target;
+  const timer = small ? '2 min' : questTimerLabel(quest);
 
   const background = locked
     ? colors['surface-1']
@@ -233,16 +243,16 @@ function Floor({
 
   // design.md 17 — a screen-reader label describes the state, not the shape.
   const spoken = locked
-    ? `${quest.title}, locked`
+    ? `${title}, locked`
     : cleared
-      ? `${quest.title}, cleared`
+      ? `${title}, cleared`
       : current
-        ? `${quest.title}, in progress, ${questTimerLabel(quest)}`
+        ? `${title}, in progress, ${timer}`
         : dodged
-          ? `${quest.title}, dodged`
+          ? `${title}, dodged`
           : expired
-            ? `${quest.title}, expired`
-            : `${quest.title}, ${questTimerLabel(quest)}`;
+            ? `${title}, expired`
+            : `${title}, ${timer}`;
 
   return (
     <Rise delayMs={staggerDelay(index)} exiting={leave()}>
@@ -271,11 +281,11 @@ function Floor({
           {/* The title of a locked floor stays visible. The lock glyph says
               the floor is closed; the plan should still be readable. */}
           <Text variant="title" color={locked ? colors['text-2'] : textColor}>
-            {quest.title}
+            {title}
           </Text>
           {!locked && !dodged && !expired ? (
             <Text variant="caption" color={secondary}>
-              {quest.target.value} {quest.target.unit} · {questTimerLabel(quest)}
+              {target.value} {target.unit} · {timer}
             </Text>
           ) : dodged ? (
             <Text variant="caption" color={colors['text-3']}>
@@ -287,7 +297,7 @@ function Floor({
             </Text>
           ) : (
             <Text variant="caption" color={colors['text-3']}>
-              {quest.target.value} {quest.target.unit}
+              {target.value} {target.unit}
             </Text>
           )}
         </View>

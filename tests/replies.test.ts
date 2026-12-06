@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import { personalBestMs, replyLine, replyMomentFor } from '../src/domain/replies';
 import type { QuestRuntime } from '../src/engine/types';
-import { activatePlan, acceptQuest, completeQuest, createWorld, declineQuest, partialQuest, startQuest } from '../src/engine/world';
+import { activatePlan, acceptQuest, completeQuest, createWorld, declineQuest, expireQuests, partialQuest, startQuest } from '../src/engine/world';
 import { mulberry32 } from '../src/engine/economy';
 import { validPlan } from './fixtures';
 
@@ -176,7 +176,7 @@ describe('the moment a quest ended in', () => {
   it('is the dodged moment for a declined quest', () => {
     const state = start();
     let next = declineQuest(state, 'f1', NOW);
-    expect(replyMomentFor(next, next.questRuntimes.f1, NOW)).toBe('dodged');
+    expect(replyMomentFor(next, next.questRuntimes.f1)).toBe('dodged');
   });
 
   it('is the on-time moment for a quest cleared inside its clock', () => {
@@ -184,16 +184,18 @@ describe('the moment a quest ended in', () => {
     state = acceptQuest(state, 'f1', NOW);
     state = startQuest(state, 'f1', NOW);
     state = completeQuest(state, 'f1', NOW + 1000, mulberry32(3));
-    expect(replyMomentFor(state, state.questRuntimes.f1, NOW + 1000)).toBe('onTime');
+    expect(replyMomentFor(state, state.questRuntimes.f1)).toBe('onTime');
   });
 
-  it('is the late moment for a quest cleared after its clock', () => {
+  it('is the late moment for a quest that ran out of time', () => {
+    // The clock decides. A quest that was still running when its time ran
+    // out is late, and the line the plan wrote for that moment is spoken.
     let state = start();
     state = acceptQuest(state, 'f1', NOW);
     state = startQuest(state, 'f1', NOW);
-    state = completeQuest(state, 'f1', NOW + 1000, mulberry32(3));
     const after = state.questRuntimes.f1!.expiresAt! + 1000;
-    expect(replyMomentFor(state, state.questRuntimes.f1, after)).toBe('late');
+    state = expireQuests(state, after);
+    expect(replyMomentFor(state, state.questRuntimes.f1)).toBe('late');
   });
 
   it('is the partial moment for a quest that was only half done', () => {
@@ -201,11 +203,26 @@ describe('the moment a quest ended in', () => {
     state = acceptQuest(state, 'f1', NOW);
     state = startQuest(state, 'f1', NOW);
     state = partialQuest(state, 'f1', NOW + 1000);
-    expect(replyMomentFor(state, state.questRuntimes.f1, NOW + 1000)).toBe('partial');
+    expect(replyMomentFor(state, state.questRuntimes.f1)).toBe('partial');
   });
 
   it('is nothing for a quest that has not ended', () => {
     const state = start();
-    expect(replyMomentFor(state, state.questRuntimes.f1, NOW)).toBeUndefined();
+    expect(replyMomentFor(state, state.questRuntimes.f1)).toBeUndefined();
+  });
+
+  it('does not change with the clock it is asked at', () => {
+    // The moment belongs to the world, not to the moment it is asked about:
+    // a quest cleared on time stays on time, however long after the fact it
+    // is looked at.
+    let state = start();
+    state = acceptQuest(state, 'f1', NOW);
+    state = startQuest(state, 'f1', NOW);
+    state = completeQuest(state, 'f1', NOW + 1000, mulberry32(3));
+    const runtime = state.questRuntimes.f1;
+    expect(replyMomentFor(state, runtime)).toBe('onTime');
+    // The same runtime, a question asked long after the deadline passed.
+    const later = { ...state, economy: { ...state.economy, streak: 1 } };
+    expect(replyMomentFor(later, runtime)).toBe('onTime');
   });
 });

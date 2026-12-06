@@ -134,7 +134,7 @@ describe('a sealed quest', () => {
       streak: 0,
     });
     state = acceptInterrupt(state, 'i1', AT(13, 31));
-    state = completeQuest(state, 'iq1', AT(13, 40), mulberry32(7));
+    state = completeQuest(state, 'iq1', AT(13, 33), mulberry32(7));
 
     const result = closeDay(state, '2026-01-01', undefined, AT(20, 0));
     expect(result.tally.total).toBe(3);

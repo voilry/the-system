@@ -395,7 +395,9 @@ describe('the days that cross', () => {
     // The smaller quest runs on a window of two awake minutes, so the night
     // still does not count, and the run says which clock it is on.
     const state = start();
-    const night = new Date(2026, 0, 1, 23, 30).getTime();
+    // Early morning: the chain's window is open, and the quiet hours have
+    // not ended yet, so the two minutes are waited for until the day starts.
+    const night = new Date(2026, 0, 1, 6, 30).getTime();
     const smaller = useTwoMinuteVersion(state, 'f1', night);
     const runtime = smaller.questRuntimes.f1;
     expect(runtime?.timerKind).toBe('start-within');

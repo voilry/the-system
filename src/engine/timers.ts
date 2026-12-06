@@ -427,9 +427,21 @@ export function questProgress(runtime: QuestRuntime, quest: Quest, now: number):
 
 /** Has the quest run out of time? */
 export function isExpired(runtime: QuestRuntime, now: number): boolean {
-  if (runtime.state === 'completed' || runtime.state === 'partial') return false;
   if (runtime.state === 'declined' || runtime.state === 'expired') return true;
-  if (!runtime.expiresAt) return false;
+  return pastDeadline(runtime, now);
+}
+
+/**
+ * Has the quest's own clock run out?
+ *
+ * plan.md 7.1 — a quest that runs out of time enters the expired state.
+ * The question is about the clock alone, so a quest that is already
+ * finished or already closed is not late: it is over.
+ */
+export function pastDeadline(runtime: QuestRuntime, now: number): boolean {
+  if (runtime.state === 'completed' || runtime.state === 'partial') return false;
+  if (runtime.state === 'declined' || runtime.state === 'expired') return false;
+  if (runtime.expiresAt === undefined) return false;
   return now >= runtime.expiresAt;
 }
 

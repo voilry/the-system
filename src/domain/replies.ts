@@ -107,11 +107,15 @@ export function replyLine(context: ReplyContext): string | undefined {
  * The engine decides, not the screen: the same state always yields the
  * same line. A quest that has not ended has no line yet, so the answer is
  * nothing.
+ *
+ * The moment is a property of the world, not of the clock: a quest that was
+ * cleared on time stays on time, however long after the fact it is asked
+ * about. The comparison is between the two moments the world recorded — the
+ * one the quest ended and the one the clock ran out.
  */
 export function replyMomentFor(
   state: WorldState,
   runtime: QuestRuntime | undefined,
-  now: number,
 ): ReplyMoment | undefined {
   if (!runtime) return undefined;
   // A quest that was put down on purpose is a dodge. A quest that ran out of
@@ -123,7 +127,13 @@ export function replyMomentFor(
   if (runtime.state !== 'completed') return undefined;
   // Late means it was cleared after the clock ran out. The expiry is the
   // deadline the plan asked for.
-  if (runtime.expiresAt !== undefined && now > runtime.expiresAt) return 'late';
+  if (
+    runtime.expiresAt !== undefined &&
+    runtime.completedAt !== undefined &&
+    runtime.completedAt > runtime.expiresAt
+  ) {
+    return 'late';
+  }
   if (state.economy.streak > 1) return 'streak';
   return 'onTime';
 }
