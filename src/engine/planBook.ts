@@ -32,6 +32,10 @@ import type { DayRuntime, IntensityMode, PersonaId, Plan, PlanState, Rank, UserO
  * use this, so the two cannot drift apart again: the night that was written
  * by the app and the night that was written in the background are the same
  * night.
+ *
+ * An override belongs to the day it was set on. It lasts until that day
+ * closes, so the starter plan of a later day is a normal day: a user who was
+ * sick yesterday does not wake up to a recovery day tomorrow.
  */
 export function plansForWindow(
   plans: Plan[],
@@ -42,13 +46,14 @@ export function plansForWindow(
     mode: IntensityMode;
     /** The rank the user holds, so the starter chain is ranked with them. */
     rank?: Rank;
-    /** The override the user set, if one is on. */
-    override?: UserOverride;
   },
+  /** The override, and the day it belongs to. */
+  override?: { date: string; value: UserOverride },
 ): Plan[] {
   const out = [...plans];
   for (const date of dates) {
     if (out.some((plan) => plan.date === date)) continue;
+    const forDay = override && override.date === date ? override.value : undefined;
     out.push(
       buildStarterPlan({
         date,
@@ -56,7 +61,7 @@ export function plansForWindow(
         persona: profile.persona,
         mode: profile.mode,
         ...(profile.rank ? { rank: profile.rank } : {}),
-        ...(profile.override ? { override: profile.override } : {}),
+        ...(forDay ? { override: forDay } : {}),
       }),
     );
   }
@@ -84,6 +89,19 @@ export function stagePlans(base: Record<string, Plan>, plans: Plan[]): Record<st
     staged[plan.date] = { ...unique, state: 'validated' };
   }
   return staged;
+}
+
+/**
+ * Put a rewritten plan into the book in place of the one that was waiting.
+ *
+ * A day that has not opened yet has nothing live: the rewrite replaces the
+ * plan in the book, and the day opens with the new one. The ids are checked
+ * against the rest of the book, because two days can sit side by side and
+ * the world keeps one runtime table.
+ */
+export function replaceWaitingPlan(base: Record<string, Plan>, plan: Plan): Record<string, Plan> {
+  const unique = uniquePlanIds(plan, bookIds(base, plan.date));
+  return { ...base, [plan.date]: { ...unique, state: 'validated' } };
 }
 
 /* ------------------------------------------------------------------ *

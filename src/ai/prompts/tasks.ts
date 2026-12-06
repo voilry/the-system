@@ -21,7 +21,7 @@ import {
   INTERRUPT_RULES,
   CLASS_CHANGE_RULES,
 } from '../../engine/budgets';
-import { overrideRules } from '../../engine/overrides';
+import { effortCapMinutes, overrideRules } from '../../engine/overrides';
 import { phaseNote } from '../../engine/taper';
 import type { DayDigest, IntensityMode, PersonaId, Rank, UserOverride, WorldPhase } from '../../engine/types';
 
@@ -43,6 +43,15 @@ export function nightlyPlanningPrompt(options: {
   /** The user's override for the day, if one is on. */
   override?: UserOverride;
   /**
+   * The day the override belongs to.
+   *
+   * plan.md 14.2 — an override lasts until the day it was set on closes, so
+   * it shapes that day and not the day after it. A call that covers two days
+   * has to say which of the two the override is about, or the model writes
+   * two sick days.
+   */
+  overrideDate?: string;
+  /**
    * plan.md 6.2 — the days this call covers. One or two, according to the
    * user's plan length setting.
    */
@@ -52,6 +61,14 @@ export function nightlyPlanningPrompt(options: {
    * for the first time.
    */
   rewrite?: boolean;
+  /**
+   * The day has not opened yet.
+   *
+   * The user set an override before the day went live. The day is still
+   * waiting in the book, so the rewrite is the whole day: there is no work
+   * to keep and no quest that has been started.
+   */
+  rewriteWholeDay?: boolean;
   /**
    * plan.md 7.2 — the rank the user holds.
    *
@@ -92,14 +109,17 @@ export function nightlyPlanningPrompt(options: {
     keys: ceilings.keys * DAILY_REWARD_MULTIPLIER[options.mode],
   };
   const override = overrideRules(options.override);
+  // The override belongs to one day. It lasts until that day closes, so it
+  // shapes the day the user is living and not the day that comes after it.
+  const overrideDate = options.overrideDate ?? options.date;
   // The prompt says what code will actually enforce, so the model writes
   // around the override instead of guessing at it.
   const overrideLine = options.override
     ? [
-        `The user has set an override: ${override.label.toLowerCase()}.`,
-        override.voidStakes ? 'Nothing is at stake today.' : '',
-        override.suppressInterrupts ? 'No interrupts and no hidden quests today.' : '',
-        override.suppressQuestions ? 'No question cards today.' : '',
+        `The user has set an override for ${overrideDate}: ${override.label.toLowerCase()}.`,
+        override.voidStakes ? `Nothing is at stake on ${overrideDate}.` : '',
+        override.suppressInterrupts ? `No interrupts and no hidden quests on ${overrideDate}.` : '',
+        override.suppressQuestions ? `No question cards on ${overrideDate}.` : '',
         override.interruptNotBefore !== undefined
           ? `An interrupt may only happen after ${clockLabel(override.interruptNotBefore)}.`
           : '',
@@ -109,9 +129,25 @@ export function nightlyPlanningPrompt(options: {
     : '';
   const dates = options.dates && options.dates.length > 0 ? options.dates : [options.date];
   const multi = dates.length > 1;
+  /**
+   * The effort cap of every day in the window.
+   *
+   * The cap belongs to code, so the prompt teaches the number code will
+   * enforce. A day under an override gets the smaller cap; the other day of
+   * a two-day answer is a normal day and gets the normal one.
+   */
+  const effortLines = dates.map((date) => {
+    const cap =
+      options.override && date === overrideDate
+        ? effortCapMinutes(options.override)
+        : options.maxDailyEffortMinutes;
+    return `- Total daily effort on ${date} at most ${cap} minutes, sealed quests included.`;
+  });
   const rewriteReason = options.rewriteReason?.trim() ?? '';
   const heading = options.rewrite
-    ? `The day changed${rewriteReason ? ` because ${rewriteReason}` : ''}. Rewrite the rest of ${options.date}.`
+    ? options.rewriteWholeDay
+      ? `The day changed${rewriteReason ? ` because ${rewriteReason}` : ''}. Write the whole day for ${options.date}.`
+      : `The day changed${rewriteReason ? ` because ${rewriteReason}` : ''}. Rewrite the rest of ${options.date}.`
     : multi
       ? `Write the plans for ${dates.join(' and ')}.`
       : `Write tomorrow's plan for ${options.date}.`;
@@ -148,7 +184,8 @@ ${outputShape}
 - The chain's reward is paid when the chain is cleared, on top of the reward of each floor. It is at most xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys}, and it counts against the daily budget.
 ${options.userRank ? `- The chain is ranked where the user stands. The user is ${options.userRank}. The chain may be one rank above that and no more.` : ''}
 - At most ${PLAN_LIMITS.maxStandaloneQuests} quests outside a dungeon.
-- Total daily effort at most ${options.maxDailyEffortMinutes} minutes, sealed quests included. A sealed quest joins the day when its window opens, so its minutes are part of the total.
+${effortLines.join('\n')}
+- A sealed quest joins the day when its window opens, so its minutes are part of the total.
 - Timer minutes between ${TIMER_BOUNDS['start-within'].min} and ${TIMER_BOUNDS['start-within'].max} for start-within, ${TIMER_BOUNDS['finish-by'].min} and ${TIMER_BOUNDS['finish-by'].max} for finish-by. A finish-by quest also carries a deadline clock time.
 - No quest of the day runs longer than ${SAFETY_FLOOR.maxSingleQuestMinutes} minutes, and at most ${SAFETY_FLOOR.maxHighIntensityQuestsPerDay} quests a day may be 45 minutes or longer. A hidden quest is a quest like any other: the same bounds apply to it.
 - The safety floor reaches every quest the day carries, sealed ones included: no starvation or dehydration targets, and no training load while an injury is reported.
@@ -177,8 +214,8 @@ Ground every quest in the user's real life and the evidence in the digest.
 Use the persona's voice for every string. Keep titles to four words or fewer.
 Do not reuse a recent quest. One dungeon carries the day. Make the boss floor
 the hardest and most meaningful thing on the list.
-${options.rewrite ? rewriteRules() : ''}
-${options.override ? overrideContentRules(options.override) : ''}
+${options.rewrite ? (options.rewriteWholeDay ? wholeDayRewriteRules() : rewriteRules()) : ''}
+${options.override ? overrideContentRules(options.override, overrideDate, multi) : ''}
 
 # Sealed conditions code can evaluate
 
@@ -217,6 +254,13 @@ fires, and the day loses it.`;
  */
 function rewriteRules(): string {
   return 'This is a rewrite of a day that is already running. Write only the part that is left: the quests the user has not started yet. The work already done stays. Do not repeat a quest the user has already cleared today, and do not start over from scratch.';
+}
+
+/**
+ * The day has not opened yet, so the rewrite is the whole day.
+ */
+function wholeDayRewriteRules(): string {
+  return 'This day has not opened yet: nothing has been started and nothing has been cleared. Write the whole day, from the first quest to the last, and do not write it as a continuation.';
 }
 
 /**
@@ -377,16 +421,24 @@ function clockLabel(minutes: number): string {
  * plan.md 14.2 — the System respects the override. The content rules change
  * with it, because a lighter day needs different quests, not the same ones
  * with smaller numbers.
- */function overrideContentRules(override: UserOverride): string {
+ *
+ * The rules are about one day. An override lasts until the day it was set on
+ * closes, so the next day in the same answer is a normal day and is written
+ * like one.
+ */
+function overrideContentRules(override: UserOverride, date: string, multi: boolean): string {
+  const scope = multi
+    ? `These rules are for ${date} only. The other day in this answer is a normal day.`
+    : `These rules are for ${date}.`;
   switch (override) {
     case 'sick':
-      return 'The user is sick. Write a recovery day: gentle objectives, short timers, no stakes, no interrupts and no question cards. One floor is enough.';
+      return `${scope} The user is sick. Write a recovery day: gentle objectives, short timers, no stakes, no interrupts and no question cards. ${PLAN_LIMITS.minFloors} floors are enough.`;
     case 'travel':
-      return 'The user is traveling. Write a portable day: quests that fit a hotel room or a train, no stakes, no interrupts. Question cards are welcome.';
+      return `${scope} The user is traveling. Write a portable day: quests that fit a hotel room or a train, no stakes, no interrupts. Question cards are welcome.`;
     case 'exams':
-      return 'The user is in exams. Write a study-aware day: the focus is the exam, the effort is lower than usual, no stakes, and interrupts only after 18:00.';
+      return `${scope} The user is in exams. Write a study-aware day: the focus is the exam, the effort is lower than usual, no stakes, and interrupts only after 18:00.`;
     case 'leave-me-alone':
-      return 'The user asked to be left alone. Write the smallest day you can: a handful of quiet quests, no stakes, no interrupts, no question cards, no sealed events.';
+      return `${scope} The user asked to be left alone. Write the smallest day you can: a handful of quiet quests, no stakes, no interrupts, no question cards, no sealed events.`;
     default:
       return '';
   }

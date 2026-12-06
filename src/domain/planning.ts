@@ -93,14 +93,22 @@ export function wakesSpent(state: WorldState): number {
  * plan.md 6.4 — a mid-day wake is rare and budgeted. The wake belongs to the
  * day that is running: a day that is closed, or a day that is still waiting
  * in the book, is not the day that gets rewritten.
+ *
+ * The day that is waiting for *today* is the exception. The user says they
+ * are ill before the day opens, and the day has not been lived yet: there is
+ * nothing to keep and everything to write. A day that waits for tomorrow is
+ * not rewritten — the override is about today.
  */
-export function canRequestReplan(state: WorldState, date: string): PlanningCheck {
-  // The wake is for the day that is running.
-  if (state.activePlanDate !== date) {
+export function canRequestReplan(state: WorldState, date: string, now: number): PlanningCheck {
+  const live = state.activePlanDate === date;
+  const waiting =
+    state.plans[date]?.state === 'validated' && date === dateKey(new Date(now));
+  // The wake is for the day that is running, or for the day that is about to.
+  if (!live && !waiting) {
     return { ok: false, reason: 'the day is not the live one' };
   }
   // The budget is the point: mid-day wakes are the exception.
-  if (state.midDayWakes >= PLAN_LIMITS.maxMidDayWakesPerDay) {
+  if (live && state.midDayWakes >= PLAN_LIMITS.maxMidDayWakesPerDay) {
     return { ok: false, reason: 'the day has spent its wakes' };
   }
   // The ledger is the last word on the budget.

@@ -103,6 +103,61 @@ describe('the nightly prompt', () => {
     expect(two).toContain('"plans"');
     expect(two).toContain('2026-01-03');
   });
+
+  it('names the day the override belongs to', () => {
+    // An override lasts until the day it was set on closes, so the model has
+    // to know which day of a two-day answer it shapes. A prompt that says
+    // "the user is sick" and nothing else writes two sick days.
+    const sick = nightlyPlanningPrompt({
+      date: '2026-01-02',
+      mode: 'standard',
+      persona: 'system',
+      daysMissed: 0,
+      recentQuestTitles: [],
+      maxDailyEffortMinutes: 180,
+      dates: ['2026-01-02', '2026-01-03'],
+      override: 'sick',
+      overrideDate: '2026-01-02',
+    });
+    expect(sick).toContain('an override for 2026-01-02');
+    expect(sick).toContain('Nothing is at stake on 2026-01-02');
+    expect(sick).toContain('These rules are for 2026-01-02 only');
+  });
+
+  it('gives each day of a two-day answer its own effort cap', () => {
+    // The cap belongs to code, so the prompt teaches the number code will
+    // enforce: the sick day gets the sick cap and the normal day gets the
+    // normal one.
+    const sick = nightlyPlanningPrompt({
+      date: '2026-01-02',
+      mode: 'standard',
+      persona: 'system',
+      daysMissed: 0,
+      recentQuestTitles: [],
+      maxDailyEffortMinutes: 180,
+      dates: ['2026-01-02', '2026-01-03'],
+      override: 'sick',
+      overrideDate: '2026-01-02',
+    });
+    expect(sick).toContain('Total daily effort on 2026-01-02 at most 54 minutes');
+    expect(sick).toContain('Total daily effort on 2026-01-03 at most 180 minutes');
+  });
+
+  it('says when the whole day is being written because it has not opened yet', () => {
+    const waiting = nightlyPlanningPrompt({
+      date: '2026-01-02',
+      mode: 'standard',
+      persona: 'system',
+      daysMissed: 0,
+      recentQuestTitles: [],
+      maxDailyEffortMinutes: 180,
+      rewrite: true,
+      rewriteWholeDay: true,
+      rewriteReason: 'the user is ill',
+    });
+    expect(waiting).toContain('Write the whole day for 2026-01-02');
+    expect(waiting).toContain('nothing has been started');
+  });
 });
 
 describe('the weekly review prompt', () => {

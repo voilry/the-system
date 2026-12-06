@@ -25,6 +25,7 @@ import {
   pullGate,
   SIGNAL_LOG_LIMIT,
   setMode,
+  lightenDay,
   setOverride,
   skipQuestion,
   startQuest,
@@ -895,6 +896,64 @@ describe('the user override', () => {
   });
 });
 
+describe('the day that bends without a model', () => {
+  it('makes the live day smaller when the user is sick', () => {
+    // plan.md 14.2 — the System respects the override with or without a
+    // model behind it. The rules that hold back the stakes and the
+    // interrupts are code; the shape of the day is code too.
+    const state = start();
+    const before = state.plans['2026-01-01']?.dungeons[0]?.floors[0]?.timer.minutes ?? 0;
+    const lighter = lightenDay(state, '2026-01-01', 'sick', NOW);
+    const after = lighter.plans['2026-01-01']?.dungeons[0]?.floors[0]?.timer.minutes ?? 0;
+    expect(after).toBeLessThan(before);
+    // The day still holds a chain: a day with nothing in it is not a light
+    // day, it is a dark one.
+    expect(lighter.plans['2026-01-01']?.dungeons[0]?.floors.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('keeps the work the user has already started', () => {
+    // The day is rewritten around what is done, not over it: a quest that
+    // is already running keeps its own length.
+    let state = start();
+    state = acceptQuest(state, 'f1', NOW);
+    state = startQuest(state, 'f1', NOW);
+    const lighter = lightenDay(state, '2026-01-01', 'sick', NOW);
+    expect(lighter.questRuntimes.f1?.state).toBe('in-progress');
+  });
+
+  it('makes a waiting day smaller before it opens', () => {
+    // The day is still in the book. There is nothing live, so the lighter
+    // day simply takes its place.
+    const plan = validPlan({ date: '2026-01-01' });
+    const state = {
+      ...createWorld(NOW),
+      plans: { '2026-01-01': { ...plan, state: 'validated' as const } },
+    };
+    const lighter = lightenDay(state, '2026-01-01', 'sick', NOW);
+    const floors = lighter.plans['2026-01-01']?.dungeons[0]?.floors ?? [];
+    expect(floors.length).toBeGreaterThanOrEqual(2);
+    expect((floors[0]?.timer.minutes ?? 0) + (floors[1]?.timer.minutes ?? 0)).toBeLessThan(105);
+    expect(lighter.plans['2026-01-01']?.state).toBe('validated');
+  });
+
+  it('leaves a day it does not know alone', () => {
+    const state = start();
+    expect(lightenDay(state, '2026-01-02', 'sick', NOW)).toBe(state);
+  });
+
+  it('does not shrink the day twice when the override changes', () => {
+    // The scale-down is a ceiling, not a dial. Changing the override from
+    // one to another must not shrink the day again: the day is only ever
+    // made lighter.
+    const state = start();
+    const sick = lightenDay(state, '2026-01-01', 'sick', NOW);
+    const travel = lightenDay(sick, '2026-01-01', 'travel', NOW);
+    const sickFloors = sick.plans['2026-01-01']?.dungeons[0]?.floors ?? [];
+    const travelFloors = travel.plans['2026-01-01']?.dungeons[0]?.floors ?? [];
+    expect(travelFloors[0]?.timer.minutes).toBe(sickFloors[0]?.timer.minutes);
+  });
+});
+
 describe('the mid-day wake', () => {
   function planWithWake(): Plan {
     const plan = validPlan();
@@ -1319,6 +1378,59 @@ describe('the market', () => {
     const result = buyMarketItem(state, 'm11', NOW);
     expect(result.ok).toBe(true);
     expect(result.state.questRuntimes.f1?.state).toBe('expired');
+  });
+
+  it('takes the shelf down with the day that stocked it', () => {
+    // The market restocks with the next plan. A shelf that stayed on after
+    // the close sold yesterday's wares: the coins were taken for a day the
+    // user had already lived.
+    let state = start();
+    state = {
+      ...state,
+      marketStock: [
+        {
+          id: 'm12',
+          name: 'Streak shield',
+          type: 'streak-shield',
+          price: 100,
+          currency: 'gold',
+          description: 'Absorbs one missed day.',
+          effect: { type: 'shield-missed-day' },
+        },
+      ],
+      economy: { ...state.economy, gold: 500 },
+    };
+    state = closeDay(state, '2026-01-01', undefined, NOW).state;
+    expect(state.marketStock).toEqual([]);
+    // The coins are still the user's.
+    expect(state.economy.gold).toBe(500);
+  });
+
+  it('refuses a pass for a day that is already over', () => {
+    // The pass rests a day. A day that has closed cannot be rested, so the
+    // coins would be taken for nothing. The guard is about the day, not
+    // about the shelf: the pass is put back on the shelf to be tried.
+    let state = start();
+    state = closeDay(state, '2026-01-01', undefined, NOW).state;
+    const closed = {
+      ...state,
+      marketStock: [
+        {
+          id: 'm13',
+          name: 'Rest day',
+          type: 'rest-day-pass' as const,
+          price: 100,
+          currency: 'gold' as const,
+          description: 'Withdraws the unfinished quests.',
+          effect: { type: 'rest-day' as const, date: '2026-01-01' },
+        },
+      ],
+      economy: { ...state.economy, gold: 500 },
+    };
+    const result = buyMarketItem(closed, 'm13', NOW + 1000);
+    expect(result.ok).toBe(false);
+    expect(result.state.economy.gold).toBe(500);
+    expect(result.error).toBeTruthy();
   });
 
   it('shows what the boost paid in the day total', () => {

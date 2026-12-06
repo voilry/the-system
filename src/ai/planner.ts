@@ -11,15 +11,13 @@
  * the world never goes dark.
  */
 
-import type { DayDigest, Plan, UsageDigest } from '../engine/types';
-import { effortCapMinutes } from '../engine/overrides';
+import type { DayDigest, Plan, UsageDigest, UserOverride } from '../engine/types';
 import { calibrate } from '../engine/calibration';
-import { USAGE_SIGNAL_RULES } from '../engine/budgets';
+import { USAGE_SIGNAL_RULES, PLAN_LIMITS } from '../engine/budgets';
 import { similarDayLines, similarDays, type SimilarDay } from '../engine/similarDays';
 import { WeeklyReviewSchema } from '../engine/reviewSchema';
 import { scaleDownPlan, validatePlan, type ValidationContext } from '../engine/validator';
 import { consecutiveNonRestDays, type WorldState } from '../engine/world';
-import { dateKey } from '../engine/timers';
 import { generateMap, renderSnapshot } from '../memory/map';
 import { MemorySearch, type MemorySnippet } from '../memory/search';
 import type { MemoryFile } from '../memory/files';
@@ -69,6 +67,24 @@ export interface PlannerInput {
    * for the first time.
    */
   rewrite?: boolean;
+  /**
+   * The day being rewritten has not opened yet.
+   *
+   * The user set an override before the day went live. The day is still
+   * waiting in the book, so the rewrite is the whole day: nothing has been
+   * started and nothing has been cleared.
+   */
+  rewriteWholeDay?: boolean;
+  /**
+   * The user's override for the day being written, if one is on.
+   *
+   * plan.md 14.2 — an override lasts until the day it was set on closes, so
+   * it shapes that day and not the day after it. The caller decides which
+   * day the override belongs to: the planner is given the date it is writing
+   * and the rules that go with it, so it never has to read the clock itself
+   * to work out what day it is.
+   */
+  override?: UserOverride;
   /**
    * Why the day is being rewritten.
    *
@@ -560,10 +576,10 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
    * a mid-day rewrite, or the plan for today. A request for a later day is
    * written without it, because tomorrow is a new day and the override is
    * about to be cleared. A two-day request that starts today carries the
-   * override across both days: the answer is one call, and the lighter day
-   * it produces is never a wrong day.
+   * override for the first day only: the second day is a normal day, and it
+   * is judged by the normal rules.
    */
-  const override = date === dateKey(new Date()) ? state.settings.override : undefined;
+  const override = input.override;
   const context = buildValidationContext(state, input.digest, override);
   const guide = personaGuide(state.profile.persona);
   // plan.md 6.2 — one or two days per plan.
@@ -610,13 +626,14 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     daysMissed,
     recentQuestTitles: recentTitles,
     ...(recentDungeonNames.length > 0 ? { recentDungeonNames } : {}),
-    // An override makes the day lighter: the ceiling moves with it. The
-    // number is the engine's own, so the prompt and the validator cannot
-    // disagree about what a day is allowed to ask for.
-    maxDailyEffortMinutes: effortCapMinutes(override),
-    ...(override ? { override } : {}),
+    // The effort cap of a normal day. The prompt works out the smaller cap
+    // of the day an override belongs to, so the two days of a two-day
+    // answer are each told the number code will enforce for them.
+    maxDailyEffortMinutes: PLAN_LIMITS.maxDailyEffortMinutes,
+    ...(override ? { override, overrideDate: date } : {}),
     dates,
     ...(input.rewrite ? { rewrite: true } : {}),
+    ...(input.rewrite && input.rewriteWholeDay ? { rewriteWholeDay: true } : {}),
     ...(input.rewrite && input.rewriteReason ? { rewriteReason: input.rewriteReason } : {}),
     ...(calibration ? { calibration: calibration.line } : {}),
     phase: state.profile.worldPhase,
@@ -776,7 +793,13 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
         note(`date: the plan is for ${claimed}, not ${expectedDate}`);
         continue;
       }
-      const result = validatePlan(candidate, { ...context, writtenDungeons });
+      // The override belongs to the day it was set on. It lasts until that
+      // day closes, so it shapes the day the user is living and not the day
+      // that comes after it: the second day of a two-day answer is a normal
+      // day, and it is judged by the normal rules. A normal second day under
+      // a sick day's cap is refused, and the night loses its plan.
+      const dayContext = expectedDate === date ? context : { ...context, override: undefined };
+      const result = validatePlan(candidate, { ...dayContext, writtenDungeons });
       if (!result.ok || !result.plan) {
         failed = true;
         for (const issue of result.issues) {

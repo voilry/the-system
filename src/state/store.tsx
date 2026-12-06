@@ -58,6 +58,7 @@ import {
   acceptQuest,
   classChangeGate,
   classIdOf,
+  lightenDay,
   skipQuestion,
   spendDayBudget,
   startQuest,
@@ -73,7 +74,7 @@ import {
   type WorldState,
 } from '../engine/world';
 import { buildStarterPlan } from '../engine/starterPlan';
-import { plansForWindow, stagePlans } from '../engine/planBook';
+import { plansForWindow, replaceWaitingPlan, stagePlans } from '../engine/planBook';
 import { answerLabel, findQuestionCard } from '../engine/questions';
 import { dateKey, daysBetween } from '../engine/timers';
 import { staleOpenDate, planWaits } from '../domain/selectors';
@@ -204,6 +205,15 @@ export interface StoreValue {
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
+
+/**
+ * The store's clock.
+ *
+ * Every write the store makes is stamped with the same clock, so a day is
+ * closed, a budget is spent and a plan is written against one time and not
+ * two. The clock is the phone's, and it is read at the moment of the write.
+ */
+const now = (): number => Date.now();
 
 export function StoreProvider({ children }: { children: React.ReactNode }): React.ReactElement {
   const [state, setState] = useState<WorldState>(() => createWorld());
@@ -369,7 +379,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       limits: () => DAY_BUDGET_LIMITS,
       spend: (kind) => {
         if (dayBudgetLeft(stateRef.current, kind) <= 0) return false;
-        update((previous) => spendDayBudget(previous, kind, 1, Date.now()));
+        update((previous) => spendDayBudget(previous, kind, 1, now()));
         return true;
       },
       cooldownUntil: (id) =>
@@ -544,8 +554,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
   }, [state.history, state.lastReviewAt, ready, update]);
 
   const actions = useMemo<StoreValue['actions']>(() => {
-    const now = () => Date.now();
-
     /**
      * plan.md 6.4 — a mid-day wake.
      *
@@ -560,14 +568,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       // The budget is the point: mid-day wakes are the exception. The wake
       // belongs to the day that is running. The rule is asked in one place,
       // so the store and the engine cannot disagree about what is left.
-      if (!canRequestReplan(stateRef.current, date).ok) return;
+      if (!canRequestReplan(stateRef.current, date, now()).ok) return;
       // The rewrites are chained. A wake that arrives while another one is
       // running waits its turn instead of being swallowed: a swallowed wake
       // would leave the day shaped for a situation the user has already left.
       const run = async (): Promise<void> => {
         // The budget is checked again here: the previous rewrite may have
         // spent it while this one was waiting its turn.
-        if (!canRequestReplan(stateRef.current, date).ok) return;
+        if (!canRequestReplan(stateRef.current, date, now()).ok) return;
+        // The day has not opened yet? Then the rewrite is the whole day: the
+        // day is still waiting in the book, and nothing has been started.
+        const waiting =
+          stateRef.current.plans[date]?.state === 'validated' &&
+          date === dateKey(new Date(now()));
         beginPlanning();
         try {
           const result = await planNextDay({
@@ -577,6 +590,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
             dates: [date],
             daysMissed: 0,
             rewrite: true,
+            ...(waiting ? { rewriteWholeDay: true } : {}),
+            // The override belongs to the day it was set on, and the day
+            // being rewritten is the day the user is living.
+            ...(date === dateKey(new Date(now()))
+              ? { override: stateRef.current.settings.override }
+              : {}),
             // The reason travels with the call. The model cannot see why the
             // day is being rewritten, so a rewrite without it is a rewrite
             // the model has to guess at.
@@ -584,9 +603,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
             memory: { files: memoryRef.current },
           });
           if (!result.plan) return;
-          // The engine namespaces the rewrite by the same date, so its quests
-          // cannot collide with the ones the day already holds.
-          update((previous) => amendPlan(previous, result.plan as Plan, now()));
+          update((previous) => {
+            if (waiting && previous.plans[date]?.state === 'validated') {
+              // The day is still waiting in the book. The rewrite replaces
+              // the plan, and the wake is spent so the day cannot be
+              // rewritten for ever.
+              const spent = spendDayBudget(previous, 'midDayWakes', 1, now());
+              return {
+                ...spent,
+                midDayWakes: previous.midDayWakes + 1,
+                plans: replaceWaitingPlan(previous.plans, result.plan as Plan),
+              };
+            }
+            // The engine namespaces the rewrite by the same date, so its
+            // quests cannot collide with the ones the day already holds.
+            return amendPlan(previous, result.plan as Plan, now());
+          });
           // plan.md 12.3 — a run ends with a handoff. The rewrite was a
           // run, so it leaves one too.
           setMemory((files) => journalPlan(files, result.plan as Plan));
@@ -646,6 +678,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
             daysMissed,
             digest: current.history[current.history.length - 1],
             memory: { files: memoryRef.current },
+            // The override belongs to the day it was set on. It lasts until
+            // that day closes, so it shapes the day the user is living and
+            // not the day after it.
+            ...(override ? { override } : {}),
             ...(current.planNotes && current.planNotes.length > 0 ? { notes: current.planNotes } : {}),
           });
           setLastPlanResult(result);
@@ -666,8 +702,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
               ...current.profile,
               // The starter chain is ranked where the user stands.
               rank: current.economy.rank,
-              ...(override ? { override } : {}),
             },
+            // The override belongs to the day it was set on. It lasts until
+            // that day closes, so it shapes the day the user is living and
+            // not the day after it.
+            override ? { date, value: override } : undefined,
           );
 
           // The plan for the day that was asked for is the one that goes
@@ -713,11 +752,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
 
           // plan.md 12.3 — a run ends with a handoff, so the next run starts
           // from what this one decided instead of from the whole history.
-          // The line is written for the plan that went into the book, and
-          // only when the day actually took it: a day that already had a
-          // plan is not planned twice and is not handed off twice.
-          const landed = stateRef.current.plans[date];
-          if (landed) setMemory((files) => journalPlan(files, landed));
+          // The line is written for every day that landed, and only when the
+          // day actually took it: a day that already had a plan is not
+          // planned twice and is not handed off twice. A two-day answer
+          // hands off both days, so the day that waits in the book is not a
+          // day the next run knows nothing about.
+          for (const day of dates) {
+            const landed = stateRef.current.plans[day];
+            if (landed) setMemory((files) => journalPlan(files, landed));
+          }
 
           // The plan is written but held for the morning. The user gets one
           // quiet nudge so the morning is not a blank surprise. The nudge is
@@ -742,7 +785,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
               persona: current.profile.persona,
               mode: current.profile.mode,
               rank: current.economy.rank,
-              ...(override ? { override } : {}),
+              // The override belongs to the day it was set on: the day after
+              // it is a normal day, even when the model is not there to
+              // write one.
+              ...(override && day === date ? { override } : {}),
             }),
           );
           const [first, ...rest] = starters;
@@ -766,9 +812,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
             };
           });
           // The starter day is a run too, and the next run has to know that
-          // the day was a fallback and not the model's own plan.
-          const landed = stateRef.current.plans[date];
-          if (landed) setMemory((files) => journalPlan(files, landed));
+          // the day was a fallback and not the model's own plan. Every day
+          // of the window is handed off, the starter ones included.
+          for (const day of dates) {
+            const landed = stateRef.current.plans[day];
+            if (landed) setMemory((files) => journalPlan(files, landed));
+          }
         } finally {
           endPlanning();
         }
@@ -909,11 +958,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       setPersona: (persona) => update((previous) => setPersona(previous, persona)),
       setOverride: (override) => {
         update((previous) => setOverride(previous, override, now()));
+        if (!override) return;
+        const today = dateKey(new Date(now()));
         // plan.md 6.4 — the user reporting illness, travel or a schedule
         // change is a valid reason for a mid-day wake. The System rewrites
         // the rest of the day around it.
-        if (!override) return;
-        const today = dateKey(new Date(now()));
+        if (!providerReady(providerRef.current)) {
+          // Without a model there is no rewrite, but the day still has to
+          // bend: the override is the user's own word, and the code scales
+          // the day down itself (plan.md 6.3b, 14.2).
+          update((previous) => lightenDay(previous, today, override, now()));
+          return;
+        }
         void requestReplan(today, `override: ${override}`);
       },
       /**

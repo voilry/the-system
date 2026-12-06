@@ -41,8 +41,9 @@ import {
 } from './economy';
 import { performPull, toCodexEntry, duplicateToShards, guaranteedPull, poolHasRareOrBetter, activeSetPool, completedSets, type GatePoolItem, type GatePullResult } from './gates';
 import { mergeCodexSets, mergeCodexSet, mergeGatePool, setsFromPool, STARTER_GATE_POOL } from './gatePool';
-import { overrideRules } from './overrides';
+import { effortCapMinutes, overrideRules } from './overrides';
 import { bookIds, uniquePlanIds } from './planIds';
+import { scaleDownPlan } from './validator';
 import { purchase } from './market';
 import {
   canTransitionDungeon,
@@ -2142,6 +2143,55 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
   return emit(updated, 'day_amended', 'the day was rewritten', now, { date: current.date });
 }
 
+/**
+ * Lighten a day around an override, without a model.
+ *
+ * plan.md 14.2 — the user overrides the rules of the day and the System has
+ * to respect them, with or without a model behind it. The rules that hold
+ * back the stakes, the interrupts and the questions are code, and they are
+ * already in force; the shape of the day is code too, so the day is scaled
+ * down here when there is no model to rewrite it.
+ *
+ * plan.md 6.3b — when the model cannot be reached, code runs a scaled-down
+ * version of the day so the world never goes dark. A user who says they are
+ * sick and is answered with a full day has not been answered.
+ *
+ * A day that is waiting in the book is replaced by the lighter one. A day
+ * that is live keeps what the user has already started and has the rest of
+ * its quests replaced by the lighter versions.
+ *
+ * The day is only ever made lighter. A day that already fits under the cap
+ * is left alone, so changing the override from one to another does not
+ * shrink the day twice: the scale-down is not a dial, it is a ceiling.
+ */
+export function lightenDay(
+  state: WorldState,
+  date: string,
+  override: UserOverride,
+  now: number,
+): WorldState {
+  const plan = state.plans[date];
+  if (!plan) return state;
+  // The day has to bend, but not to nothing: the scale-down keeps what fits
+  // under the cap and drops the rest.
+  const cap = effortCapMinutes(override);
+  const minutes = [
+    ...plan.dungeons.flatMap((dungeon) => dungeon.floors),
+    ...plan.quests,
+    ...plan.sealed.flatMap((event) => (event.quest ? [event.quest] : [])),
+  ].reduce((sum, quest) => sum + quest.timer.minutes, 0);
+  if (minutes <= cap) return state;
+  const lighter = scaleDownPlan(plan, state.profile.mode, override);
+  if (state.activePlanDate === date) {
+    return amendPlan(state, lighter, now);
+  }
+  if (plan.state === 'validated') {
+    const unique = uniquePlanIds(lighter, bookIds(state.plans, date));
+    return { ...state, plans: { ...state.plans, [date]: { ...unique, state: 'validated' } } };
+  }
+  return state;
+}
+
 /** Accept an interrupt. The bonus quest joins the day and can be cleared. */
 export function acceptInterrupt(state: WorldState, interruptId: string, now: number): WorldState {
   const interrupt = state.interrupts.find((entry) => entry.id === interruptId);
@@ -2465,6 +2515,15 @@ export function closeDay(
     ),
     lastPlan: plan,
     activePlanDate: undefined,
+    /**
+     * The shelf belongs to the day.
+     *
+     * The market restocks with the next plan, so the stock of the day that
+     * has just closed goes with it. A shelf that stayed on after the close
+     * sold yesterday's wares: a pass for the day the user just lived took
+     * the coins and rested nothing.
+     */
+    marketStock: [],
     // plan.md 10.7 — the world phase moves with the habit, and the habit
     // moves when a day closes.
     profile: {
@@ -3129,6 +3188,10 @@ export function marketPurchaseReady(
       const date = item.effect?.type === 'rest-day' ? item.effect.date : undefined;
       if (!date) return { ok: false, error: 'That pass has no day to rest.' };
       if (!state.plans[date]) return { ok: false, error: 'That day is not in the book.' };
+      // A pass for a day that is already over rests nothing. The coins would
+      // be taken for a day the user has already lived.
+      const day = state.days[date];
+      if (day && day.state === 'closed') return { ok: false, error: 'That day is already over.' };
       return { ok: true };
     }
 

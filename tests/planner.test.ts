@@ -64,6 +64,20 @@ function brokenPlan(date: string) {
   return plan;
 }
 
+/**
+ * A day light enough for a sick day.
+ *
+ * The sick cap is 54 minutes, so the two floors are twenty minutes each.
+ */
+function lightPlan(date: string, focus: string) {
+  const plan = planFor(date, focus);
+  for (const floor of plan.dungeons[0]!.floors) {
+    floor.timer = { kind: 'start-within', minutes: 20 };
+    floor.target = { value: 15, unit: 'minutes' };
+  }
+  return plan;
+}
+
 describe('candidateDate', () => {
   it('reads the date a candidate claims', () => {
     expect(candidateDate({ date: '2026-01-01' })).toBe('2026-01-01');
@@ -181,6 +195,57 @@ describe('planNextDay', () => {
 
     expect(result.ok).toBe(false);
     expect(result.issues.some((issue) => issue.includes('2026-01-02'))).toBe(true);
+  });
+
+  it('keeps the override on the day it belongs to', async () => {
+    // An override lasts until the day it was set on closes, so it shapes that
+    // day and not the day after it. The second day of a two-day answer is a
+    // normal day: the sick cap must not be held against it, or a normal day
+    // after a sick day is refused and the night loses its plan.
+    client.completePlan.mockResolvedValue(
+      answer(
+        JSON.stringify({
+          plans: [lightPlan('2026-01-01', 'A light day.'), planFor('2026-01-02', 'A normal day.')],
+        }),
+      ),
+    );
+
+    const result = await planNextDay({
+      state: createWorld(new Date(2026, 0, 1, 7, 0).getTime()),
+      settings,
+      date: '2026-01-01',
+      dates: ['2026-01-01', '2026-01-02'],
+      daysMissed: 0,
+      override: 'sick',
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.plans).toHaveLength(2);
+    expect(result.plans?.[1]?.date).toBe('2026-01-02');
+  });
+
+  it('holds the sick cap on the day the override belongs to', async () => {
+    // The cap is the engine's own, so the override holds the line even when
+    // the model ignores it. The first day of a sick answer is a sick day.
+    client.completePlan.mockResolvedValue(
+      answer(
+        JSON.stringify({
+          plans: [planFor('2026-01-01', 'A normal day.'), lightPlan('2026-01-02', 'A light day.')],
+        }),
+      ),
+    );
+
+    const result = await planNextDay({
+      state: createWorld(new Date(2026, 0, 1, 7, 0).getTime()),
+      settings,
+      date: '2026-01-01',
+      dates: ['2026-01-01', '2026-01-02'],
+      daysMissed: 0,
+      override: 'sick',
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.includes('54 minute cap'))).toBe(true);
   });
 
   it('tells the model only about the errors of the attempt it is fixing', async () => {

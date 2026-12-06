@@ -33,6 +33,20 @@ function live(): WorldState {
   return activatePlan(createWorld(NOW), validPlan(), NOW);
 }
 
+/**
+ * A day that is written ahead of its date and waiting in the book.
+ *
+ * The plan is staged, not live: the day opens when it is time.
+ */
+function waiting(date: string): WorldState {
+  const state = createWorld(NOW);
+  const plan = validPlan({ date });
+  return {
+    ...state,
+    plans: { ...state.plans, [date]: { ...plan, state: 'validated' } },
+  };
+}
+
 describe('the planning guards', () => {
   it('lets a day without a plan be planned', () => {
     const state = createWorld(NOW);
@@ -84,19 +98,19 @@ describe('the planning guards', () => {
 describe('the mid-day wake', () => {
   it('is allowed for the day that is running', () => {
     const state = live();
-    expect(canRequestReplan(state, TODAY).ok).toBe(true);
+    expect(canRequestReplan(state, TODAY, NOW).ok).toBe(true);
   });
 
   it('is refused for a day that is not the live one', () => {
     const state = live();
-    const check = canRequestReplan(state, TOMORROW);
+    const check = canRequestReplan(state, TOMORROW, NOW);
     expect(check.ok).toBe(false);
     expect(check.reason).toBe('the day is not the live one');
   });
 
   it('is refused when the day has spent its wakes', () => {
     const state = { ...live(), midDayWakes: 2 };
-    const check = canRequestReplan(state, TODAY);
+    const check = canRequestReplan(state, TODAY, NOW);
     expect(check.ok).toBe(false);
     expect(check.reason).toBe('the day has spent its wakes');
   });
@@ -114,7 +128,39 @@ describe('the mid-day wake', () => {
       },
     };
     expect(wakesSpent(spent)).toBe(2);
-    expect(canRequestReplan(spent, TODAY).ok).toBe(false);
+    expect(canRequestReplan(spent, TODAY, NOW).ok).toBe(false);
+  });
+
+  it('is allowed for the day that is waiting for today', () => {
+    // The user says they are ill before the day opens. The day is still
+    // waiting in the book, so there is nothing to keep and everything to
+    // write: the day has to become lighter, not just lose its stakes.
+    const state = waiting(TODAY);
+    expect(canRequestReplan(state, TODAY, NOW).ok).toBe(true);
+  });
+
+  it('is refused for the day that waits for tomorrow', () => {
+    // The override is about today. Tomorrow is a new day, and the plan that
+    // waits for it is not the day that is being rewritten.
+    const state = waiting(TOMORROW);
+    const check = canRequestReplan(state, TOMORROW, NOW);
+    expect(check.ok).toBe(false);
+    expect(check.reason).toBe('the day is not the live one');
+  });
+
+  it('is refused for a waiting day whose wakes are spent', () => {
+    // The wake is a call to the model. A day that waits can be rewritten
+    // twice, not for ever.
+    const state = {
+      ...waiting(TODAY),
+      budget: {
+        date: TODAY,
+        used: { nudges: 0, interrupts: 0, questions: 0, midDayWakes: 2 },
+      },
+    };
+    const check = canRequestReplan(state, TODAY, NOW);
+    expect(check.ok).toBe(false);
+    expect(check.reason).toBe('the day has spent its wakes');
   });
 });
 

@@ -11,7 +11,13 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { migratePlan, migratePlans, plansForWindow, stagePlans } from '../src/engine/planBook';
+import {
+  migratePlan,
+  migratePlans,
+  plansForWindow,
+  replaceWaitingPlan,
+  stagePlans,
+} from '../src/engine/planBook';
 import { activatePlan, createWorld } from '../src/engine/world';
 import type { Plan } from '../src/engine/types';
 import { validPlan } from './fixtures';
@@ -75,6 +81,43 @@ describe('the window of a plan', () => {
     const written = validPlan({ date: '2026-01-01', focus: 'The model wrote this.' });
     const plans = plansForWindow([written], ['2026-01-01', '2026-01-02'], profile);
     expect(plans[0]?.focus).toBe('The model wrote this.');
+  });
+
+  it('keeps the override on the day it belongs to', () => {
+    // An override lasts until the day it was set on closes, so it shapes that
+    // day and not the day after it. The starter plan of tomorrow is a normal
+    // day: a user who was sick yesterday does not wake up to a recovery day.
+    const plans = plansForWindow([], ['2026-01-01', '2026-01-02'], profile, {
+      date: '2026-01-01',
+      value: 'sick',
+    });
+    expect(plans[0]?.dayType).toBe('recovery');
+    expect(plans[1]?.dayType).toBe('normal');
+    // The stakes of a sick day are void, and the stakes of a normal day are
+    // not.
+    expect(plans[0]?.quests[0]?.stakes).toBeUndefined();
+    expect(plans[1]?.quests[0]?.stakes).toBeDefined();
+  });
+});
+
+describe('the rewrite of a waiting day', () => {
+  it('puts the new plan in the book in place of the old one', () => {
+    // The day has not opened yet, so there is nothing live to keep: the
+    // rewrite replaces the plan and the day opens with the new one.
+    const waiting = validPlan({ id: 'plan-1', date: '2026-01-01', focus: 'The old day.' });
+    const book = replaceWaitingPlan({ '2026-01-01': waiting }, {
+      ...validPlan({ id: 'plan-2', date: '2026-01-01', focus: 'The lighter day.' }),
+    });
+    expect(book['2026-01-01']?.focus).toBe('The lighter day.');
+    expect(book['2026-01-01']?.state).toBe('validated');
+  });
+
+  it('keeps the rewrite apart from the day that is live', () => {
+    // The world keeps one runtime table. A rewrite that brought the id of a
+    // live quest would land on the quest the user is working on.
+    const live = activatePlan(createWorld(NOW), validPlan(), NOW);
+    const book = replaceWaitingPlan(live.plans, validPlan({ id: 'plan-2', date: '2026-01-02' }));
+    expect(book['2026-01-02']?.dungeons[0]?.floors[0]?.id).not.toBe('f1');
   });
 });
 

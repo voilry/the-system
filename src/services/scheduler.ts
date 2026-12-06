@@ -180,8 +180,9 @@ try {
         // by side and the world keeps one runtime table.
         world = { ...world, plans: stagePlans(world.plans, [first as Plan, ...rest]) };
         // plan.md 12.3 — a run ends with a handoff, so the next run starts
-        // from what this one decided instead of from the whole history.
-        if (first) memory = journalPlan(memory, first);
+        // from what this one decided instead of from the whole history. Every
+        // day of the window is handed off, the starter ones included.
+        for (const plan of plans) memory = journalPlan(memory, plan);
       }
 
       await saveWorld(world, memory);

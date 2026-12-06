@@ -543,6 +543,17 @@ the history survives context loss.*
 | B-527 | hooks/useAppLifecycle | The System asked two questions at once | Fixed |
 | B-528 | native/index | The Health permission question could hang the screen for ever | Fixed |
 | B-529 | native/module | The takeover was removed from the wrong thread | Fixed |
+| B-530 | ai/planner | The override reached the second day of a two-day answer | Fixed |
+| B-531 | ai/prompts | The prompt said "today" for an override that belonged to one day | Fixed |
+| B-532 | engine/planBook | The starter plan of the second day inherited the override | Fixed |
+| B-533 | engine/world | The market kept the previous day's shelf after the close | Fixed |
+| B-534 | engine/world | A rest-day pass for a closed day took the coins | Fixed |
+| B-535 | domain/planning | An override set before the day went live did not lighten the day | Fixed |
+| B-536 | state/store | A rewrite of a waiting day went nowhere | Fixed |
+| B-537 | state/store | The handoff only covered the first day of a two-day answer | Fixed |
+| B-538 | state/store | The gated tool budget ran on its own clock | Fixed |
+| B-539 | engine/world | Without a model the override did not bend the day | Fixed |
+| B-540 | ai/prompts | The sick prompt asked for a chain the validator would refuse | Fixed |
 
 ---
 
@@ -13346,3 +13357,231 @@ torn down on another one.
 
 **Verification.** `tests/nativeSource.test.ts` reads the Kotlin: the teardown
 hands the removal to the UI queue.
+
+## B-530 — The override reached the second day of a two-day answer
+
+**File:** `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** With a two-day plan and an override on, the night failed. The
+model wrote a normal day for tomorrow, the validator held it to the sick
+day's 54-minute cap, and the answer was refused. The whole attempt was
+thrown away and the night fell back to a scaled-down version of yesterday.
+
+**Root cause.** One override was computed for the call and put into one
+validation context. The context was then used for every day of the answer,
+so the day after the sick day was judged by the sick day's rules.
+
+**Fix.** The override belongs to the day it was set on — plan.md 14.2 says it
+lasts until that day closes. The validation context of every other day in
+the answer is built without it, so the second day of a two-day answer is a
+normal day and is judged by the normal rules. The planner no longer reads
+the phone's clock to work out which day it is writing: the caller passes the
+override in, with the date it belongs to.
+
+**Verification.** `tests/planner.test.ts` — "keeps the override on the day it
+belongs to" writes a light first day and a normal second day and holds both;
+"holds the sick cap on the day the override belongs to" writes the normal
+day first and is refused.
+
+## B-531 — The prompt said "today" for an override that belonged to one day
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The nightly prompt told the model "The user has set an
+override: sick" and "Nothing is at stake today" for a call that covered two
+days. The model wrote two sick days, and the rules that follow the override
+were read as the rules of the whole answer.
+
+**Root cause.** The override line was written once, in the present tense, and
+the content rules did not say which day they were about.
+
+**Fix.** The prompt names the day: "The user has set an override for
+2026-01-02", and the content rules say "These rules are for 2026-01-02 only.
+The other day in this answer is a normal day." The effort cap is taught per
+day, so the model is told the number code will enforce for each of them: the
+sick day gets 54 minutes, the normal day gets 180.
+
+**Verification.** `tests/prompts.test.ts` — "names the day the override
+belongs to" and "gives each day of a two-day answer its own effort cap".
+
+## B-532 — The starter plan of the second day inherited the override
+
+**File:** `src/engine/planBook.ts`
+**Status:** Fixed
+
+**Symptom.** When the model wrote one day of a two-day request, the starter
+plan filled the other day — and the starter plan was built with the
+override, whatever day it was for. A user who was sick yesterday woke up to
+a recovery day that nobody had written.
+
+**Root cause.** The override was a property of the profile the starter plan
+was built from, so it reached every gap the function filled.
+
+**Fix.** The override is passed with the day it belongs to, and the starter
+plan only takes it when the gap is that day. The day after an override is a
+normal day.
+
+**Verification.** `tests/planBook.test.ts` — "keeps the override on the day it
+belongs to" holds a sick day and a normal day side by side.
+
+## B-533 — The market kept the previous day's shelf after the close
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** After a day closed, the market still showed the items that day
+had stocked. The screen said "The market restocks with the next plan" and
+the shelf kept offering yesterday's wares.
+
+**Root cause.** `closeDay` wrote the new world and left `marketStock` alone.
+The stock belongs to a day, and the day that stocked it was over.
+
+**Fix.** The shelf goes down with the day. `closeDay` writes an empty
+stock, so the market is empty until the next plan stocks it.
+
+**Verification.** `tests/world.test.ts` — "takes the shelf down with the day
+that stocked it".
+
+## B-534 — A rest-day pass for a closed day took the coins
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** A rest-day pass for a day that had already been lived was
+bought: the coins were taken and nothing was rested. The day it named was
+over, so there was nothing left to withdraw.
+
+**Root cause.** The guard only asked whether the day was in the book. A
+closed day is still in the book — the book is the record of every plan — so
+the guard said yes.
+
+**Fix.** The guard asks whether the day is over. A pass for a closed day is
+refused before the purchase, and the coins stay where they are.
+
+**Verification.** `tests/world.test.ts` — "refuses a pass for a day that is
+already over".
+
+## B-535 — An override set before the day went live did not lighten the day
+
+**File:** `src/domain/planning.ts`
+**Status:** Fixed
+
+**Symptom.** The user set "sick" before the day opened. The day kept its
+full effort: the stakes, the interrupts and the questions were held back,
+but the day still asked for a hundred and five minutes of work.
+
+**Root cause.** A rewrite was only allowed for the day that was already
+live. A plan waiting in the book for its date was refused, and the override
+had nothing else to shape.
+
+**Fix.** The day that is waiting for *today* may be rewritten: the user
+reports illness before the day opens, there is no work to keep and
+everything to write. A day that waits for tomorrow is not rewritten — the
+override is about today.
+
+**Verification.** `tests/planning.test.ts` — "is allowed for the day that is
+waiting for today" and "is refused for the day that waits for tomorrow".
+
+## B-536 — A rewrite of a waiting day went nowhere
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** Even when the rewrite of a waiting day was allowed, the new
+plan was dropped. The day in the book stayed the old one, so the user set
+an override and the day opened exactly as it was written.
+
+**Root cause.** The rewrite was handed to `amendPlan`, which rewrites the
+*live* day. With no live day it returned the world unchanged, and the
+rewrite was lost with it.
+
+**Fix.** A day that has not opened yet is replaced in the book:
+`replaceWaitingPlan` puts the new plan where the old one was, with the ids
+checked against the rest of the book, and the wake is spent so the day
+cannot be rewritten for ever.
+
+**Verification.** `tests/planBook.test.ts` — "the rewrite of a waiting day".
+
+## B-537 — The handoff only covered the first day of a two-day answer
+
+**File:** `src/state/store.tsx`, `src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** The night wrote two days and handed off one. The day waiting
+in the book for tomorrow was never mentioned in the notes to self, so the
+next run knew nothing about it — and a starter day was never handed off at
+all, so the next run could not tell a fallback from the model's own plan.
+
+**Root cause.** The handoff was written for the day the request was made
+for, and the worker wrote it for the first plan of the window only.
+
+**Fix.** Every day that lands is handed off, the starter ones included. The
+handoff line carries the date, so the notes read as the story of the last
+few runs.
+
+**Verification.** The store and the worker both walk the window; the line
+itself is covered by `tests/memory.test.ts`.
+
+## B-538 — The gated tool budget ran on its own clock
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The gated tier spent against the day's ledger with its own
+clock, while every other write in the store used the store's. Two writes in
+the same tick could land on two different days.
+
+**Root cause.** The clock lived inside the actions list, and the budget
+helper was built outside it, so the helper could not reach it and called
+`Date.now()` itself.
+
+**Fix.** The clock is a module-level function in the store. Every write the
+store makes is stamped with it.
+
+**Verification.** `npm run typecheck` and the full suite: the store has one
+clock and one path.
+
+## B-539 — Without a model the override did not bend the day
+
+**File:** `src/engine/world.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The app works without a provider — the starter plan runs the
+day. A user who set "sick" in that state got a full day: the stakes, the
+interrupts and the questions were held back by the code, but the quests
+kept their length and their count.
+
+**Root cause.** The shape of the day was the model's job. With no model
+there was no rewrite and no other path, so the override only ever reached
+the rules that code owns at runtime.
+
+**Fix.** plan.md 6.3b: when the model cannot be reached, code runs a
+scaled-down version of the day so the world never goes dark. `lightenDay`
+scales the day down itself. A waiting day is replaced by the lighter one; a
+live day keeps what the user has already started and has the rest of its
+quests replaced by the lighter versions. The scale-down is a ceiling and not
+a dial: a day that already fits under the cap is left alone, so changing the
+override from one to another does not shrink the day twice.
+
+**Verification.** `tests/world.test.ts` — "the day that bends without a
+model".
+
+## B-540 — The sick prompt asked for a chain the validator would refuse
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The prompt told the model "One floor is enough" for a sick
+day. The validator refuses a chain with fewer than two floors, so the model
+that listened was refused, and the night fell back.
+
+**Root cause.** The prompt and the validator had drifted apart: the prompt
+was written by hand and the floor bound was never read into it.
+
+**Fix.** The prompt teaches the bound the code enforces:
+`PLAN_LIMITS.minFloors` floors are enough.
+
+**Verification.** `tests/prompts.test.ts` — "teaches the bounds the code
+enforces" reads the same number the validator uses.
