@@ -11,23 +11,14 @@
  * foreground, not right after the settings screen opens.
  */
 
-import { useEffect } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
-
 import { useStore } from '../state/store';
+import { useAppForeground } from './useAppForeground';
 
 export function useSignalSync(): void {
   const { actions, ready } = useStore();
 
-  useEffect(() => {
-    if (!ready) return undefined;
-
-    const onChange = (status: AppStateStatus) => {
-      if (status !== 'active') return;
-      void actions.syncSignals();
-    };
-
-    const subscription = AppState.addEventListener('change', onChange);
-    return () => subscription.remove();
-  }, [ready, actions]);
+  useAppForeground(() => {
+    if (!ready) return;
+    void actions.syncSignals();
+  });
 }

@@ -605,6 +605,10 @@ the history survives context loss.*
 | B-589 | components/Text, theme/surfaces, engine/starterPlan, engine/timers | Four exports were written and never read | Fixed |
 | B-590 | engine/world | Five dead aliases and two dead writers sat beside the real ones | Fixed |
 | B-591 | engine/types | Two states of the table were words, not states | Fixed |
+| B-592 | app/settings, hooks/useAppForeground | The permission rows went stale the moment the user left for the settings | Fixed |
+| B-593 | app/settings, domain/settings | The Goals row squeezed the goals into one truncated line | Fixed |
+| B-594 | app/settings, domain/settings | The screen's account of itself was written in the view | Fixed |
+| B-595 | hooks/useSignalSync, hooks/useAppForeground | Two hooks listened for the foreground in two ways | Fixed |
 
 ---
 
@@ -14811,3 +14815,102 @@ phase — is still a state the engine holds.
 **Verification.** `tests/conformance.test.ts` — the dead-export audit
 reads every source; `tests/contract.test.ts` — the schema and the type
 still agree.
+
+## B-592 — The permission rows went stale the moment the user left for the settings
+
+**File:** `app/settings.tsx`, `src/hooks/useAppForeground.ts`
+**Status:** Fixed
+
+**Symptom.** The Settings screen's "Interrupt overlay", "Battery exemption"
+and "Exact alarms" rows were read once, when the screen opened, and never
+again. The user taps "Interrupt overlay", the system settings open, the
+user grants the permission there and comes back — and the row still says
+"Not granted". The tap could never make the row true: the refresh behind
+the tap ran while the system settings was still in front of the app, so it
+read the state before the user had changed it, and no later read ever
+happened.
+
+**Root cause.** The permissions live outside the app, in the system
+settings, and they can be granted or revoked there while the app is in the
+background. The screen treated the first read as the truth forever, and
+the Usage Access and Health Connect switches — which are read on every
+foreground by `useSignalSync` — were the only ones that kept up.
+
+**Fix.** The screen reads every permission again the moment the app comes
+back to the front. A new hook, `src/hooks/useAppForeground`, runs a
+callback on that transition; the Settings screen re-reads the overlay, the
+battery exemption, the exact alarms and the worker's registration. A row
+that can be changed outside the app is read every time the app is in front
+of the user.
+
+**Verification.** `tests/settings.test.ts` — the summary the screen draws
+reports each permission from the device's answer, and the screen reads it
+again on the foreground.
+
+## B-593 — The Goals row squeezed the goals into one truncated line
+
+**File:** `app/settings.tsx`, `src/domain/settings.ts`
+**Status:** Fixed
+
+**Symptom.** The Goals row showed the user's goals joined with commas —
+"Lose weight, Run a marathon, Sleep earlier" — inside a row that is one
+line high and truncates its value. With two goals or more the row was
+unreadable, and the row claimed to show the goals while showing the first
+few words of a fragment.
+
+**Root cause.** The value was written as a list-to-string in the view,
+where the shape of the row was not considered.
+
+**Fix.** The row carries the count: "None", "One goal", "Two goals", "3
+goals". It is what one line can honestly hold, and the user's own words
+are in the sheet behind it, one per line, as the sheet says.
+
+**Verification.** `tests/settings.test.ts` — "counts the goals instead of
+squeezing them into one line".
+
+## B-594 — The screen's account of itself was written in the view
+
+**File:** `app/settings.tsx`, `src/domain/settings.ts`
+**Status:** Fixed
+
+**Symptom.** Every value the Settings screen showed was computed inside
+the view: the letter's state, the goals, the mode, the persona, the plan
+length, the reveal, the worker's line, the three permissions, the storage
+row and its note. None of it could be asked about, so none of it was held
+by anything: a value that fell out of step with the state it described was
+a line in a file that nobody read.
+
+**Root cause.** The screen was written before there was a rule to hold,
+and the values went where the markup was.
+
+**Fix.** The values live in `src/domain/settings.ts`, which knows the
+state and the device's answers and writes what the screen shows. The
+screen draws what that module says, and the module is what the test asks.
+The mode and the persona lists moved with it, so the names the screen shows
+and the names the summary writes are one list.
+
+**Verification.** `tests/settings.test.ts` — eight tests over the whole
+summary: what it has written, the goals, the mode and the persona, the
+plan and the reveal, the worker's line, the three permissions, the build
+without the bridge, and the refused write.
+
+## B-595 — Two hooks listened for the foreground in two ways
+
+**File:** `src/hooks/useSignalSync.ts`, `src/hooks/useAppForeground.ts`
+**Status:** Fixed
+
+**Symptom.** `useSignalSync` subscribed to the app state itself, and the
+new foreground hook subscribed to it in the other way. Two listeners for
+the same event, written twice, in the file that existed first and in the
+file that came later.
+
+**Root cause.** The signal hook was written when the signals were the only
+thing that had to be read on the foreground; the general hook came after
+it, and the first was not folded into the second.
+
+**Fix.** `useSignalSync` now uses `useAppForeground`. One way to listen
+for the foreground, and the signal hook is the one caller that cares about
+the signals.
+
+**Verification.** `npm run typecheck` — the hook is used by the screen and
+by the signal sync, so neither copy can drift.

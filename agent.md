@@ -241,10 +241,12 @@ Every file, with a one-line purpose.
 | `src/domain/answers.ts` | The rules behind the two answer cards: the ranking's order (nothing lost, nothing twice) and the slider's bounds (never off the track, always on the step). Pure, so the cards can be tested without a renderer. |
 | `src/domain/routes.ts` | The route behind each dock destination. The dock is the same on every screen, so the mapping lives in one place and not four times over in four screens. |
 | `src/domain/flow.ts` | The rules of the flow between screens: the first run goes to the Awakening, the dock does not move to the screen it is already on, and a tapped notice only opens a screen while the interrupt it points at is still waiting. Pure, so the flow can be held by tests. |
+| `src/domain/settings.ts` | What the Settings screen says about the app: what it has written, the goals it counts, the mode and the persona it is running, the plan it will write and when it will show it, what the worker is doing, the three permissions the device granted, and whether the last write was refused. Pure, so every value the screen shows can be held by a test. |
 | `src/hooks/useCountUp.ts` | The count-up used by the ceremony numerals. Takes a delay so the rewards line up one after another. |
 | `src/hooks/useAmbientPhase.ts` | The ambient clock: one phase, thirty frames a second, stopped when the user cannot see it and never reset. The background grain and the Core's breathing share it. |
 | `src/hooks/useReducedMotion.ts` | The one reader of the system's reduce-motion setting. The Core, the moment and the background all answer it here. |
 | `src/hooks/useAppLifecycle.ts` | Notifications, auto-run, expiry, missed days, interrupt delivery, the wake triggers. The System asks one question at a time: while an interrupt it already asked is still waiting for its answer, it does not ask another one. **The stage belongs to the app.** It is mounted by the root layout, above the navigator, so it runs on every screen and survives the ones the app replaces. |
+| `src/hooks/useAppForeground.ts` | The one way to be told that the app is in front of the user again. A permission can be granted or revoked in the system settings while the app is in the background, so anything the screen shows about the device is read again on this transition. |
 | `src/hooks/useSignalSync.ts` | Reads the system permissions when the app comes back to the foreground. |
 | `src/native/index.ts` | The typed bridge to the Kotlin `SystemNative` module. Every call degrades safely, and every wait is bounded: the Health Connect question is given a minute, so a screen that never comes back does not leave the switch waiting. |
 
@@ -334,6 +336,7 @@ Every file, with a one-line purpose.
 | `tests/progression.test.ts` | The economy and the progression: the unlock window as a queue, the bought boost on a partial quest, the shard exchange that never sells an owned collectible, the market that asks before it offers, the streak shield's one rule, and the title a finished set grants. |
 | `tests/preShip.test.ts` | The pre-ship checklist, read against the sources: the radius scale, the touch floor, the metrics and the alphas that come from the table, one accent per screen, clay only for stakes, one primary action, the primary action out of the scrolling body, one focal card, no spring numbers outside the theme, the ambient layers that pause, and the moment that stays under two and a half seconds. |
 | `tests/conformance.test.ts` | The last sweep: the plan's own state machine — the table the engine now runs — the week the review read, the plan that waits for its date, and the dead-export audit that reads every source and names anything exported that nothing reads. |
+| `tests/settings.test.ts` | What the Settings screen says about the app: what it has written, the goals it counts, the mode and the persona, the plan and the reveal, the worker's line, the three permissions the device granted, the build without the bridge, and the refused write. |
 
 ### `scripts/`
 
@@ -445,7 +448,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 15.11 You | done | `app/you.tsx` and `app/stat.tsx`. The Core, the stats, the titles and the last seven closed days. |
 | 15.12 Awakening | done | `app/awakening.tsx`. The permission unlocks read the real grant state when the app comes back, and say "Granted" when the signal is on. |
 | 15.13 Question card | done | `app/question.tsx`. Five input types. A multi-select shows what has been picked. The ranking is dragged to reorder, with the handle only while dragging and the increment/decrement actions for a screen reader. The slider has a bone thumb on a thick track and can be dragged. |
-| 15.14 Settings | done | `app/settings.tsx`. Letter, goals, mode, persona, plan length, Complete Day time, morning time, the Plan reveal timing, auto-run and its time, the notices, the battery exemption, the shared signals, the override, haptics and the planner endpoint. The sound row is the one omission: v1 ships silent, so a sound toggle would be a control with nothing behind it. The override's note is the override's own description, because one line for all four was wrong for two of them. One status row is not in the design's list of settings, and it earns its place: the device's answer to the write. A refused write means the day is not being written down, and the user has to be told somewhere they look. **Pass 50 told the truth about the bridge.** The overlay row read "Not granted" and opened Android's overlay settings — in a build with no native module the app is not in that list, so the row was a promise the app could not keep. The row now says "Not in this build", offers no tap, and says under the group that the signals and the overlay are not in this build. |
+| 15.14 Settings | done | `app/settings.tsx`. Letter, goals, mode, persona, plan length, Complete Day time, morning time, the Plan reveal timing, auto-run and its time, the notices, the battery exemption, the shared signals, the override, haptics and the planner endpoint. The sound row is the one omission: v1 ships silent, so a sound toggle would be a control with nothing behind it. The override's note is the override's own description, because one line for all four was wrong for two of them. One status row is not in the design's list of settings, and it earns its place: the device's answer to the write. A refused write means the day is not being written down, and the user has to be told somewhere they look. **Pass 50 told the truth about the bridge.** The overlay row read "Not granted" and opened Android's overlay settings — in a build with no native module the app is not in that list, so the row was a promise the app could not keep. The row now says "Not in this build", offers no tap, and says under the group that the signals and the overlay are not in this build. **Pass 51 made the rows true.** The three permission rows were read once, when the screen opened, and never again: the user granted the overlay in the system settings and came back to a row that still said "Not granted". Everything the device answers is read again the moment the app is in front of the user again. The Goals row showed the goals joined with commas in a line that truncates, so it now counts them. And every value the screen shows lives in one pure module, so the app's account of itself can be held by a test. |
 | 16. Copy and text rules | done | Audited screen by screen: short, sentence case, no filler. No uppercase strings remain. The lines that only restated the content were cut, and the ones that carried no information were replaced with the fact they were hiding: the tally does not repeat itself, the stat sheet invents no evidence, the Vault prints no slogan and the Codex header prints no count. A shouted label is now refused by the source test as well as by the audit. **Pass 47 made the rules holdable.** The copy the model writes was only checked in two fields, and even there only warned, so a shouting plan shipped. `src/engine/copy.ts` now holds the rules, the checks and the repairs, and walks every string the user can read: the reply lines, the System lines of the sealed events, the question prompts, the Gate items, the shelf, the two-minute titles, the chain names. The copy is put back rather than refused — a shouted word, a shouted currency and an exclamation mark in the System's voice are fixed, and the note tells the next night what the model wrote. The currency agrees with its number everywhere it is written, the buttons are one or two words, the System's own lines no longer talk about the System in the third person, and the Close Day insight is a fact about the user's week instead of a second copy of the tally. `tests/copy.test.ts` reads the app's own sources for the tone rules. **Pass 48 held the words to the glossary.** design.md §21.8 asks for terms that match the concept doc's glossary, and the copy pass fixed the copy it had read without a rule for the words themselves. The app, the engine and the prompt now speak of dungeons, and the names that are proper — the Gate, the Codex — keep their capitals: `tests/terminology.test.ts` reads every source for both. |
 | 17. Accessibility and performance | done | Contrast-safe tokens, 48/56dp targets, reduced motion, screen-reader labels that describe the state on the Core, the floors and every interactive row. **Pass 31 measured the rule instead of claiming it.** The palette is held by `tests/contrast.test.ts`: every tone passes on every surface the design allows it on, and `text-3` is refused on the two surfaces where it cannot. The quiet tone was moved to `#8A8277` because the old one measured 4.45:1 on `surface-1`. Every fixed height that held text became a `minHeight`, the field and the Space's line slot are sized from the type scale and the system font size, the choices are wrapped in a `RadioGroup`, the options are radios and checkboxes rather than buttons, the progress bar carries a name and a value, the notice and the planning status are polite live regions, and the sheet's scrim is out of the accessibility tree. **Pass 32 read the performance half.** The ambient layers share one clock at thirty frames a second, the background's drift no longer shrinks every time the app comes back, the ranking and the slider move by transform instead of by layout, the dock does not restart a fade that cannot change anything, and the quest's countdown is a real clock with seconds in it. |
 | 18. Personas and the UI | done | Copy changes, structure does not. |
@@ -887,6 +890,9 @@ Choices the documents did not specify, or where a lean was needed.
 | 423 | Nothing is exported that nothing reads. | A helper no screen and no test uses is a rule that runs nowhere: a copy of a decision waiting to drift. The sweep deleted fourteen of them — four components and constants, five aliases, two writers, a wrapper and a reset. The audit is a test, so the next one is caught the day it is written. |
 | 424 | A build without the bridge says so. | The overlay row promised a permission the app could not hold and led to a settings screen the app is not on. The row reads the bridge: no module, no promise, and a line that says what is not in the build. A control that cannot work says why instead of inviting the user to try. |
 | 425 | The world is not reset from a row nobody asked for. | `clearWorld` was the only thing in the app that could throw the user's history away, and it was on no screen. design.md §15.14 has no "erase everything" row and plan.md §16.4 keeps the history on the phone; an export and an import are a later feature. The function is deleted rather than half-built. |
+| 426 | A row that can change outside the app is read every time the app is in front. | The permissions live in the system settings and can be granted or revoked there while the app is in the background. A row that was read once, when the screen opened, was holding an answer the user had since changed — and the tap that led to those settings could never make the row true, because the refresh behind it ran before the user had acted. One hook, `useAppForeground`, is now the one way to be told the app is back in front. |
+| 427 | The app's account of itself is one pure module. | Every value the Settings screen showed was computed inside the view, so none of it could be asked about and none of it was held by anything. `src/domain/settings.ts` writes what the screen shows, the screen draws it, and a test asks the module the questions the row must answer. |
+| 428 | A list in one line is counted, not squeezed. | The Goals row joined the goals with commas inside a value that is truncated to one line, so the row claimed to show the goals and showed a fragment. It carries the count now — "None", "One goal", "Two goals" — and the user's own words are in the sheet behind it, one per line, as the sheet says. |
 
 ---
 
@@ -929,7 +935,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 1288 tests, 67 files, all passing. |
+| Engine | `npm test` | 1296 tests, 68 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -972,6 +978,37 @@ Choices the documents did not specify, or where a lean was needed.
 | 48 | The terminology pass: plan.md §24 (the glossary) and design.md §21.8 (terms that match it) read against every word the app, the engine and the prompt use. | **Done.** B-565…B-569. The answer was "the app had taken the glossary's description for its name": the thing the day is built around is a dungeon, and the screen called it a chain, the engine called it a chain, and the prompt taught the model the word "chain" for the field it writes into as `dungeons`. The rename touched the schema, so the shelf on the device had to be renamed on the way out too, and nothing stopped the old word from coming back. |
 | 49 | The pre-ship sweep: design.md §21 read against every screen and every component, and the token law behind it. | **Done.** B-570…B-577. The answer was "the checklist was a document and the measurements had twenty-four homes": a row's height, a glyph's size, a chip's floor, the Core's ratio, the shadow, the disabled alpha and the market's dim were all written where they were used, so a change to one measurement left the others behind; six rows had no touch floor written down; the shadow existed twice and differently; and the focal card — which has a component — was three hand-rolled copies, with the component itself dead code. The measurements now live in one table, the checklist lives in a test, and the focal card lives in one component. |
 | 50 | The conformance pass: the requirement tracker closed out against plan.md and design.md, section by section, and the dead code read out of the whole tree. | **Done.** B-578…B-591. The answer was "the rules were written down and not run": the plan's state machine was a table the engine wrote around, so a closed plan could be put back on the stage; the plan state `reviewed` could never be reached; the mode lock-in, the day's effort, the device wait and the rank order each lived in two places; the quest states were spelled out in eight files; and fourteen exports were read by nothing. The tables are run, the copies are gone, and the dead-export audit is a test. |
+| 51 | The truth pass: what the app says about itself — every row, every status, every value the user can read. | **Done.** B-592…B-595. The answer was "the screen's account of itself was written in the view": the three permission rows were read once, when the screen opened, so the user could grant the overlay in the system settings and come back to a row that still said "Not granted"; the Goals row squeezed the goals into a truncated line; and every value the screen showed was computed inside the markup, where nothing could ask about it. The values live in one pure module, the permissions are read again every time the app is in front of the user, and a test holds the whole summary. |
+
+**Pass 51 is the truth pass.** The last twelve passes read the contract, the
+claims, the gate, the brain, the bridge, the scope of the rules, the core
+verb, the paths between the screens, the words, the names, the ship
+checklist and the tracker. This one read **the app's account of itself**:
+every row, every status and every value the user can read, and asked
+whether each one is true.
+
+The Settings screen is where the app talks about itself, and it was the
+place with the most to say. The three permission rows — the interrupt
+overlay, the battery exemption and the exact alarms — were read once, when
+the screen opened, and never again. They are granted in the system
+settings, and the user is in there while the app is in the background, so
+the row was holding an answer the user had since changed. Worse, the tap
+could never make the row true: the refresh behind it ran while the system
+settings was still in front of the app, so it read the state before the
+user had acted. Now one hook, `useAppForeground`, is the way to be told the
+app is in front again, and everything the device answers is read again
+there.
+
+The Goals row joined the goals with commas inside a value that is
+truncated to one line, so the row claimed to show the goals and showed a
+fragment. It carries the count now — "None", "One goal", "Two goals" — and
+the user's own words are in the sheet behind it, one per line, as the sheet
+says.
+
+And every value the screen showed was computed inside the markup, where
+nothing could ask about it. `src/domain/settings.ts` writes what the
+screen shows; the screen draws it; `tests/settings.test.ts` asks the module
+the questions the row must answer.
 
 **Pass 50 is the conformance pass.** The last eleven passes read the
 contract, the claims, the gate, the brain, the bridge, the scope of the
@@ -1852,6 +1889,10 @@ ranking could show the same option twice.
    state machine is run by the engine, the plan state `reviewed` is reached
    by the weekly review, the four rules that had two homes have one, and a
    test reads every source and names anything exported that nothing reads.
+   Pass 51 read the app's account of itself: the permission rows are read
+   again every time the app is in front of the user, the Goals row counts
+   what it cannot fit, and every value the Settings screen shows lives in
+   one pure module that a test holds.
    What is left is the on-device pass: the drag gestures, the morning flow,
    130% font scale and reduced motion.
 3. **The mid-day rewrite is written but never exercised against a real
@@ -2460,3 +2501,13 @@ ranking could show the same option twice.
     and open Settings: the overlay row must say "Not in this build", it must
     not offer a tap, and the group must say that the signals and the overlay
     are not in this build.
+191. The permissions keep up. Open Settings, tap "Interrupt overlay", grant it
+    in the system settings and come back: the row must say "Granted". Revoke
+    it and come back: it must say "Not granted" again. The same for the
+    battery exemption and the exact alarms.
+192. The goals row is readable. Write three goals in Settings: the row must
+    say how many there are, and it must not run off the end of the line.
+193. The worker tells the truth. Turn auto-run on on a device where the
+    background worker cannot be registered: the line under the switch must
+    say the worker could not start, and it must not say the day closes
+    without you.

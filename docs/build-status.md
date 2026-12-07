@@ -63,7 +63,7 @@ source of release-day failures.
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries `--noUnusedLocals --noUnusedParameters`, so CI and the local machine ask the same question. |
-| Engine | `npm test` | 1288 tests, 67 files, all passing. |
+| Engine | `npm test` | 1296 tests, 68 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. **Not re-run on the current machine** — a Metro bundle is memory-hungry and this box has four gigabytes; the check belongs on GitHub. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
@@ -142,6 +142,13 @@ anything exported that nothing reads. The Settings screen reads the bridge
 and says "Not in this build" when there is no bridge, but the bridge itself
 and the Kotlin are exactly as pass 43 left them. The next prebuild produces
 the same native project as the last one.
+
+**Pass 51 did not touch the native project either.** It is the app's
+account of itself: the permission rows are read again whenever the app
+comes back to the front, the Goals row counts what it cannot fit, and
+every value the Settings screen shows lives in one pure module. The bridge
+is read more often, not differently — the same calls, on a new trigger. The
+next prebuild produces the same native project as the last one.
 
 ---
 

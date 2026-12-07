@@ -16,8 +16,7 @@ import { Glyph } from '../src/components/Glyph';
 import { Input, Sheet } from '../src/components/Forms';
 import { Notice, SelectableShape, Switch, RadioGroup } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
-import { OVERRIDE_CHOICES, overrideLabel } from '../src/engine/overrides';
-import type { IntensityMode, PersonaId } from '../src/engine/types';
+import { OVERRIDE_CHOICES } from '../src/engine/overrides';
 import {
   isBatteryOptimizationExempt,
   isOverlayGranted,
@@ -27,24 +26,14 @@ import {
   requestBatteryOptimizationExemption,
   requestHealthPermissions,
 } from '../src/native';
+import { useAppForeground } from '../src/hooks/useAppForeground';
 import { useSignalSync } from '../src/hooks/useSignalSync';
+import { MODE_CHOICES, PERSONA_CHOICES, settingsSummary } from '../src/domain/settings';
 import { leaveScreen } from '../src/services/navigation';
 import { exactAlarmGranted, requestExactAlarmPermission } from '../src/services/notifications';
 import { isAutoRunRegistered, setAutoRun } from '../src/services/scheduler';
 import { useStore } from '../src/state/store';
 import { colors, radii, sizes, spacing } from '../src/theme/tokens';
-
-const MODES: Array<{ id: IntensityMode; name: string }> = [
-  { id: 'standard', name: 'Standard' },
-  { id: 'hard', name: 'Hard' },
-  { id: 'no-mercy', name: 'No mercy' },
-];
-
-const PERSONAS: Array<{ id: PersonaId; name: string }> = [
-  { id: 'system', name: 'The System' },
-  { id: 'sarcastic', name: 'Sarcastic' },
-  { id: 'cute', name: 'Cute' },
-];
 
 const CLOSE_TIMES = ['20:00', '21:00', '22:00', '23:00'];
 const WAKE_TIMES = ['06:00', '07:00', '08:00', '09:00'];
@@ -127,6 +116,38 @@ export default function SettingsScreen(): React.ReactElement {
     void refreshExactAlarms();
   }, []);
 
+  /**
+   * The permissions are answered outside the app.
+   *
+   * The user grants the overlay, the exact alarms and the battery exemption
+   * in the system settings, and the app is in the background while they do
+   * it. A row that was read when the screen opened is holding an answer the
+   * user has since changed, so every one of them is read again the moment
+   * the app comes back — otherwise the overlay row could never say
+   * "Granted" after the user granted it.
+   */
+  useAppForeground(() => {
+    void refreshNative();
+    void refreshAutoRun();
+    void refreshExactAlarms();
+  });
+
+  /**
+   * What the screen says about itself.
+   *
+   * The values live in one module so that they can be asked about, and the
+   * screen draws what that module says.
+   */
+  const summary = settingsSummary({
+    state,
+    overlayGranted,
+    batteryExempt,
+    exactAlarms,
+    autoRunLive,
+    saveFailed,
+    nativeAvailable,
+  });
+
   const enableUsage = async (next: boolean) => {
     if (!next) {
       // The user said no here. The app does not turn it back on by itself,
@@ -171,18 +192,10 @@ export default function SettingsScreen(): React.ReactElement {
           <Text variant="caption" color={colors['text-3']}>
             You
           </Text>
-          <Row label="Letter" value={state.profile.letter ? 'Written' : 'Empty'} onPress={() => setLetterOpen(true)} />
-          <Row label="Goals" value={state.profile.goals.join(', ') || 'None'} onPress={() => setGoalsOpen(true)} />
-          <Row
-            label="Mode"
-            value={MODES.find((entry) => entry.id === state.profile.mode)?.name ?? 'Standard'}
-            onPress={() => setModeOpen(true)}
-          />
-          <Row
-            label="Persona"
-            value={PERSONAS.find((entry) => entry.id === state.profile.persona)?.name ?? 'The System'}
-            onPress={() => setPersonaOpen(true)}
-          />
+          <Row label="Letter" value={summary.letter} onPress={() => setLetterOpen(true)} />
+          <Row label="Goals" value={summary.goals} onPress={() => setGoalsOpen(true)} />
+          <Row label="Mode" value={summary.mode} onPress={() => setModeOpen(true)} />
+          <Row label="Persona" value={summary.persona} onPress={() => setPersonaOpen(true)} />
         </View>
 
         <View style={styles.group}>
@@ -191,7 +204,7 @@ export default function SettingsScreen(): React.ReactElement {
           </Text>
           <Row
             label="Plan length"
-            value={state.settings.planLengthDays === 2 ? 'Two days' : 'One day'}
+            value={summary.planLength}
             onPress={() => setPlanLengthOpen(true)}
           />
           <Row
@@ -206,18 +219,12 @@ export default function SettingsScreen(): React.ReactElement {
           />
           <Row
             label="Plan reveal"
-            value={state.settings.revealPlanAt === 'close' ? 'At the close' : 'In the morning'}
+            value={summary.reveal}
             onPress={() => setRevealOpen(true)}
           />
           <ToggleRow
             label="Auto-run"
-            detail={
-              state.settings.autoRun
-                ? autoRunLive
-                  ? 'The day closes without you.'
-                  : 'The worker could not start.'
-                : 'You close the day yourself.'
-            }
+            detail={summary.autoRunDetail}
             value={state.settings.autoRun}
             onChange={(next) => {
               actions.updateSettings({ autoRun: next });
@@ -248,7 +255,7 @@ export default function SettingsScreen(): React.ReactElement {
           />
           <Row
             label="Exact alarms"
-            value={exactAlarms ? 'Granted' : 'Not granted'}
+            value={summary.exactAlarms}
             onPress={async () => {
               await requestExactAlarmPermission();
               await refreshExactAlarms();
@@ -256,7 +263,7 @@ export default function SettingsScreen(): React.ReactElement {
           />
           <Row
             label="Battery exemption"
-            value={batteryExempt ? 'Granted' : 'Not granted'}
+            value={summary.batteryExemption}
             onPress={async () => {
               await requestBatteryOptimizationExemption();
               await refreshNative();
@@ -270,10 +277,9 @@ export default function SettingsScreen(): React.ReactElement {
           </Text>
           <Row
             label="Rules of today"
-            value={overrideLabel(state.settings.override)}
+            value={summary.override}
             onPress={() => setOverrideOpen(true)}
-          />
-          {state.settings.override ? (
+          />          {state.settings.override ? (
             <Text variant="caption" color={colors['text-3']}>
               {/* The override's own words. One line for every override was
                   wrong for two of them: exams keeps the interrupts for the
@@ -301,13 +307,7 @@ export default function SettingsScreen(): React.ReactElement {
           />
           <Row
             label="Interrupt overlay"
-            value={
-              !nativeAvailable
-                ? 'Not in this build'
-                : overlayGranted
-                  ? 'Granted'
-                  : 'Not granted'
-            }
+            value={summary.overlay}
             onPress={
               nativeAvailable
                 ? async () => {
@@ -317,9 +317,9 @@ export default function SettingsScreen(): React.ReactElement {
                 : undefined
             }
           />
-          {!nativeAvailable ? (
+          {summary.bridgeNote ? (
             <Text variant="body" color={colors['text-2']}>
-              This build carries no Android bridge. The signals and the overlay are not in it.
+              {summary.bridgeNote}
             </Text>
           ) : null}
         </View>
@@ -340,10 +340,10 @@ export default function SettingsScreen(): React.ReactElement {
           <Text variant="caption" color={colors['text-3']}>
             Storage
           </Text>
-          <Row label="This device" value={saveFailed ? 'Not saving' : 'Saving'} />
-          {saveFailed ? (
+          <Row label="This device" value={summary.storage} />
+          {summary.storageNote ? (
             <Text variant="body" color={colors['text-1']}>
-              The device refused the last write. Nothing is being written down.
+              {summary.storageNote}
             </Text>
           ) : null}
         </View>
@@ -583,7 +583,7 @@ export default function SettingsScreen(): React.ReactElement {
 
       <Sheet visible={modeOpen} onClose={() => setModeOpen(false)} title="Mode">
         <RadioGroup>
-          {MODES.map((option) => (
+          {MODE_CHOICES.map((option) => (
             <SelectableShape
               key={option.id}
               title={option.name}
@@ -613,7 +613,7 @@ export default function SettingsScreen(): React.ReactElement {
 
       <Sheet visible={personaOpen} onClose={() => setPersonaOpen(false)} title="Persona">
         <RadioGroup>
-          {PERSONAS.map((option) => (
+          {PERSONA_CHOICES.map((option) => (
             <SelectableShape
               key={option.id}
               title={option.name}
