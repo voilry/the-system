@@ -591,6 +591,20 @@ the history survives context loss.*
 | B-575 | app/market, components/Background | The dim, the grain and the coin's ink were alphas of their own | Fixed |
 | B-576 | tests | Nothing ran the pre-ship checklist | Fixed |
 | B-577 | app/index, app/gate, app/vault | The focal card was three copies of a component nobody used | Fixed |
+| B-578 | engine/stateMachines, engine/world | The plan's state machine was a table nobody ran | Fixed |
+| B-579 | engine/world | The day was created in the state `active` by hand | Fixed |
+| B-580 | ai/planner, engine/world | The plan state `reviewed` could never be reached | Fixed |
+| B-581 | engine/types, engine/world | The mode lock-in had two homes | Fixed |
+| B-582 | engine/budgets, engine/validator, engine/world | The day's effort was counted in two places | Fixed |
+| B-583 | services/deadline, services/signals | The device wait had two numbers | Fixed |
+| B-584 | app/, domain/, engine/world | The quest states were spelled out in eight places | Fixed |
+| B-585 | engine/types | The rank order was written down twice | Fixed |
+| B-586 | state/persistence | A reset of the world was written and never offered | Fixed |
+| B-587 | memory/compact | The compaction rule was wrapped in a function nobody called | Fixed |
+| B-588 | app/settings, native/index | The overlay row promised a permission the build could not hold | Fixed |
+| B-589 | components/Text, theme/surfaces, engine/starterPlan, engine/timers | Four exports were written and never read | Fixed |
+| B-590 | engine/world | Five dead aliases and two dead writers sat beside the real ones | Fixed |
+| B-591 | engine/types | Two states of the table were words, not states | Fixed |
 
 ---
 
@@ -14482,3 +14496,318 @@ rule stays in `shapeCardTone`.
 **Verification.** `tests/preShip.test.ts` — "gives every screen at most one
 focal card": the count is the component's focal cards plus any focal card a
 screen wrote by hand, and it may not exceed one.
+
+## B-578 — The plan's state machine was a table nobody ran
+
+**File:** `src/engine/stateMachines.ts`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** `src/engine/stateMachines.ts` held a table of where a plan may
+go: `drafting → validated → active → amended → closed → reviewed`. The
+engine never asked it. `activatePlan` wrote `'active'`, `amendPlan` wrote
+`'amended'` and `closeDay` wrote `'closed'` by hand, so the table was a
+document that described a rule the code did not have. A plan could be
+closed and put back on the stage by the next call, which would hand the day
+a fresh set of runtimes and throw away the work the user had done.
+
+**Root cause.** The tables for the day and the quest were run through
+`transitionDay` and `transitionQuest`; the plan's table was written in the
+same pass and never wired in.
+
+**Fix.** The engine asks the table. `activatePlan` moves the plan
+`→ active`, `amendPlan` moves it `→ amended` and `closeDay` moves it
+`→ closed`, and a move the table refuses stops the change. A closed plan
+cannot go back on the stage, and a plan that was never validated cannot
+skip the step.
+
+**Verification.** `tests/conformance.test.ts` — "the plan's own state
+machine": the table's own moves, the day taken through its states, a closed
+plan refused a second time, and the refusal carrying a reason.
+
+## B-579 — The day was created in the state `active` by hand
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** `activatePlan` built the day's runtime with `state: 'active'`
+written into the object literal. Every other day move went through
+`transitionDay` — the miss, the close — so the day had one moment where the
+table did not apply, and the day it opened was the day the user later saw
+closed.
+
+**Root cause.** The day is created rather than moved, so the creation was
+written as a literal instead of as a move from the state the day starts in.
+
+**Fix.** The day is created as a planned day and moved by the table:
+`transitionDay('planned', 'active')`. One rule now covers the opening of a
+day as well as the closing of it.
+
+**Verification.** `tests/conformance.test.ts` — the day that is taken
+through its states; `tests/world.test.ts` — the opening of a day.
+
+## B-580 — The plan state `reviewed` could never be reached
+
+**File:** `src/ai/planner.ts`, `src/engine/world.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** `docs/plan.md` §14.2 lists `reviewed` as a state a plan may
+hold, and the type and the table both knew it. Nothing ever set it. The
+weekly review read the week's days, rewrote the patterns and the needs map,
+and left every plan it had read in the state `closed` for ever. The week a
+plan belonged to was invisible to the world.
+
+**Root cause.** The review reads a week of digests and applies its own
+output; the plans of the days it read were never part of that output, and
+nothing else moved them either.
+
+**Fix.** The review names the days it looked at — `runWeeklyReview` returns
+them, and the days are chosen where the digests are chosen — and
+`applyWeeklyReview` moves those plans `closed → reviewed` through the plan's
+own table. A plan that was not reviewed is left alone, and a reviewed plan
+is trimmed with the closed ones, so the book does not grow.
+
+**Verification.** `tests/conformance.test.ts` — "the week the review read":
+the plan of a day the review covered is marked, and the plan of a day it
+did not cover is not.
+
+## B-581 — The mode lock-in had two homes
+
+**File:** `src/engine/types.ts`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** `MODE_LOCK_DAYS = 7` was exported from the engine's types and
+read by nothing. `setMode` wrote `addDays(today, 7)` with the number in
+the call. The number the plan names — seven days — lived in a constant
+nobody read and in a literal that could drift from it.
+
+**Root cause.** The constant was written when the mode rules were drawn up
+and the function was written later, with the number already in hand.
+
+**Fix.** `setMode` reads `MODE_LOCK_DAYS`. The one number is in the one
+place.
+
+**Verification.** `tests/world.test.ts` — the mode lock-in; the constant is
+now on the path the rule takes.
+
+## B-582 — The day's effort was counted in two places
+
+**File:** `src/engine/budgets.ts`, `src/engine/validator.ts`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** `totalQuestMinutes` was exported from the budget table and
+read by nothing. The validator reduced the carried quests by hand and
+`lightenDay` reduced the plan's quests and its sealed quests by hand, in a
+different shape each time. The day the model was asked to keep under the
+cap and the day the engine scaled down for an override counted their
+minutes in two different ways.
+
+**Root cause.** The helper was written with the budget table and the two
+call sites were written against the shape in front of them.
+
+**Fix.** Both call sites read `totalQuestMinutes`. The validator asks it
+about the quests the day carries and `lightenDay` asks it about the plan
+and its sealed content, which is the same list written in one place.
+
+**Verification.** `tests/validator.test.ts` — the effort cap;
+`tests/world.test.ts` — the lighter day.
+
+## B-583 — The device wait had two numbers
+
+**File:** `src/services/deadline.ts`, `src/services/signals.ts`
+**Status:** Fixed
+
+**Symptom.** `DEFAULT_DEADLINE_MS = 4000` was exported from the deadline
+module and read by nothing, and `src/services/signals.ts` declared its own
+`SIGNAL_DEADLINE_MS = 4000`. The two numbers were equal by accident. The
+day's close waits on those reads, and the number that says how long a
+device is given was written down twice.
+
+**Root cause.** The signal module needed a deadline before the shared
+module had one.
+
+**Fix.** The signal module reads the shared number. The wait a device is
+given has one home.
+
+**Verification.** `tests/signals.test.ts` — the bounded read;
+`tests/deadline.test.ts` — the deadline itself.
+
+## B-584 — The quest states were spelled out in eight places
+
+**File:** `app/index.tsx`, `app/quest.tsx`, `app/today.tsx`,
+`app/complete-day.tsx`, `app/you.tsx`, `src/domain/selectors.ts`,
+`src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** "Done" was written as `completed || partial`, "live" as
+`accepted || in-progress` and "failed" as `declined || expired` in eight
+files, in the engine as well as in the views. The engine's own state
+machine had three helpers for exactly these three readings, and no screen
+used them. A state added to `QuestState` would have had to be found in
+every one of those files.
+
+**Root cause.** The helpers were written for the state machine and the
+screens were written before them.
+
+**Fix.** `isQuestDone`, `isQuestLive` and `isQuestFailed` are used
+everywhere a quest's state is read as one of those three things. The
+strings `'completed'` and `'partial'` now appear only where a quest is
+paid, scored or moved — where the difference between them matters.
+
+**Verification.** `tests/conformance.test.ts` — the dead-export audit
+reads every source; `tests/world.test.ts` and `tests/selectors.test.ts` —
+the day and the tally.
+
+## B-585 — The rank order was written down twice
+
+**File:** `src/engine/types.ts`
+**Status:** Fixed
+
+**Symptom.** `RANKS = ['E', 'D', 'C', 'B', 'A', 'S']` sat in the engine's
+types beside `RANK_THRESHOLDS`, which holds the same order with the levels
+that earn it. The copy was read by nothing and could have lost a rank while
+the real table kept it.
+
+**Root cause.** The order was written as a convenience before the curve
+that earns the ranks was drawn up.
+
+**Fix.** The copy is deleted. The rank order lives in the table the level
+curve reads.
+
+**Verification.** `tests/economy.test.ts` — the ranks and the curve.
+
+## B-586 — A reset of the world was written and never offered
+
+**File:** `src/state/persistence.ts`
+**Status:** Fixed
+
+**Symptom.** `clearWorld` removed the world and the memory from storage and
+was called by nothing. It was the only thing in the app that could throw
+away the user's history, and it was not on any screen.
+
+**Root cause.** It was written when the persistence layer was set up, for a
+feature that was never built.
+
+**Fix.** The function is deleted. `docs/design.md` §15.14's list of
+settings has no "erase everything" row, and `docs/plan.md` §16.4 keeps the
+history on the phone; an export and an import are a later feature, and a
+half-built reset that no screen reaches is neither.
+
+**Verification.** `tests/persistence.test.ts` — the migration and the
+save; nothing calls a reset.
+
+## B-587 — The compaction rule was wrapped in a function nobody called
+
+**File:** `src/memory/compact.ts`
+**Status:** Fixed
+
+**Symptom.** `compactFiles(files, budgetFor)` checked whether the pattern
+file was over its budget and compacted it if it was. Nothing called it. The
+journal compacts the pattern file with `compactPatterns` on every write
+instead, so the rule the plan names was applied — but by a different route
+than the one the wrapper described, and the wrapper was a copy of the
+decision waiting to drift.
+
+**Root cause.** The wrapper was written first, with the budget lookup it
+needed; the journal found a simpler route and the wrapper was left behind.
+
+**Fix.** The wrapper is deleted and the comment says where the rule is run:
+the journal compacts the pattern file when it writes to it. The files the
+model writes are still left alone — the model owns its own words.
+
+**Verification.** `tests/memory.test.ts` — the pattern file and its
+compaction.
+
+## B-588 — The overlay row promised a permission the build could not hold
+
+**File:** `app/settings.tsx`, `src/native/index.ts`
+**Status:** Fixed
+
+**Symptom.** The Settings screen's "Interrupt overlay" row read "Not
+granted" and opened Android's overlay settings when it was tapped. In a
+build with no native module — a bare development build — the app is not in
+that list at all, so the row was a promise the app could not keep and a
+button that led nowhere. The bridge's own fact, `nativeAvailable`, was
+exported and read by nothing.
+
+**Root cause.** The row assumed the bridge was there. Nothing in the app
+checked, and the check the bridge already had was not used.
+
+**Fix.** The row reads the bridge: with no module it says "Not in this
+build", the tap is not offered, and a line under the group says that the
+signals and the overlay are not in this build. A row that cannot be
+satisfied says so instead of inviting the user to try.
+
+**Verification.** `tests/native.test.ts` — the bridge's own fact;
+`tests/conformance.test.ts` — the export is read by the app.
+
+## B-589 — Four exports were written and never read
+
+**File:** `src/components/Text.tsx`, `src/theme/surfaces.ts`,
+`src/engine/starterPlan.ts`, `src/engine/timers.ts`
+**Status:** Fixed
+
+**Symptom.** `SystemLine` was a component that drew the System's own line
+in the display face; no screen used it, and the screens that show that line
+draw it themselves. `DISABLED_OPACITY` was the number for a disabled
+control and had lost its last reader when the Button took the table.
+`STARTER_QUEST_LIMIT` was the starter plan's own limit and the starter plan
+never asked it. `isExpired` was a quest's clock beside `pastDeadline`, which
+is the clock alone.
+
+**Root cause.** Each was a helper written beside the thing it was meant to
+serve, and the thing grew its own copy instead.
+
+**Fix.** All four are deleted. The disabled alpha is in the token table,
+the starter plan's limit is the budget table's, and the clock has one name.
+
+**Verification.** `tests/conformance.test.ts` — "exports nothing that
+nothing reads".
+
+## B-590 — Five dead aliases and two dead writers sat beside the real ones
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** `worldPhaseFor` was an alias of `phaseForDays`, `rankOf` of
+`state.economy.rank`, `todayPlan` of the `currentPlan` selector,
+`daysMissedSince` of the missed-day rule and `openDungeon` of the dungeon
+advance — five names for things that already had a name, each reading a
+rule from a different place. `upsertStat` and `addTitle` were writers for
+the stats and the titles that the weekly review writes itself, and they
+read the same limits from the same table.
+
+**Root cause.** Each was written while a rule was being shaped and kept
+when the rule settled on another name.
+
+**Fix.** All seven are deleted. The phase, the rank, today's plan, the
+missed days, the dungeon and the stats each have one reader and one writer
+again.
+
+**Verification.** `tests/conformance.test.ts` — "exports nothing that
+nothing reads".
+
+## B-591 — Two states of the table were words, not states
+
+**File:** `src/engine/types.ts`
+**Status:** Fixed
+
+**Symptom.** `docs/plan.md` §14.2 lists a user's state — active, idle,
+scrolling, in-quest, resting, sleeping, away — and a System mode —
+planning, executing, intervening, reviewing, dormant. The engine had a
+type for each and nothing that read either. The user's state is carried by
+the signals the phone reads and the conditions the rules fire on; the
+System's mode is carried by the facts it is made of — the plan being
+written, the day being live, an interrupt waiting, a review due.
+
+**Root cause.** The table was copied into types before the rules that
+would read it were written, and the rules grew their own shape instead.
+
+**Fix.** The two types are deleted and the comment says where the states
+live: the signals and the conditions of §14.1 for the user, and the facts
+the System is made of for itself. Every other row of that table — the day,
+the quest, the dungeon, the plan, the day type, the overrides, the world
+phase — is still a state the engine holds.
+
+**Verification.** `tests/conformance.test.ts` — the dead-export audit
+reads every source; `tests/contract.test.ts` — the schema and the type
+still agree.

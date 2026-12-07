@@ -17,7 +17,7 @@
  *    the palette, and it means "this one" everywhere it appears.
  */
 
-import { colors, opacity, radii } from './tokens';
+import { colors, radii } from './tokens';
 
 export type ChipTone = 'neutral' | 'selected' | 'stakes' | 'reward' | 'rarity';
 export type NoticeTone = 'reward' | 'stakes' | 'neutral';
@@ -168,11 +168,3 @@ export function buttonTone(variant: ButtonVariant): SurfacePalette {
       return { background: 'transparent', text: colors['text-2'] };
   }
 }
-
-/**
- * How much a disabled control fades.
- *
- * design.md 13.2 — 40%. The number lives in the token table with the other
- * opacities, so a disabled control and a dimmed price cannot drift apart.
- */
-export const DISABLED_OPACITY = opacity.disabled;

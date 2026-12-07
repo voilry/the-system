@@ -425,12 +425,6 @@ export function questProgress(runtime: QuestRuntime, quest: Quest, now: number):
   return Math.max(0, Math.min(1, fraction));
 }
 
-/** Has the quest run out of time? */
-export function isExpired(runtime: QuestRuntime, now: number): boolean {
-  if (runtime.state === 'declined' || runtime.state === 'expired') return true;
-  return pastDeadline(runtime, now);
-}
-
 /**
  * Has the quest's own clock run out?
  *

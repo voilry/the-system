@@ -16,6 +16,7 @@ import { Rise } from '../src/components/motion';
 import { Dock, Screen } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
 import { levelProgress } from '../src/engine/economy';
+import { isQuestDone } from '../src/engine/stateMachines';
 import { formatDayKey } from '../src/engine/timers';
 import { goToDestination } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
@@ -116,9 +117,7 @@ export default function YouScreen(): React.ReactElement {
             {days.map((day) => {
               // A partial quest counts as cleared: the ceremony counts it
               // the same way, and the history must agree with it.
-              const done = day.quests.filter(
-                (quest) => quest.state === 'completed' || quest.state === 'partial',
-              ).length;
+              const done = day.quests.filter((quest) => isQuestDone(quest.state)).length;
               const total = day.quests.length;
               return (
                 <View key={day.date} style={styles.historyRow}>

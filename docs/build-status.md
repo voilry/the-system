@@ -63,7 +63,7 @@ source of release-day failures.
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries `--noUnusedLocals --noUnusedParameters`, so CI and the local machine ask the same question. |
-| Engine | `npm test` | 1280 tests, 66 files, all passing. |
+| Engine | `npm test` | 1288 tests, 67 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. **Not re-run on the current machine** — a Metro bundle is memory-hungry and this box has four gigabytes; the check belongs on GitHub. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
@@ -132,6 +132,16 @@ TypeScript, and the next prebuild produces the same native project as the
 last one. The one thing it cannot do is answer the questions that need a
 thumb — the emptiness, the focal point on the glass and the sixty frames a
 second — so those still wait for the device.
+
+**Pass 50 did not touch the native project either.** It is the conformance
+pass: the plan's own state machine is run by the engine, the plan state
+`reviewed` is reached by the weekly review, the four rules that had two
+homes have one, the quest states are read through the engine's own
+helpers, and `tests/conformance.test.ts` reads every source and names
+anything exported that nothing reads. The Settings screen reads the bridge
+and says "Not in this build" when there is no bridge, but the bridge itself
+and the Kotlin are exactly as pass 43 left them. The next prebuild produces
+the same native project as the last one.
 
 ---
 

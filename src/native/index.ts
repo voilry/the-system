@@ -53,6 +53,7 @@ interface SystemNativeModule {
 
 const native = NativeModules.SystemNative as SystemNativeModule | undefined;
 
+/** Whether the native bridge is there at all. */
 export const nativeAvailable = Platform.OS === 'android' && Boolean(native);
 
 export async function isUsageAccessGranted(): Promise<boolean> {

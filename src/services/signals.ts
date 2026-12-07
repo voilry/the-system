@@ -12,7 +12,7 @@
 
 import type { HealthDigest, UsageDigest } from '../engine/types';
 import { readHealthSummary, readUsageDigest } from '../native';
-import { withDeadline } from './deadline';
+import { DEFAULT_DEADLINE_MS, withDeadline } from './deadline';
 
 /**
  * How long the device is given to answer.
@@ -22,8 +22,11 @@ import { withDeadline } from './deadline';
  * Complete Day screen: the digest is a summary, and a day without one is a
  * whole day. Four seconds is long enough for a slow Health Connect and short
  * enough that the screen does not feel stuck.
+ *
+ * The number is the one the deadline module holds, so the wait a device is
+ * given has a single home.
  */
-const SIGNAL_DEADLINE_MS = 4000;
+const SIGNAL_DEADLINE_MS = DEFAULT_DEADLINE_MS;
 
 /**
  * The usage digest: six categories of minutes, never an app list. The

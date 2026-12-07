@@ -8,6 +8,7 @@
 
 import { DAY_RULES } from '../engine/budgets';
 import { overrideRules } from '../engine/overrides';
+import { isQuestDone, isQuestFailed } from '../engine/stateMachines';
 import { addDaysKey, dateKey, nextDayKey, remainingMinutes } from '../engine/timers';
 import type { InterruptRuntime, Plan, Quest } from '../engine/types';
 import {
@@ -243,12 +244,7 @@ export function isReadyToClose(state: WorldState, plan: Plan | undefined, now: n
   return quests.every((quest) => {
     const runtime = state.questRuntimes[quest.id];
     if (!runtime) return false;
-    return (
-      runtime.state === 'completed' ||
-      runtime.state === 'partial' ||
-      runtime.state === 'declined' ||
-      runtime.state === 'expired'
-    );
+    return isQuestDone(runtime.state) || isQuestFailed(runtime.state);
   });
 }
 

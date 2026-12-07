@@ -14,6 +14,15 @@ export type { Rarity };
 
 /* ------------------------------------------------------------------ *
  * States (plan.md 14.2) — owned by code, read by the AI.
+ *
+ * Two rows of that table are not fields of their own. The user's state
+ * (active, idle, scrolling, in-quest, resting, sleeping, away) is carried
+ * by the signals and the conditions of §14.1 — the phone reads the minutes
+ * and the idle stretch, and the rules fire on them — and the System's own
+ * mode (planning, executing, intervening, reviewing, dormant) is carried
+ * by the facts it is made of: the plan being written, the day being live,
+ * an interrupt waiting, a review due. A state that nothing reads is not a
+ * state; it is a word.
  * ------------------------------------------------------------------ */
 
 export type DayState = 'planned' | 'active' | 'closed' | 'missed';
@@ -38,10 +47,8 @@ export type DungeonState =
   | 'abandoned';
 export type PlanState = 'drafting' | 'validated' | 'active' | 'amended' | 'closed' | 'reviewed';
 export type DayType = 'normal' | 'boss-day' | 'recovery' | 'rest' | 'catch-up';
-export type UserState = 'active' | 'idle' | 'scrolling' | 'in-quest' | 'resting' | 'sleeping' | 'away';
 export type UserOverride = 'sick' | 'travel' | 'exams' | 'leave-me-alone';
 export type WorldPhase = 'awakening' | 'calibration' | 'growth' | 'plateau' | 'maintenance';
-export type SystemMode = 'planning' | 'executing' | 'intervening' | 'reviewing' | 'dormant';
 
 /* ------------------------------------------------------------------ *
  * User-controlled choices
@@ -50,8 +57,6 @@ export type SystemMode = 'planning' | 'executing' | 'intervening' | 'reviewing' 
 export type IntensityMode = 'standard' | 'hard' | 'no-mercy';
 export type PersonaId = 'system' | 'sarcastic' | 'cute';
 export type Rank = 'E' | 'D' | 'C' | 'B' | 'A' | 'S';
-
-export const RANKS: readonly Rank[] = ['E', 'D', 'C', 'B', 'A', 'S'] as const;
 
 /** plan.md 8 — once Hard or No Mercy is picked it cannot be dropped for 7 days. */
 export const MODE_LOCK_DAYS = 7;

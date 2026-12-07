@@ -207,16 +207,7 @@ export function trimSection(
  *
  * plan.md 12.3: a file that is too big must be compacted before more is
  * added to it. The pattern file is the one the app writes on its own, so
- * it is the one the app compacts. The files the model writes are left
- * alone: the model owns its own words, and code does not rewrite them.
+ * it is the one the app compacts — the journal calls `compactPatterns`
+ * when it writes there. The files the model writes are left alone: the
+ * model owns its own words, and code does not rewrite them.
  */
-export function compactFiles(
-  files: MemoryFile[],
-  budgetFor: (path: string) => number,
-): MemoryFile[] {
-  const over = files.find(
-    (file) => file.path === 'user/patterns.md' && file.size > budgetFor(file.path),
-  );
-  if (!over) return files;
-  return compactPatterns(files);
-}

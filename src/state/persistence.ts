@@ -97,10 +97,6 @@ export async function saveWorld(world: WorldState, memory: MemoryFile[]): Promis
   }
 }
 
-export async function clearWorld(): Promise<void> {
-  await AsyncStorage.multiRemove([WORLD_KEY, MEMORY_KEY]);
-}
-
 /**
  * The unlock queue, read back from the world.
  *

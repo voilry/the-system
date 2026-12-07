@@ -21,6 +21,7 @@ import type { IntensityMode, PersonaId } from '../src/engine/types';
 import {
   isBatteryOptimizationExempt,
   isOverlayGranted,
+  nativeAvailable,
   openOverlaySettings,
   openUsageAccessSettings,
   requestBatteryOptimizationExemption,
@@ -300,12 +301,27 @@ export default function SettingsScreen(): React.ReactElement {
           />
           <Row
             label="Interrupt overlay"
-            value={overlayGranted ? 'Granted' : 'Not granted'}
-            onPress={async () => {
-              await openOverlaySettings();
-              await refreshNative();
-            }}
+            value={
+              !nativeAvailable
+                ? 'Not in this build'
+                : overlayGranted
+                  ? 'Granted'
+                  : 'Not granted'
+            }
+            onPress={
+              nativeAvailable
+                ? async () => {
+                    await openOverlaySettings();
+                    await refreshNative();
+                  }
+                : undefined
+            }
           />
+          {!nativeAvailable ? (
+            <Text variant="body" color={colors['text-2']}>
+              This build carries no Android bridge. The signals and the overlay are not in it.
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.group}>

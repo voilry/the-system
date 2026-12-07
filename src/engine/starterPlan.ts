@@ -10,7 +10,7 @@
  * provider is configured and whenever the model is unreachable.
  */
 
-import { PLAN_LIMITS, TIMER_BOUNDS } from './budgets';
+import { TIMER_BOUNDS } from './budgets';
 import { STARTER_GATE_POOL } from './gatePool';
 import { overrideRules } from './overrides';
 import type { PersonaId, Plan, Quest, Rank, ReplyLineSet, UserOverride } from './types';
@@ -366,5 +366,3 @@ function makeQuest(input: {
     ...(input.isBoss ? { isBoss: true } : {}),
   };
 }
-
-export const STARTER_QUEST_LIMIT = PLAN_LIMITS.maxQuestsPerDay;

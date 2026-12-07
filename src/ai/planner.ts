@@ -910,6 +910,14 @@ export interface WeeklyReviewResult {
    * failed, and a failed call must not consume the review.
    */
   reached?: boolean;
+  /**
+   * The days the review actually looked at.
+   *
+   * plan.md 14.2 — a plan moves to `reviewed` when the weekly review has
+   * read it. The days are named here, where the digests were chosen, so
+   * the world marks exactly the plans the model saw.
+   */
+  dates?: string[];
 }
 
 /** Run the weekly review. A longer session that rewrites memory. */
@@ -959,7 +967,12 @@ export async function runWeeklyReview(input: {
         reached: true,
       };
     }
-    return { ok: true, output: checked.data as unknown as Record<string, unknown>, reached: true };
+    return {
+      ok: true,
+      output: checked.data as unknown as Record<string, unknown>,
+      reached: true,
+      dates: digests.map((digest) => digest.date),
+    };
   } catch (error) {
     // The model was never reached, or it refused the request. The review is
     // still due.

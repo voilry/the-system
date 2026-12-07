@@ -22,6 +22,7 @@ import {
   USAGE_SIGNAL_RULES,
   WORLD_HISTORY_LIMIT,
   spendBudget,
+  totalQuestMinutes,
   type BudgetKind,
   type BudgetUse,
 } from './budgets';
@@ -47,10 +48,12 @@ import { bookIds, uniquePlanIds } from './planIds';
 import { scaleDownPlan } from './validator';
 import { purchase } from './market';
 import {
-  canTransitionDungeon,
   canTransitionQuest,
+  isQuestDone,
+  isQuestFailed,
   transitionDay,
   transitionDungeon,
+  transitionPlan,
   transitionQuest,
 } from './stateMachines';
 import {
@@ -61,13 +64,13 @@ import {
   computeTimerExpiry,
   dateKey,
   dateRange,
-  daysBetween,
   isQuietTime,
   minutesOfDay,
   pastDeadline,
   weekKey,
   weekKeyOf,
 } from './timers';
+import { MODE_LOCK_DAYS } from './types';
 import type {
   AwakeningOutput,
   ClassEntry,
@@ -88,7 +91,6 @@ import type {
   Quest,
   QuestReward,
   QuestRuntime,
-  Rank,
   SealedEvent,
   Signal,
   SignalType,
@@ -717,6 +719,18 @@ export function activatePlan(state: WorldState, rawPlan: Plan, now: number): Wor
   const existingDay = state.days[plan.date];
   if (existingDay && existingDay.state !== 'planned') return state;
 
+  /**
+   * The plan's own state machine.
+   *
+   * plan.md 14.2: the plan moves `validated → active → amended → closed`.
+   * The table in `stateMachines.ts` is that rule, and the engine runs it
+   * instead of writing the new state by hand: a plan that is already closed
+   * does not go back on the stage, and a plan that was never validated does
+   * not skip the step.
+   */
+  const transition = transitionPlan(plan.state, 'active');
+  if (!transition.ok) return state;
+
   const own = planQuests(plan);
   const ownIds = new Set(own.map((quest) => quest.id));
 
@@ -761,9 +775,19 @@ export function activatePlan(state: WorldState, rawPlan: Plan, now: number): Wor
     };
   }
 
+  /**
+   * The day goes live through the day's own table.
+   *
+   * plan.md 5.3: `planned → active`. The day is created here, so it starts
+   * as a planned day and is moved on by the same rule every other day move
+   * is.
+   */
+  const dayTransition = transitionDay('planned', 'active');
+  if (!dayTransition.ok) return state;
+
   const day: DayRuntime = {
     date: plan.date,
-    state: 'active',
+    state: dayTransition.state,
     openedAt: now,
   };
 
@@ -783,7 +807,7 @@ export function activatePlan(state: WorldState, rawPlan: Plan, now: number): Wor
     // going live.
     plans: {
       ...state.plans,
-      [plan.date]: { ...state.plans[plan.date], ...plan, state: 'active' },
+      [plan.date]: { ...state.plans[plan.date], ...plan, state: transition.state },
     },
     activePlanDate: plan.date,
     days: { ...state.days, [plan.date]: day },
@@ -831,7 +855,7 @@ export function activatePlan(state: WorldState, rawPlan: Plan, now: number): Wor
 export function isFloorLocked(state: WorldState, quest: Quest | undefined, now: number = Date.now()): boolean {
   if (!quest || !quest.floorId) return false;
   const questRuntime = state.questRuntimes[quest.id];
-  if (questRuntime && (questRuntime.state === 'completed' || questRuntime.state === 'partial')) {
+  if (questRuntime && isQuestDone(questRuntime.state)) {
     return false;
   }
   const runtime = state.dungeonRuntimes[quest.floorId];
@@ -1516,32 +1540,6 @@ function collapseDungeons(
   return { runtimes: next, collapsed };
 }
 
-/** Open a dungeon so its floors can be entered. */
-export function openDungeon(state: WorldState, dungeonId: string): WorldState {
-  const runtime = state.dungeonRuntimes[dungeonId];
-  if (!runtime) return state;
-  if (!canTransitionDungeon(runtime.state, 'open')) return state;
-  const transition = transitionDungeon(runtime.state, 'open');
-  if (!transition.ok) return state;
-  return {
-    ...state,
-    dungeonRuntimes: {
-      ...state.dungeonRuntimes,
-      [dungeonId]: { ...runtime, state: transition.state },
-    },
-  };
-}
-
-/** The current floor of a dungeon, if any. */
-export function currentFloor(state: WorldState, dungeonId: string): Quest | undefined {
-  const plan = activePlan(state);
-  const dungeon = findDungeon(plan, dungeonId);
-  const runtime = state.dungeonRuntimes[dungeonId];
-  if (!dungeon || !runtime) return undefined;
-  if (runtime.state === 'cleared' || runtime.state === 'collapsed') return undefined;
-  return dungeon.floors[runtime.currentFloorIndex];
-}
-
 /* ------------------------------------------------------------------ *
  * Expiry
  * ------------------------------------------------------------------ */
@@ -1556,8 +1554,8 @@ export function currentFloor(state: WorldState, dungeonId: string): Quest | unde
 export function expireQuest(state: WorldState, questId: string, now: number): WorldState {
   const runtime = state.questRuntimes[questId];
   if (!runtime) return state;
-  if (runtime.state === 'completed' || runtime.state === 'partial') return state;
-  if (runtime.state === 'declined' || runtime.state === 'expired') return state;
+  if (isQuestDone(runtime.state)) return state;
+  if (isQuestFailed(runtime.state)) return state;
   const next = transitionQuest(runtime.state, 'expired');
   if (!next.ok) return state;
 
@@ -1613,8 +1611,8 @@ export function expireQuests(state: WorldState, now: number): WorldState {
   for (const quest of dayQuests(state, plan)) {
     const runtime = questRuntimes[quest.id];
     if (!runtime) continue;
-    if (runtime.state === 'completed' || runtime.state === 'partial') continue;
-    if (runtime.state === 'declined' || runtime.state === 'expired') continue;
+    if (isQuestDone(runtime.state)) continue;
+    if (isQuestFailed(runtime.state)) continue;
     if (runtime.state === 'offered') continue;
     if (!runtime.expiresAt || now < runtime.expiresAt) continue;
 
@@ -1677,7 +1675,7 @@ export function conditionHolds(
       const quests = planQuests(plan);
       const allDone = quests.every((quest) => {
         const runtime = questRuntimes[quest.id];
-        return runtime && (runtime.state === 'completed' || runtime.state === 'partial');
+        return runtime ? isQuestDone(runtime.state) : false;
       });
       return allDone && currentMinutes <= clockToMinutes(condition.time);
     }
@@ -2059,6 +2057,11 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
   const current = activePlan(state);
   if (!current) return state;
 
+  // The plan's own state machine: a live day is amended, and a plan that is
+  // not live cannot be.
+  const transition = transitionPlan(current.state, 'amended');
+  if (!transition.ok) return state;
+
   /**
    * The rewrite is a spend of the day's own budget.
    *
@@ -2177,7 +2180,7 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
     date: current.date,
     dungeons,
     quests: [...carried, ...rewritten.quests.filter((quest) => !liveIds.has(quest.id))],
-    state: 'amended',
+    state: transition.state,
     // The sealed content of the day stands: what already fired stays fired,
     // and the rewrite may only add to it while the budget allows.
     sealed: merged,
@@ -2254,11 +2257,7 @@ export function lightenDay(
   // The day has to bend, but not to nothing: the scale-down keeps what fits
   // under the cap and drops the rest.
   const cap = effortCapMinutes(override);
-  const minutes = [
-    ...plan.dungeons.flatMap((dungeon) => dungeon.floors),
-    ...plan.quests,
-    ...plan.sealed.flatMap((event) => (event.quest ? [event.quest] : [])),
-  ].reduce((sum, quest) => sum + quest.timer.minutes, 0);
+  const minutes = totalQuestMinutes([...planQuests(plan), ...sealedQuests(plan)]);
   if (minutes <= cap) return state;
   const lighter = scaleDownPlan(plan, state.profile.mode, override);
   if (state.activePlanDate === date) {
@@ -2401,12 +2400,15 @@ export function skipQuestion(state: WorldState, cardId: string): WorldState {
  *
  * A plan is a big object and the world is saved on every change. The plans
  * that are still alive stay — the book, the day that is open, the plan being
- * revealed — and the old closed ones go: they are history, and the history
+ * revealed — and the old finished ones go: they are history, and the history
  * lives in the memory files.
+ *
+ * A plan the weekly review has read is finished too, so it is trimmed with
+ * the closed ones.
  */
 export function trimClosedPlans(plans: Record<string, Plan>): Record<string, Plan> {
   const closed = Object.keys(plans)
-    .filter((date) => plans[date]?.state === 'closed')
+    .filter((date) => plans[date]?.state === 'closed' || plans[date]?.state === 'reviewed')
     .sort();
   if (closed.length <= CLOSED_PLAN_LIMIT) return plans;
   const drop = new Set(closed.slice(0, closed.length - CLOSED_PLAN_LIMIT));
@@ -2454,6 +2456,11 @@ export function closeDay(
   const transition = transitionDay(day.state, 'closed');
   if (!transition.ok) return { state, digest: emptyDigest(date), tally: { done: 0, total: 0 } };
 
+  // The plan's own state machine runs beside the day's: a plan that is not
+  // live cannot be closed, and a closed plan stays closed.
+  const planTransition = transitionPlan(plan.state, 'closed');
+  if (!planTransition.ok) return { state, digest: emptyDigest(date), tally: { done: 0, total: 0 } };
+
   const quests = dayQuests(state, plan);
   const runtimes = state.questRuntimes;
   let economy = state.economy;
@@ -2479,8 +2486,8 @@ export function closeDay(
   for (const quest of quests) {
     const runtime = questRuntimes[quest.id];
     if (!runtime) continue;
-    if (runtime.state === 'completed' || runtime.state === 'partial') continue;
-    if (runtime.state === 'declined' || runtime.state === 'expired') continue;
+    if (isQuestDone(runtime.state)) continue;
+    if (isQuestFailed(runtime.state)) continue;
 
     // A quest that was dodged and came back already paid for the attempt:
     // the stake was taken at the dodge, not again at the close.
@@ -2529,7 +2536,7 @@ export function closeDay(
 
   const done = quests.filter((quest) => {
     const runtime = questRuntimes[quest.id];
-    return runtime?.state === 'completed' || runtime?.state === 'partial';
+    return runtime ? isQuestDone(runtime.state) : false;
   }).length;
 
   // Showing up beats missing. A day closed with zero quests done still counts.
@@ -2583,7 +2590,7 @@ export function closeDay(
     questRuntimes,
     // plan.md 7.2 — the dungeon that was not cleared collapses with the day.
     dungeonRuntimes: collapse.runtimes,
-    plans: trimClosedPlans({ ...state.plans, [date]: { ...plan, state: 'closed' } }),
+    plans: trimClosedPlans({ ...state.plans, [date]: { ...plan, state: planTransition.state } }),
     history: [...state.history, digest].slice(-WORLD_HISTORY_LIMIT),
     // The day is sealed. An interrupt that never fired belongs to the day it
     // was written for, and a day that never fires it is a day it does not
@@ -2644,7 +2651,7 @@ export function dayRewards(
   for (const quest of quests) {
     const runtime = runtimes[quest.id];
     if (!runtime) continue;
-    if (runtime.state === 'completed' || runtime.state === 'partial') {
+    if (isQuestDone(runtime.state)) {
       // What was paid is written down when the quest closed. It is the
       // number the wallet holds.
       if (runtime.paid) {
@@ -2979,7 +2986,7 @@ export function clearedQuestsSince(state: WorldState, since: string): number {
   for (const day of state.history) {
     if (day.date <= since) continue;
     for (const quest of day.quests) {
-      if (quest.state === 'completed' || quest.state === 'partial') count += 1;
+      if (isQuestDone(quest.state)) count += 1;
     }
   }
   return count;
@@ -3042,6 +3049,7 @@ export function applyWeeklyReview(
   state: WorldState,
   output: WeeklyReviewOutput,
   today: string,
+  reviewedDates?: string[],
 ): WorldState {
   let next = state;
 
@@ -3153,6 +3161,25 @@ export function applyWeeklyReview(
       sets[index] = mergeCodexSet(existing, set);
     }
     next = { ...next, codexSets: sets };
+  }
+
+  /**
+   * plan.md 14.2 — the plan moves to `reviewed`.
+   *
+   * The weekly review read the days it covers, and a plan that has been
+   * read is not waiting for anything. The move goes through the plan's own
+   * table, so a plan that is not closed is not marked.
+   */
+  if (reviewedDates && reviewedDates.length > 0) {
+    const plans = { ...next.plans };
+    for (const date of reviewedDates) {
+      const plan = plans[date];
+      if (!plan) continue;
+      const transition = transitionPlan(plan.state, 'reviewed');
+      if (!transition.ok) continue;
+      plans[date] = { ...plan, state: transition.state };
+    }
+    next = { ...next, plans: trimClosedPlans(plans) };
   }
 
   return { ...next, lastReviewAt: today };
@@ -3456,7 +3483,7 @@ function makeRestDay(state: WorldState, date: string): WorldState {
 
   const settled = new Set(
     Object.values(state.questRuntimes)
-      .filter((runtime) => runtime.state === 'completed' || runtime.state === 'partial')
+      .filter((runtime) => isQuestDone(runtime.state))
       .map((runtime) => runtime.questId),
   );
 
@@ -3614,7 +3641,8 @@ export function modeChangeAllowed(
 
 export function setMode(state: WorldState, mode: IntensityMode, today: string): WorldState {
   // Going up is always instant. Locking in applies when a hard mode is picked.
-  const lockedUntil = mode === 'standard' ? undefined : addDays(today, 7);
+  const lockedUntil =
+    mode === 'standard' ? undefined : addDays(today, MODE_LOCK_DAYS);
   if (!modeChangeAllowed(state, mode, today).allowed) return state;
   return {
     ...state,
@@ -3689,11 +3717,6 @@ export function updateProfile(state: WorldState, patch: Partial<Profile>): World
   return { ...state, profile: next };
 }
 
-/** plan.md 10.7 — world phases across the taper. */
-export function worldPhaseFor(daysSinceStart: number): WorldPhase {
-  return phaseForDays(daysSinceStart);
-}
-
 /**
  * The phase the world is in, given the days it has been alive.
  *
@@ -3718,41 +3741,10 @@ export function consecutiveNonRestDays(state: WorldState): number {
   return count;
 }
 
-/** Plan.md 7.5 restraint — a stat must declare the evidence that moves it. */
-export function upsertStat(state: WorldState, stat: StatEntry): WorldState {
-  const exists = state.stats.some((entry) => entry.id === stat.id);
-  const stats = exists
-    ? state.stats.map((entry) => (entry.id === stat.id ? { ...entry, ...stat } : entry))
-    : [...state.stats, stat];
-  if (stats.length > PLAN_LIMITS.maxStats) return state;
-  return { ...state, stats };
-}
-
-export function addTitle(state: WorldState, title: TitleEntry): WorldState {
-  if (state.titles.some((entry) => entry.id === title.id)) return state;
-  return { ...state, titles: [...state.titles, title] };
-}
-
 /* ------------------------------------------------------------------ *
  * Time helpers used by the UI
  * ------------------------------------------------------------------ */
 
 export function todayKey(now: number = Date.now()): string {
   return dateKey(new Date(now));
-}
-
-export function daysMissedSince(state: WorldState, today: string): number {
-  const dates = Object.keys(state.days).filter((date) => state.days[date]?.state === 'missed');
-  const last = dates.sort().pop();
-  if (!last) return 0;
-  return Math.max(0, daysBetween(last, today));
-}
-
-export function todayPlan(state: WorldState, now: number = Date.now()): Plan | undefined {
-  const key = dateKey(new Date(now));
-  return state.plans[key] ?? activePlan(state);
-}
-
-export function rankOf(state: WorldState): Rank {
-  return state.economy.rank;
 }

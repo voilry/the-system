@@ -20,6 +20,7 @@ import {
   SAFETY_FLOOR,
   STAKE_CEILINGS,
   TIMER_BOUNDS,
+  totalQuestMinutes,
 } from './budgets';
 import { PlanSchema } from './planSchema';
 import { applyCopyRules } from './copy';
@@ -964,7 +965,7 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
    * smaller, whether or not the model listened.
    */
   const effortCap = effortCapMinutes(context.override);
-  const totalMinutes = carried.reduce((sum, entry) => sum + entry.quest.timer.minutes, 0);
+  const totalMinutes = totalQuestMinutes(carried.map((entry) => entry.quest));
   if (totalMinutes > effortCap) {
     issues.push({
       path: 'quests',

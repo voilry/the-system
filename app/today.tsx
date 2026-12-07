@@ -28,7 +28,8 @@ import { useStore } from '../src/state/store';
 import { colors, opacity, radii, sizes, spacing } from '../src/theme/tokens';
 import { staggerDelay } from '../src/theme/motion';
 import { leave } from '../src/theme/transitions';
-import type { Quest } from '../src/engine/types';
+import type { Quest, QuestState } from '../src/engine/types';
+import { isQuestDone, isQuestLive } from '../src/engine/stateMachines';
 
 export default function TodayScreen(): React.ReactElement {
   const { state, provider } = useStore();
@@ -80,7 +81,7 @@ export default function TodayScreen(): React.ReactElement {
 
   const current = quests.find((quest) => {
     const runtimeState = state.questRuntimes[quest.id]?.state;
-    return runtimeState === 'accepted' || runtimeState === 'in-progress';
+    return runtimeState ? isQuestLive(runtimeState) : false;
   });
   const next = quests.find((quest) => {
     if (current?.id === quest.id) return false;
@@ -203,14 +204,14 @@ function Floor({
 }: {
   quest: Quest;
   index: number;
-  state: string;
+  state: QuestState;
   small: boolean;
   isBoss: boolean;
   locked: boolean;
   onPress: () => void;
 }): React.ReactElement {
-  const cleared = state === 'completed' || state === 'partial';
-  const current = state === 'accepted' || state === 'in-progress';
+  const cleared = isQuestDone(state);
+  const current = isQuestLive(state);
   // A dodged floor is not cleared and not locked: it is done with. The
   // caption says so, because the shape alone cannot.
   const dodged = state === 'declined';

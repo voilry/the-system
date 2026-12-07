@@ -46,20 +46,3 @@ export function Text({
     />
   );
 }
-
-/** The System's own line: display face, at most ten words. */
-export function SystemLine({
-  children,
-  color = palette['text-1'],
-  align = 'left',
-}: {
-  children: React.ReactNode;
-  color?: string;
-  align?: TextStyle['textAlign'];
-}): React.ReactElement {
-  return (
-    <Text variant="display-l" color={color} align={align}>
-      {children}
-    </Text>
-  );
-}

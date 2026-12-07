@@ -13,8 +13,6 @@ import { z } from 'zod';
 
 export const DayTypeSchema = z.enum(['normal', 'boss-day', 'recovery', 'rest', 'catch-up']);
 export const RankSchema = z.enum(['E', 'D', 'C', 'B', 'A', 'S']);
-export const PersonaSchema = z.enum(['system', 'sarcastic', 'cute']);
-export const IntensityModeSchema = z.enum(['standard', 'hard', 'no-mercy']);
 export const VerificationSchema = z.enum(['self-report', 'usage-data', 'health-connect']);
 export const TimerKindSchema = z.enum(['start-within', 'finish-by']);
 export const QuestionTypeSchema = z.enum(['single-choice', 'multi-select', 'slider', 'ranking', 'short-text']);

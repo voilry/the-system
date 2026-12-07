@@ -530,7 +530,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           const gate = output.class
             ? classChangeGate(stateRef.current, classIdOf(output.class), today)
             : undefined;
-          update((previous) => applyWeeklyReview(previous, output, today));
+          update((previous) =>
+            applyWeeklyReview(previous, output, today, result.dates),
+          );
           if (output.class && gate && !gate.ok) {
             update((previous) =>
               noteSignal(previous, 'class_change_refused', gate.reason ?? 'The class change was refused', Date.now()),

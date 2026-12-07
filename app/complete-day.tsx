@@ -26,6 +26,7 @@ import { closeInsight } from '../src/domain/insight';
 import { goToScreen } from '../src/services/navigation';
 import { dateKey, nextDayKey } from '../src/engine/timers';
 import { dayQuests, dayRewards } from '../src/engine/world';
+import { isQuestDone } from '../src/engine/stateMachines';
 import { useStore } from '../src/state/store';
 import { colors, sizes, spacing } from '../src/theme/tokens';
 
@@ -59,7 +60,7 @@ export default function CompleteDayScreen(): React.ReactElement {
 
   const done = quests.filter((quest) => {
     const runtime = state.questRuntimes[quest.id];
-    return runtime?.state === 'completed' || runtime?.state === 'partial';
+    return runtime ? isQuestDone(runtime.state) : false;
   }).length;
   const total = quests.length;
 

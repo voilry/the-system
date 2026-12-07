@@ -28,6 +28,7 @@ import {
   spaceView,
 } from '../src/domain/selectors';
 import { dateKey } from '../src/engine/timers';
+import { isQuestLive } from '../src/engine/stateMachines';
 import { clearShownUnlock, markPlanRevealShown } from '../src/engine/world';
 import { goToDestination } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
@@ -138,9 +139,7 @@ export default function SpaceScreen(): React.ReactElement {
   const queuedQuestion = state.questionQueue[0];
   const questRunning = useMemo(
     () =>
-      Object.values(state.questRuntimes).some(
-        (runtime) => runtime.state === 'accepted' || runtime.state === 'in-progress',
-      ),
+      Object.values(state.questRuntimes).some((runtime) => isQuestLive(runtime.state)),
     [state.questRuntimes],
   );
 

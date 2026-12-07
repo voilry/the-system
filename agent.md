@@ -333,6 +333,7 @@ Every file, with a one-line purpose.
 | `tests/terminology.test.ts` | The words themselves: the app, the engine and the prompt speak of dungeons and not of chains, the prompt and the screen are checked against each other, the names that are proper keep their capitals, and the market effect that unlocks a dungeon is written with the name of the thing it unlocks. |
 | `tests/progression.test.ts` | The economy and the progression: the unlock window as a queue, the bought boost on a partial quest, the shard exchange that never sells an owned collectible, the market that asks before it offers, the streak shield's one rule, and the title a finished set grants. |
 | `tests/preShip.test.ts` | The pre-ship checklist, read against the sources: the radius scale, the touch floor, the metrics and the alphas that come from the table, one accent per screen, clay only for stakes, one primary action, the primary action out of the scrolling body, one focal card, no spring numbers outside the theme, the ambient layers that pause, and the moment that stays under two and a half seconds. |
+| `tests/conformance.test.ts` | The last sweep: the plan's own state machine — the table the engine now runs — the week the review read, the plan that waits for its date, and the dead-export audit that reads every source and names anything exported that nothing reads. |
 
 ### `scripts/`
 
@@ -390,13 +391,13 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 10.3 What it writes down | done | The `user/`, `world/` and `ops/` folders with per-file budgets. The closed day is written down by `src/memory/journal.ts`, so the next plan reads the history back. The profile carries the goals, the constraints, what works, what fails and what to avoid. The codex is written down as well, so the collection the user is building is in the memory the next plan reads. The profile, the needs map and the stats are written down too: the world owns the truth about the user, and a page under a description that is empty is a lie the planner reads. The identity votes are written down as well: `user/identity.md` holds the vote of every cleared quest, and the next prompt carries the recent ones. |
 | 10.4 The needs map | done | Weighted areas with confidence and evidence, written by the awakening distillation and rewritten by the weekly review. The days carry the need they served, so the review can check the balance of the needs instead of asserting it. |
 | 10.5 Prediction versus actual | done | Per-quest and per-day predictions are scored in the digest, and the closed days are scored against the mode's target in `src/engine/calibration.ts`. The nightly plan and the weekly review both get the verdict. The verdict is written from the last fourteen days: a month of failing days and a fortnight of holding the target score the fortnight, because the verdict is about the current form. |
-| 10.6 The weekly review | done | `runWeeklyReview` in `src/ai/planner.ts`, wired into the store: it runs once a week, `applyWeeklyReview` owns the limits and `journalReview` writes the result down. The review is given the week's digests and the memory files, because "reviews which quest types and timings worked" needs the evidence. The review's own record is written the way the day's is written: the log makes room first, and the patterns are merged and cut down rather than dropped when they do not fit. A review that never reached the model does not consume the week, and a review that carries nothing is a failed call rather than a week spent on an empty answer. |
+| 10.6 The weekly review | done | `runWeeklyReview` in `src/ai/planner.ts`, wired into the store: it runs once a week, `applyWeeklyReview` owns the limits and `journalReview` writes the result down. The review is given the week's digests and the memory files, because "reviews which quest types and timings worked" needs the evidence. The review's own record is written the way the day's is written: the log makes room first, and the patterns are merged and cut down rather than dropped when they do not fit. A review that never reached the model does not consume the week, and a review that carries nothing is a failed call rather than a week spent on an empty answer. **Pass 50 gave the week a mark.** The plan state `reviewed` was in plan.md §14.2, in the type and in the table, and nothing ever reached it: the review read the week's days and left their plans closed for ever. The review names the days it looked at and the engine moves those plans through the table, so the week a plan belongs to is visible to the world. |
 | 10.7 World phases | done | `phaseForDays` and the taper multipliers in `src/engine/taper.ts`. The phase is written into the profile when a day goes live, when a day closes and when a day is missed. |
 | 11. The self-improvement foundation | done | Goals plus feedback, self-monitoring, cues, two-minute versions, identity votes, calibrated difficulty. |
 | 12. The brain: memory and files | done | Folders, file budgets, MAP, section reads, patch writes, handoff notes, read-before-write, read-only `core/`. A patch replaces the whole section, so what is written can be read back, and the logs roll over instead of filling up and dropping a closed day — every log the app writes on its own is trimmed so the newest line always goes in, the pattern file included. `src/memory/compact.ts` merges near-duplicate observations and trims the logs. A path that walks out of the memory is refused at the tool level, so the model cannot write outside the folders the brain is made of. The world bible is written: the stats, the sets, the classes and titles, and the lore are on their pages, and the migration adds a section a later version introduced to a file that already exists. **Pass 39 made the bible hold.** The bible exists to prevent renaming, forgetting and contradiction, so a set the AI named is not renamed by a later review, and a set's size only grows. **Pass 42 made the notes worth writing.** The handoff was written and never read; it is read now and carried in the prompt, the line carries what happened instead of a count, and a planning run writes one too. Every file starts with its one-line description header, as the section asks, so a file read on its own says what it is. A log line goes into the section the log is named after, and a full log keeps its sixty lines instead of falling to five. |
 | 13. Frozen versus free | done | The frozen list is enforced in code: bounds, odds, states, budgets, safety floor, tool tiers. A mid-day rewrite cannot push the day over the interrupt or question budget. A rule the engine cannot run is not in the schema, and a number the prompt teaches comes from the engine's own table. |
 | 14.1 Signals | done | Every signal type has a producer now, and the day's signals are written into `ops/events.md` when the day closes. The app opening, the health summary, the review coming due and the user's own note are recorded with a reason for the run; `idle_detected` and `scroll_threshold_hit` are computed by code from the usage, once, at the crossing. **Pass 40 gave the signals the caller's clock.** The engine stamps an event with the time the call that caused it carried, so an event is filed under the day it happened in even when the call that closed the day started the minute before. |
-| 14.2 States | done | All state enums match the document. The user overrides exist and the System respects them: the stakes are void, the interrupts and questions are held back, the notices stop and the planner writes a lighter day — and the engine holds the lighter day to the same cap it teaches, the local starter plan honours it too, and an override shapes the day it was set on rather than the day after it. The review and the Awakening have schemas, so an answer that breaks the bounds is a failed call rather than a broken world. **Pass 44 held the override to its day.** It lasts until the day it was set on closes, so in a two-day answer only the first day carries it: the prompt names the day, the effort cap is taught per day, the validator judges each day by its own rules, and the starter plan of a later day is a normal day. And it reaches the shape of the day even with no model behind it: `lightenDay` scales the day down itself, so a user who says they are sick is answered with a smaller day whether or not a model is configured. |
+| 14.2 States | done | All state enums match the document. The user overrides exist and the System respects them: the stakes are void, the interrupts and questions are held back, the notices stop and the planner writes a lighter day — and the engine holds the lighter day to the same cap it teaches, the local starter plan honours it too, and an override shapes the day it was set on rather than the day after it. The review and the Awakening have schemas, so an answer that breaks the bounds is a failed call rather than a broken world. **Pass 44 held the override to its day.** It lasts until the day it was set on closes, so in a two-day answer only the first day carries it: the prompt names the day, the effort cap is taught per day, the validator judges each day by its own rules, and the starter plan of a later day is a normal day. And it reaches the shape of the day even with no model behind it: `lightenDay` scales the day down itself, so a user who says they are sick is answered with a smaller day whether or not a model is configured. **Pass 50 ran the tables.** The day, the quest and the plan each have a table of where they may go, and the plan's table was the only one the engine wrote around: the plan's new state was written by hand in three places, so a closed plan could be put back on the stage. The engine asks the table now, and every table has a test that asks it the same question. **Pass 50 also made the table honest.** Two rows of §14.2 were words rather than states — the user's state and the System's own mode — and they are carried by the signals the phone reads and by the facts the System is made of, so the types are gone and the comment says where the states live. |
 | 14.3 Budgets | done | Nudges, interrupts, questions, mid-day wakes, quiet hours, rest cadence. The day keeps a ledger of what it has spent (`WorldState.budget`), and the caps live in one place, `DAY_BUDGET_LIMITS`. A budget that is spent stays spent, whatever the plan asked for. |
 | 14.4 Tool permission tiers | done | Free, validated, gated and forbidden, enforced in `src/memory/tools.ts`. The gated tier spends the live day's ledger, so the tool layer and the stage cannot disagree about what the day has left. The free tier can search the memory by meaning and answers with snippets; a hit counts as a read. The validated tier writes the file it names and only after that file was read. **Pass 39 made the contract one thing.** The tiers are written in the frozen prompt out of the tool layer's own list, so the prompt cannot name a tool the app does not have or leave one out; and the class change is a real gate now, with a cooldown and a count of the work behind it. |
 | 15. The prompts | done | Frozen prompt plus the three task prompts. Every shape the schema accepts is taught, and every bound in a prompt is read from the engine's own table, so the text and the code cannot drift apart. `tests/prompts.test.ts` holds the seam. **Pass 39 held the frozen one.** The tool contract is written out of the code, and the prompts teach the gates the engine enforces: the class change needs a week and ten cleared quests, a set keeps the size and the name it was given, and the Awakening starts with three stats. |
@@ -410,7 +411,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 20. Screens and UI grammar | done | Every listed window exists and renders from the fixed component set. The title-unlock window opens on the Space when the weekly review earns a title, and the title waits in the state until the user has seen it. **Pass 38 made it a queue.** The unlocks earned in one night play one after the other, and the moment is keyed by the unlock so each one gets its own beat. |
 | 21. Parked and out of scope | done | Nothing from the parked list was built. |
 | 22. Open decisions | done | Each lean is implemented and logged in section 5. |
-| 23. Validation and build order | in progress | The build order was followed. The hand-simulated chat prototype of step 0 was not run: it needs a human to judge plan quality. The code itself is held by 1268 tests in 65 files. |
+| 23. Validation and build order | in progress | The build order was followed. The hand-simulated chat prototype of step 0 was not run: it needs a human to judge plan quality. The code itself is held by 1288 tests in 67 files. |
 | 24. Glossary | done | The terms are used consistently in the code. |
 
 ### `docs/design.md`
@@ -444,7 +445,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 15.11 You | done | `app/you.tsx` and `app/stat.tsx`. The Core, the stats, the titles and the last seven closed days. |
 | 15.12 Awakening | done | `app/awakening.tsx`. The permission unlocks read the real grant state when the app comes back, and say "Granted" when the signal is on. |
 | 15.13 Question card | done | `app/question.tsx`. Five input types. A multi-select shows what has been picked. The ranking is dragged to reorder, with the handle only while dragging and the increment/decrement actions for a screen reader. The slider has a bone thumb on a thick track and can be dragged. |
-| 15.14 Settings | done | `app/settings.tsx`. Letter, goals, mode, persona, plan length, Complete Day time, morning time, the Plan reveal timing, auto-run and its time, the notices, the battery exemption, the shared signals, the override, haptics and the planner endpoint. The sound row is the one omission: v1 ships silent, so a sound toggle would be a control with nothing behind it. The override's note is the override's own description, because one line for all four was wrong for two of them. One status row is not in the design's list of settings, and it earns its place: the device's answer to the write. A refused write means the day is not being written down, and the user has to be told somewhere they look. |
+| 15.14 Settings | done | `app/settings.tsx`. Letter, goals, mode, persona, plan length, Complete Day time, morning time, the Plan reveal timing, auto-run and its time, the notices, the battery exemption, the shared signals, the override, haptics and the planner endpoint. The sound row is the one omission: v1 ships silent, so a sound toggle would be a control with nothing behind it. The override's note is the override's own description, because one line for all four was wrong for two of them. One status row is not in the design's list of settings, and it earns its place: the device's answer to the write. A refused write means the day is not being written down, and the user has to be told somewhere they look. **Pass 50 told the truth about the bridge.** The overlay row read "Not granted" and opened Android's overlay settings — in a build with no native module the app is not in that list, so the row was a promise the app could not keep. The row now says "Not in this build", offers no tap, and says under the group that the signals and the overlay are not in this build. |
 | 16. Copy and text rules | done | Audited screen by screen: short, sentence case, no filler. No uppercase strings remain. The lines that only restated the content were cut, and the ones that carried no information were replaced with the fact they were hiding: the tally does not repeat itself, the stat sheet invents no evidence, the Vault prints no slogan and the Codex header prints no count. A shouted label is now refused by the source test as well as by the audit. **Pass 47 made the rules holdable.** The copy the model writes was only checked in two fields, and even there only warned, so a shouting plan shipped. `src/engine/copy.ts` now holds the rules, the checks and the repairs, and walks every string the user can read: the reply lines, the System lines of the sealed events, the question prompts, the Gate items, the shelf, the two-minute titles, the chain names. The copy is put back rather than refused — a shouted word, a shouted currency and an exclamation mark in the System's voice are fixed, and the note tells the next night what the model wrote. The currency agrees with its number everywhere it is written, the buttons are one or two words, the System's own lines no longer talk about the System in the third person, and the Close Day insight is a fact about the user's week instead of a second copy of the tally. `tests/copy.test.ts` reads the app's own sources for the tone rules. **Pass 48 held the words to the glossary.** design.md §21.8 asks for terms that match the concept doc's glossary, and the copy pass fixed the copy it had read without a rule for the words themselves. The app, the engine and the prompt now speak of dungeons, and the names that are proper — the Gate, the Codex — keep their capitals: `tests/terminology.test.ts` reads every source for both. |
 | 17. Accessibility and performance | done | Contrast-safe tokens, 48/56dp targets, reduced motion, screen-reader labels that describe the state on the Core, the floors and every interactive row. **Pass 31 measured the rule instead of claiming it.** The palette is held by `tests/contrast.test.ts`: every tone passes on every surface the design allows it on, and `text-3` is refused on the two surfaces where it cannot. The quiet tone was moved to `#8A8277` because the old one measured 4.45:1 on `surface-1`. Every fixed height that held text became a `minHeight`, the field and the Space's line slot are sized from the type scale and the system font size, the choices are wrapped in a `RadioGroup`, the options are radios and checkboxes rather than buttons, the progress bar carries a name and a value, the notice and the planning status are polite live regions, and the sheet's scrim is out of the accessibility tree. **Pass 32 read the performance half.** The ambient layers share one clock at thirty frames a second, the background's drift no longer shrinks every time the app comes back, the ranking and the slider move by transform instead of by layout, the dock does not restart a fade that cannot change anything, and the quest's countdown is a real clock with seconds in it. |
 | 18. Personas and the UI | done | Copy changes, structure does not. |
@@ -878,6 +879,14 @@ Choices the documents did not specify, or where a lean was needed.
 | 415 | The checklist is a test, not a document. | design.md §21 asks twelve questions of every screen. A question in a document is asked by whoever remembers to ask it; the questions that can be asked of the source are asked by the suite on every build, and the ones that cannot — the emptiness, the focal point on the glass, the sixty frames a second — are still the thumb's job on the device. |
 | 416 | The focal card is one component. | The design has a focal card and the app had a component for it, and no screen used it: three screens wrote the same bone-and-`r-xl` card by hand and the component was dead code. The three now draw `<ShapeCard focal>` and keep only what is theirs. |
 | 417 | The opacity tokens are named, not numbered. | A disabled control, an item the user cannot pay for, a cleared floor, a missed floor, the grain and the coin's ink are six different things the design names, so they are six numbers with six names rather than one unnamed alpha. |
+| 418 | The state tables are run, not documented. | The day and the quest had tables the engine asked; the plan's table was written beside them and never asked, so the plan's state was written by hand in three places and a closed plan could be put back on the stage. The engine asks the table now, and every table has a test that asks it the same question. A rule the engine cannot run is not in the schema, and it is not in the table either. |
+| 419 | The plan state `reviewed` is reached by the weekly review. | plan.md §14.2 lists it and nothing ever set it, so the week a plan belonged to was invisible. The review names the days it looked at — where the digests are chosen — and the engine moves those plans through the table. A plan the review did not read stays closed. |
+| 420 | A state nothing reads is not a state. | The user's state and the System's own mode were types with no reader. The user's state is carried by the signals the phone reads and the conditions the rules fire on; the System's mode is carried by the facts it is made of — the plan being written, the day being live, an interrupt waiting, a review due. The types are gone and the comment says where the states live. |
+| 421 | A rule has one home, and the dead copy goes. | The mode lock-in, the day's effort, the device wait and the rank order each lived in two places: a constant or a helper that nothing read, and a literal in the code that did. The readers now read the named thing, and the copies are gone. The dead-export audit in `tests/conformance.test.ts` reads every source on every run, so a copy that comes back is a failing test rather than a drift nobody notices. |
+| 422 | The quest states are read through three words. | "Done", "live" and "failed" were spelled out in eight files, so a new quest state would have had to be found in every one of them. The engine's own helpers now carry the three readings, and the raw states survive only where the difference between them matters — where a quest is paid, scored or moved. |
+| 423 | Nothing is exported that nothing reads. | A helper no screen and no test uses is a rule that runs nowhere: a copy of a decision waiting to drift. The sweep deleted fourteen of them — four components and constants, five aliases, two writers, a wrapper and a reset. The audit is a test, so the next one is caught the day it is written. |
+| 424 | A build without the bridge says so. | The overlay row promised a permission the app could not hold and led to a settings screen the app is not on. The row reads the bridge: no module, no promise, and a line that says what is not in the build. A control that cannot work says why instead of inviting the user to try. |
+| 425 | The world is not reset from a row nobody asked for. | `clearWorld` was the only thing in the app that could throw the user's history away, and it was on no screen. design.md §15.14 has no "erase everything" row and plan.md §16.4 keeps the history on the phone; an export and an import are a later feature. The function is deleted rather than half-built. |
 
 ---
 
@@ -920,7 +929,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 1280 tests, 66 files, all passing. |
+| Engine | `npm test` | 1288 tests, 67 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -962,6 +971,47 @@ Choices the documents did not specify, or where a lean was needed.
 | 47 | The copy pass: design.md §16 read against every string the app shows — the model's own copy and the app's. | **Done.** B-557…B-564. The answer was "the rules were in a document and in two fields": the copy the model writes was checked in three fields and even there only warned, so a shouting plan shipped, and the rest of the copy the user reads was never looked at; the currency and its number disagreed on three screens; the market spoke in placeholder tone; two of the four override lines talked about the System in the third person; three buttons were three words long; the plan length was explained in the app's own jargon; the Close Day insight restated the tally; and the starter day — the copy the app ships without a model — broke the title rule it holds the model to. |
 | 48 | The terminology pass: plan.md §24 (the glossary) and design.md §21.8 (terms that match it) read against every word the app, the engine and the prompt use. | **Done.** B-565…B-569. The answer was "the app had taken the glossary's description for its name": the thing the day is built around is a dungeon, and the screen called it a chain, the engine called it a chain, and the prompt taught the model the word "chain" for the field it writes into as `dungeons`. The rename touched the schema, so the shelf on the device had to be renamed on the way out too, and nothing stopped the old word from coming back. |
 | 49 | The pre-ship sweep: design.md §21 read against every screen and every component, and the token law behind it. | **Done.** B-570…B-577. The answer was "the checklist was a document and the measurements had twenty-four homes": a row's height, a glyph's size, a chip's floor, the Core's ratio, the shadow, the disabled alpha and the market's dim were all written where they were used, so a change to one measurement left the others behind; six rows had no touch floor written down; the shadow existed twice and differently; and the focal card — which has a component — was three hand-rolled copies, with the component itself dead code. The measurements now live in one table, the checklist lives in a test, and the focal card lives in one component. |
+| 50 | The conformance pass: the requirement tracker closed out against plan.md and design.md, section by section, and the dead code read out of the whole tree. | **Done.** B-578…B-591. The answer was "the rules were written down and not run": the plan's state machine was a table the engine wrote around, so a closed plan could be put back on the stage; the plan state `reviewed` could never be reached; the mode lock-in, the day's effort, the device wait and the rank order each lived in two places; the quest states were spelled out in eight files; and fourteen exports were read by nothing. The tables are run, the copies are gone, and the dead-export audit is a test. |
+
+**Pass 50 is the conformance pass.** The last eleven passes read the
+contract, the claims, the gate, the brain, the bridge, the scope of the
+rules, the core verb, the paths between the screens, the words, the names
+and the ship checklist. This one read the **requirement tracker itself**:
+every section of `docs/plan.md` and `docs/design.md`, closed out against the
+code, and then the whole tree read for anything that was written and never
+read.
+
+The tracker was honest, and the answer was still "not entirely". The plan
+has a state machine — `drafting → validated → active → amended → closed →
+reviewed` — and the day and the quest had theirs. The engine asked the
+day's and the quest's and wrote the plan's by hand in three places, so the
+table was a document and a closed plan could be put back on the stage. The
+plan's `reviewed` state was in the type, in the table and in plan.md
+§14.2, and nothing ever reached it: the weekly review read the week's days
+and left their plans closed for ever. Now the engine asks the table, and
+the review names the days it looked at so the engine can move those plans
+through it.
+
+Then the tree. Fourteen exports were read by nothing: a component no
+screen used, a constant the code spelled out beside itself, five aliases
+of things that already had a name, two writers the review had replaced, a
+wrapper around a rule the journal already ran, and a reset of the whole
+world that was on no screen and that plan.md §16.4 and design.md §15.14 do
+not ask for. Four rules had two homes — the mode lock-in, the day's effort,
+the device wait and the rank order — and the quest states were spelled out
+in eight files as `completed || partial` and `accepted || in-progress`. All
+of it is gone, the engine's own helpers carry the quest states now, and
+`tests/conformance.test.ts` reads every source on every run and names
+anything exported that nothing reads. A copy that comes back is a failing
+test rather than a drift nobody notices.
+
+Two smaller truths fell out of the same sweep. The Settings screen's
+overlay row promised a permission the app could not hold and led to a
+settings screen the app is not on; it now reads the bridge and says "Not in
+this build". And two rows of plan.md §14.2 — the user's state and the
+System's own mode — were types with no reader, so the types are gone and
+the comment says where those states actually live: the signals the phone
+reads, and the facts the System is made of.
 
 **Pass 49 is the pre-ship sweep.** The last ten passes read the contract, the
 claims, the gate, the brain, the bridge, the scope of the rules, the core
@@ -1757,7 +1807,7 @@ ranking could show the same option twice.
    build. The next step is one dispatch with `target: debug`.
 2. **The audit pass is finished.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 577 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 591 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen, pass 27 closed the
    conformance sweep against `docs/plan.md` §-by-§, pass 29 read the
    background, the motion and the components against design.md §4.4, §8, §10,
@@ -1779,7 +1829,7 @@ ranking could show the same option twice.
    sentence the app makes about itself against what the code does,
    pass 40 read the rules that had never been written down: the streak,
    the weekly cap, the deadline and the engine's own clock, pass 41
-   read the gate and the chain: every field plan.md §7.2 gives the chain
+   read the gate and the dungeon: every field plan.md §7.2 gives the dungeon
    now means something, and every table the engine keys by an id holds
    unique keys, pass 42 read the brain: what the app writes down and
    what the planner reads back, so the two are the same memory again, pass
@@ -1795,10 +1845,13 @@ ranking could show the same option twice.
    put the model's copy back into the house style instead of only
    warning about it, pass 48 read the names: the vocabulary of
    plan.md §24 against the app, the engine and the prompt, so the word
-   the model writes is the word the user reads, and pass 49 ran the
+   the model writes is the word the user reads, pass 49 ran the
    ship checklist: design.md §21's twelve questions are asked of every
    screen by a test, and every measurement the app draws now has one home
-   in the token table.
+   in the token table, and pass 50 closed the tracker out: the plan's own
+   state machine is run by the engine, the plan state `reviewed` is reached
+   by the weekly review, the four rules that had two homes have one, and a
+   test reads every source and names anything exported that nothing reads.
    What is left is the on-device pass: the drag gestures, the morning flow,
    130% font scale and reduced motion.
 3. **The mid-day rewrite is written but never exercised against a real
@@ -2392,3 +2445,18 @@ ranking could show the same option twice.
 186. The primary action is in the thumb's reach. Open the Market and scroll to
     the bottom of the shelf: the button that buys must still be under the
     thumb, and it must not have scrolled away with the items.
+187. The plan keeps its state. Close a day, then let the background worker or
+    the reveal play that day's plan again: the day must not reopen, and the
+    work that was already done must not be thrown away. Read the world's plan
+    states: a day that is live is `active`, a day that was rewritten is
+    `amended`, a closed day is `closed`.
+188. The week marks its days. Let the weekly review run and read the world's
+    plans: the plans of the days the review read must be `reviewed`, and a
+    day it did not read must still be `closed`.
+189. One number for the wait. Read the code for the time a device is given to
+    answer the usage and the health reads: it must be the one the deadline
+    module holds, not a second number beside it.
+190. The build says what it is. Install a build with no Android bridge in it
+    and open Settings: the overlay row must say "Not in this build", it must
+    not offer a tap, and the group must say that the signals and the overlay
+    are not in this build.

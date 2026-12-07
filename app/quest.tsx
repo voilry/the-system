@@ -21,6 +21,7 @@ import { currentPlan, isBossQuest } from '../src/domain/selectors';
 import { dungeonGateLine } from '../src/domain/lines';
 import { replyLine, replyMomentFor } from '../src/domain/replies';
 import { questStakesFor, smallerQuestReward } from '../src/engine/economy';
+import { isQuestDone, isQuestFailed, isQuestLive } from '../src/engine/stateMachines';
 import {
   formatClock,
   pastDeadline,
@@ -67,7 +68,7 @@ export default function QuestScreen(): React.ReactElement {
   // The clock runs from the moment the quest is taken on, not from the
   // moment it is started: the time in between is the user's, and the screen
   // shows it running down.
-  const onClock = runtime?.state === 'accepted' || runtime?.state === 'in-progress';
+  const onClock = runtime ? isQuestLive(runtime.state) : false;
   // The engine decides which floor is the boss (a plan may not flag one, and
   // then the last floor is the boss). The screen asks it, so the celebration
   // for a cleared boss is the same celebration the engine's clear produced.
@@ -139,8 +140,8 @@ export default function QuestScreen(): React.ReactElement {
     );
   }
 
-  const done = runtime?.state === 'completed' || runtime?.state === 'partial';
-  const closed = runtime?.state === 'declined' || runtime?.state === 'expired';
+  const done = runtime ? isQuestDone(runtime.state) : false;
+  const closed = runtime ? isQuestFailed(runtime.state) : false;
   const partial = runtime?.state === 'partial';
   // A quest that is already closed is not locked. The engine locks the floors
   // under a broken dungeon, and the floor the user put down is one of them —
