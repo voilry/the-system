@@ -27,7 +27,7 @@ import { goToScreen } from '../src/services/navigation';
 import { dateKey, nextDayKey } from '../src/engine/timers';
 import { dayQuests, dayRewards } from '../src/engine/world';
 import { useStore } from '../src/state/store';
-import { colors, spacing } from '../src/theme/tokens';
+import { colors, sizes, spacing } from '../src/theme/tokens';
 
 type Phase = 'closing' | 'tally' | 'rewards' | 'debrief' | 'planning';
 
@@ -178,7 +178,7 @@ export default function CompleteDayScreen(): React.ReactElement {
             <Core
               state="closing"
               rank={state.economy.rank}
-              size={Math.round(width * 0.38)}
+              size={Math.round(width * sizes.coreWidthRatio)}
               accessibilityLabel="The day is ending"
             />
             <Text variant="display-l" align="center">

@@ -20,7 +20,7 @@ import Animated, {
 import { haptics } from '../services/haptics';
 import { fade } from '../theme/transitions';
 import { spring } from '../theme/springs';
-import { colors, durations, radii, spacing } from '../theme/tokens';
+import { colors, durations, radii, sizes, spacing } from '../theme/tokens';
 import { Glyph } from './Glyph';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 
@@ -223,7 +223,7 @@ export function Moment({
           onDoneRef.current?.();
         }}
       >
-        <Glyph name="close" size={20} color={colors['text-2']} />
+        <Glyph name="close" size={sizes.glyphSmall} color={colors['text-2']} />
       </Pressable>
     </View>
   );
@@ -249,9 +249,9 @@ const styles = StyleSheet.create({
   },
   bloom: {
     position: 'absolute',
-    width: 220,
-    height: 220,
-    borderRadius: 110,
+    width: sizes.momentCircle,
+    height: sizes.momentCircle,
+    borderRadius: sizes.momentCircle / 2,
   },
   center: {
     alignItems: 'center',
@@ -261,8 +261,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: spacing.x12,
     right: spacing.x6,
-    width: 48,
-    height: 48,
+    width: sizes.touchMin,
+    height: sizes.touchMin,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii['r-full'],

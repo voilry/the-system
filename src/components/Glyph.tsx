@@ -11,7 +11,7 @@
 import React from 'react';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
-import { colors } from '../theme/tokens';
+import { colors, opacity, sizes } from '../theme/tokens';
 
 export type GlyphName =
   | 'space'
@@ -36,7 +36,11 @@ export interface GlyphProps {
   color?: string;
 }
 
-export function Glyph({ name, size = 24, color = colors['text-1'] }: GlyphProps): React.ReactElement {
+export function Glyph({
+  name,
+  size = sizes.glyphGrid,
+  color = colors['text-1'],
+}: GlyphProps): React.ReactElement {
   switch (name) {
     case 'space':
       return (
@@ -86,7 +90,7 @@ export function Glyph({ name, size = 24, color = colors['text-1'] }: GlyphProps)
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24">
           <Circle cx={12} cy={12} r={9.2} fill={color} />
-          <Circle cx={12} cy={12} r={4.4} fill={colors.ink} opacity={0.22} />
+          <Circle cx={12} cy={12} r={4.4} fill={colors.ink} opacity={opacity.glyphInk} />
         </Svg>
       );
     case 'key':

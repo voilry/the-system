@@ -125,7 +125,7 @@ Every file, with a one-line purpose.
 
 | Path | Purpose |
 |---|---|
-| `src/theme/tokens.ts` | Colour, spacing, radius, component sizes, rarity colours. |
+| `src/theme/tokens.ts` | Colour, spacing, radius, component sizes, rarity colours, the two shadows the floating surfaces cast and the opacities the design names. Since pass 49 this is the one home for every measurement the app draws: a metric, an alpha or a shadow written anywhere else is a second home for a value the design already gave. |
 | `src/theme/springs.ts` | Material 3 Expressive spring tokens and the ratio→damping conversion. |
 | `src/theme/typography.ts` | The type scale and the two rules that follow from it: the room a block of text needs at the current system font size, and how far a floating label travels. Plus the face a piece of text is drawn in. Pure, so a test can hold it. |
 | `src/theme/fontFiles.ts` | The font files themselves, each from the package that ships it. The rules and the assets are apart, so the scale can be checked by a test. |
@@ -332,6 +332,7 @@ Every file, with a one-line purpose.
 | `tests/copy.test.ts` | The copy rules of design.md 16: the checks, the repairs, the plan walk and the validator's handling of the persona. Plus the app's own copy, read from the sources: no exclamation mark, no placeholder tone, and no button of three words. |
 | `tests/terminology.test.ts` | The words themselves: the app, the engine and the prompt speak of dungeons and not of chains, the prompt and the screen are checked against each other, the names that are proper keep their capitals, and the market effect that unlocks a dungeon is written with the name of the thing it unlocks. |
 | `tests/progression.test.ts` | The economy and the progression: the unlock window as a queue, the bought boost on a partial quest, the shard exchange that never sells an owned collectible, the market that asks before it offers, the streak shield's one rule, and the title a finished set grants. |
+| `tests/preShip.test.ts` | The pre-ship checklist, read against the sources: the radius scale, the touch floor, the metrics and the alphas that come from the table, one accent per screen, clay only for stakes, one primary action, the primary action out of the scrolling body, one focal card, no spring numbers outside the theme, the ambient layers that pause, and the moment that stays under two and a half seconds. |
 
 ### `scripts/`
 
@@ -449,7 +450,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 18. Personas and the UI | done | Copy changes, structure does not. |
 | 19. Expo implementation notes | done | The exact stack from the document, installed with `npx expo install`. |
 | 20. Anti-patterns | done | Audited screen by screen. No borders, no dividers, no uppercase, one accent per screen. |
-| 21. Pre-ship checklist | in progress | Static passes are done, screen by screen: focal point, emptiness, border, case, text, colour, shape, thumb, contrast. The on-device pass at 130% font scale and reduced motion is still open. |
+| 21. Pre-ship checklist | in progress | Static passes are done, screen by screen: focal point, emptiness, border, case, text, colour, shape, thumb, contrast. **Pass 49 ran the checklist.** The twelve questions now live in a test that reads the sources, because a border, a hand-written radius, a second accent or a primary action that scrolls away are in the code and not on the screen. `tests/preShip.test.ts` asks the questions a source can answer: the radius scale, the touch floor, the metrics and the alphas that come from the table, one accent per screen, clay only for stakes, one primary action, the primary action out of the scrolling body, one focal card, no spring numbers outside the theme, the ambient layers that pause, and the moment that stays under two and a half seconds. The sweep underneath it moved every measurement the app draws into `src/theme/tokens.ts` — twenty-four files, twenty-five new tokens, the two shadows and the five alphas — and gave the focal card one component instead of three hand-rolled copies. The on-device pass at 130% font scale and reduced motion is still open. |
 | 22. Taste decisions | done | Bricolage + Figtree, ember, rank by Core form, four-destination dock, dark only, sound off, floors top to bottom, lowercase xp. |
 
 ---
@@ -872,6 +873,11 @@ Choices the documents did not specify, or where a lean was needed.
 | 410 | The old name cannot come back. | A rename with no rule is a rename that is undone by the next screen that needs a new line. `tests/terminology.test.ts` reads every source in `app/`, `src/` and `tests/` and fails on the old word, except in the frozen prompt's definition and in the migration that renames the old effect. |
 | 411 | A name on the device is renamed on the way out too. | The market effect that unlocks a dungeon was `unlock-chain` with a `chainId`. A world saved under the old name comes back through the migration, which renames the effect and its id, so the shelf never holds a shape the code cannot read. |
 | 412 | The proper names keep their capitals. | The Gate and the Codex are the names of things; the dungeon and the quest are ordinary nouns. Nothing stopped a sentence from writing "the gate" while every other line wrote "the Gate", so the scan reads every string the app shows and fails on a lowercase name. |
+| 413 | The token table is the one home for every measurement the app draws. | design.md 13 says the components are built from tokens, and twenty-four files were writing their own numbers: a row's height, a glyph's size, a chip's floor, the Core's ratio, the shadow, the disabled alpha. A measurement with two homes is a measurement that changes in one place. The table now holds the metric, the alpha and the shadow, and `tests/preShip.test.ts` refuses a number written where the table already owns one. |
+| 414 | The shadow stays two shadows. | The sheet and the dock each had their own blur, opacity and elevation, written inline. One token for both would have changed the dock's shadow on a phone nobody has looked at, so the table holds the sheet's shadow and the dock's shadow, each with its own offset, and each keeping the look it had. |
+| 415 | The checklist is a test, not a document. | design.md §21 asks twelve questions of every screen. A question in a document is asked by whoever remembers to ask it; the questions that can be asked of the source are asked by the suite on every build, and the ones that cannot — the emptiness, the focal point on the glass, the sixty frames a second — are still the thumb's job on the device. |
+| 416 | The focal card is one component. | The design has a focal card and the app had a component for it, and no screen used it: three screens wrote the same bone-and-`r-xl` card by hand and the component was dead code. The three now draw `<ShapeCard focal>` and keep only what is theirs. |
+| 417 | The opacity tokens are named, not numbered. | A disabled control, an item the user cannot pay for, a cleared floor, a missed floor, the grain and the coin's ink are six different things the design names, so they are six numbers with six names rather than one unnamed alpha. |
 
 ---
 
@@ -914,7 +920,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 1267 tests, 65 files, all passing. |
+| Engine | `npm test` | 1280 tests, 66 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -955,6 +961,43 @@ Choices the documents did not specify, or where a lean was needed.
 | 46 | The screen-flow pass: the paths between the screens, the stack behind the back gesture, and the stage that runs under all of it. | **Done.** B-550…B-556. The answer was "the app was a collection of screens that did not know about each other": the stage ran on the one screen the app replaces, so the tick, the sealed events, the interrupts and the notices stopped with it; the dock stacked a copy of every destination the user visited; the ceremony left a second copy of the Space behind the back gesture; the Plan reveal waited for a tap because its own mark had taken its timer back; the tap that started the app could be lost or could open the screen twice; the days the user was away were marked only when the app was launched; and the day was written before the Awakening had finished. |
 | 47 | The copy pass: design.md §16 read against every string the app shows — the model's own copy and the app's. | **Done.** B-557…B-564. The answer was "the rules were in a document and in two fields": the copy the model writes was checked in three fields and even there only warned, so a shouting plan shipped, and the rest of the copy the user reads was never looked at; the currency and its number disagreed on three screens; the market spoke in placeholder tone; two of the four override lines talked about the System in the third person; three buttons were three words long; the plan length was explained in the app's own jargon; the Close Day insight restated the tally; and the starter day — the copy the app ships without a model — broke the title rule it holds the model to. |
 | 48 | The terminology pass: plan.md §24 (the glossary) and design.md §21.8 (terms that match it) read against every word the app, the engine and the prompt use. | **Done.** B-565…B-569. The answer was "the app had taken the glossary's description for its name": the thing the day is built around is a dungeon, and the screen called it a chain, the engine called it a chain, and the prompt taught the model the word "chain" for the field it writes into as `dungeons`. The rename touched the schema, so the shelf on the device had to be renamed on the way out too, and nothing stopped the old word from coming back. |
+| 49 | The pre-ship sweep: design.md §21 read against every screen and every component, and the token law behind it. | **Done.** B-570…B-577. The answer was "the checklist was a document and the measurements had twenty-four homes": a row's height, a glyph's size, a chip's floor, the Core's ratio, the shadow, the disabled alpha and the market's dim were all written where they were used, so a change to one measurement left the others behind; six rows had no touch floor written down; the shadow existed twice and differently; and the focal card — which has a component — was three hand-rolled copies, with the component itself dead code. The measurements now live in one table, the checklist lives in a test, and the focal card lives in one component. |
+
+**Pass 49 is the pre-ship sweep.** The last ten passes read the contract, the
+claims, the gate, the brain, the bridge, the scope of the rules, the core
+verb, the paths between the screens, the words and the names. This one read
+the **ship checklist**: design.md §21, the twelve questions every screen is
+asked before the app goes out.
+
+Nothing was asking them. A border, a radius written by hand, a second
+accent or a primary action that scrolls away are in the code and not on the
+screen, so they are the kind of fault a document cannot catch and a test
+can. `tests/preShip.test.ts` now reads every screen and every component and
+asks the questions a source can answer: the radius scale, the touch floor,
+the metrics and the alphas that come from the table, one accent per screen,
+clay only where something is lost, one primary action, the primary action
+out of the scrolling body, one focal card, no spring numbers outside the
+theme, the ambient layers that pause when the user cannot see them, and the
+moment that stays under two and a half seconds. The questions a thumb has to
+answer — the emptiness, the focal point on the glass, the sixty frames a
+second — are still the phone's job.
+
+The sweep underneath it found the measurements had twenty-four homes. A row's
+height, a glyph's size, a chip's floor, the Core's 38% ratio, the shadow on
+the sheet and the dock, the disabled alpha and the market's dim were all
+written where they were used, so a change to one of them left the rest
+behind. `src/theme/tokens.ts` is now the one home for every measurement the
+app draws: twenty-five new entries, the two shadows and the five named
+alphas. Six rows had no touch floor written down and now say
+`minHeight: sizes.touchMin`. The shadow stays two shadows — one token for
+both would have changed the dock's shadow on a phone nobody has looked at,
+so the table holds the sheet's and the dock's separately and each keeps the
+look it had.
+
+And the focal card had a component that no screen used. The Space's title
+card, the Gate's reveal card and the Vault's key card each wrote the same
+bone-and-`r-xl` card by hand; the three now draw `<ShapeCard focal>` and
+keep only what is theirs.
 
 **Pass 48 is the terminology pass.** The last nine passes read the contract,
 the claims, the gate, the brain, the bridge, the scope of the rules, the core
@@ -1714,7 +1757,7 @@ ranking could show the same option twice.
    build. The next step is one dispatch with `target: debug`.
 2. **The audit pass is finished.** The engine, the store, the AI layer, the
    memory layer, the services and every screen have been read and fixed.
-   `docs/bugs.md` holds the full list, 569 findings so far. The static pass
+   `docs/bugs.md` holds the full list, 577 findings so far. The static pass
    against design.md §16 and §21 is done screen by screen, pass 27 closed the
    conformance sweep against `docs/plan.md` §-by-§, pass 29 read the
    background, the motion and the components against design.md §4.4, §8, §10,
@@ -1747,12 +1790,15 @@ ranking could show the same option twice.
    night, pass 45 read the core verb: the quest window, its clock, its
    reward and the smaller version that is the way into it, pass 46 read
    the flow between the screens: the stage under all of them, the stack
-   behind the back gesture and the tap that starts the app, and pass 47
+   behind the back gesture and the tap that starts the app, pass 47
    read the words: every string the app shows against design.md §16, and
    put the model's copy back into the house style instead of only
-   warning about it, and pass 48 read the names: the vocabulary of
+   warning about it, pass 48 read the names: the vocabulary of
    plan.md §24 against the app, the engine and the prompt, so the word
-   the model writes is the word the user reads.
+   the model writes is the word the user reads, and pass 49 ran the
+   ship checklist: design.md §21's twelve questions are asked of every
+   screen by a test, and every measurement the app draws now has one home
+   in the token table.
    What is left is the on-device pass: the drag gestures, the morning flow,
    130% font scale and reduced motion.
 3. **The mid-day rewrite is written but never exercised against a real
@@ -2336,3 +2382,13 @@ ranking could show the same option twice.
 183. The old world still opens. Install a build that wrote the market effect
     under the old name, upgrade, and open the Market: the shelf must come
     back with the effect renamed, and nothing else on the shelf may change.
+184. The measurements agree. Open the Space, Today, the Market and the Vault
+    on a phone at 130% font scale: a row must be at least a thumb tall, the
+    glyphs must not change size between screens, and the card on the Vault
+    must be the same size as the card in the Gate's reveal.
+185. The focal card is one card. Open the Space with a title earned, open the
+    Gate after a pull and open the Vault: each must show one bone card, and
+    no screen may show two.
+186. The primary action is in the thumb's reach. Open the Market and scroll to
+    the bottom of the shelf: the button that buys must still be under the
+    thumb, and it must not have scrolled away with the items.

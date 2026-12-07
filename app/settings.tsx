@@ -31,7 +31,7 @@ import { leaveScreen } from '../src/services/navigation';
 import { exactAlarmGranted, requestExactAlarmPermission } from '../src/services/notifications';
 import { isAutoRunRegistered, setAutoRun } from '../src/services/scheduler';
 import { useStore } from '../src/state/store';
-import { colors, radii, spacing } from '../src/theme/tokens';
+import { colors, radii, sizes, spacing } from '../src/theme/tokens';
 
 const MODES: Array<{ id: IntensityMode; name: string }> = [
   { id: 'standard', name: 'Standard' },
@@ -160,7 +160,7 @@ export default function SettingsScreen(): React.ReactElement {
           hitSlop={12}
           style={styles.back}
         >
-          <Glyph name="back" size={24} color={colors['text-1']} />
+          <Glyph name="back" size={sizes.glyphGrid} color={colors['text-1']} />
         </Pressable>
         <Text variant="title">Settings</Text>
       </View>
@@ -716,8 +716,8 @@ const styles = StyleSheet.create({
     marginBottom: spacing.x6,
   },
   back: {
-    width: 48,
-    height: 48,
+    width: sizes.touchMin,
+    height: sizes.touchMin,
     justifyContent: 'center',
   },
   scroll: {
@@ -728,7 +728,7 @@ const styles = StyleSheet.create({
     gap: spacing.x3,
   },
   row: {
-    minHeight: 52,
+    minHeight: sizes.secondaryHeight,
     justifyContent: 'center',
     gap: spacing.x1,
     backgroundColor: colors['surface-1'],
@@ -744,7 +744,7 @@ const styles = StyleSheet.create({
     borderRadius: radii['r-md'],
     paddingHorizontal: spacing.x4,
     paddingVertical: spacing.x3,
-    minHeight: 56,
+    minHeight: sizes.secondaryHeight,
   },
   toggleText: {
     flex: 1,

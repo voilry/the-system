@@ -30,7 +30,7 @@ import { usageFactsFor } from '../src/engine/world';
 import { haptics } from '../src/services/haptics';
 import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
-import { colors, spacing } from '../src/theme/tokens';
+import { colors, sizes, spacing } from '../src/theme/tokens';
 
 export default function InterruptScreen(): React.ReactElement {
   const { interruptId } = useLocalSearchParams<{ interruptId: string }>();
@@ -200,18 +200,18 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: '18%',
     alignSelf: 'center',
-    width: 360,
-    height: 360,
-    borderRadius: 180,
+    width: sizes.takeoverBloom,
+    height: sizes.takeoverBloom,
+    borderRadius: sizes.takeoverBloom / 2,
     backgroundColor: colors.bone,
   },
   ripple: {
     position: 'absolute',
     top: '26%',
     alignSelf: 'center',
-    width: 260,
-    height: 260,
-    borderRadius: 130,
+    width: sizes.takeoverRipple,
+    height: sizes.takeoverRipple,
+    borderRadius: sizes.takeoverRipple / 2,
     backgroundColor: colors.ember,
   },
   body: {

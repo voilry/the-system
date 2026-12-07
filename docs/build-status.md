@@ -63,7 +63,7 @@ source of release-day failures.
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries `--noUnusedLocals --noUnusedParameters`, so CI and the local machine ask the same question. |
-| Engine | `npm test` | 1268 tests, 65 files, all passing. |
+| Engine | `npm test` | 1280 tests, 66 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. **Not re-run on the current machine** — a Metro bundle is memory-hungry and this box has four gigabytes; the check belongs on GitHub. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
@@ -123,6 +123,15 @@ the app, the engine, the schema and the prompt now say "dungeon" where they
 said "chain", and the shelf on the device is renamed as it is read back. All
 of it is TypeScript, and the next prebuild produces the same native project
 as the last one.
+
+**Pass 49 did not touch the native project either.** It is the pre-ship
+checklist: the measurements the app draws moved into the token table, the
+focal card became one component, and `tests/preShip.test.ts` asks
+design.md §21's questions of every screen on every build. All of it is
+TypeScript, and the next prebuild produces the same native project as the
+last one. The one thing it cannot do is answer the questions that need a
+thumb — the emptiness, the focal point on the glass and the sixty frames a
+second — so those still wait for the device.
 
 ---
 

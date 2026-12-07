@@ -22,7 +22,7 @@ import { Core } from '../src/components/core/Core';
 import { useReducedMotion } from '../src/hooks/useReducedMotion';
 import { Glyph } from '../src/components/Glyph';
 import { Moment } from '../src/components/Moment';
-import { Progress } from '../src/components/Surfaces';
+import { Progress, ShapeCard } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { amountLine } from '../src/domain/currency';
 import { GATE_ODDS, PITY_THRESHOLD } from '../src/engine/budgets';
@@ -30,7 +30,7 @@ import { pityProgress } from '../src/engine/gates';
 import { haptics } from '../src/services/haptics';
 import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
-import { colors, radii, rarityColors, spacing } from '../src/theme/tokens';
+import { colors, opacity, radii, rarityColors, sizes, spacing } from '../src/theme/tokens';
 
 /** How long the Gate has to be held. */
 const HOLD_MS = 800;
@@ -155,7 +155,7 @@ export default function GateScreen(): React.ReactElement {
           hitSlop={12}
           style={styles.back}
         >
-          <Glyph name="back" size={24} color={colors['text-1']} />
+          <Glyph name="back" size={sizes.glyphGrid} color={colors['text-1']} />
         </Pressable>
         <Text variant="caption" color={colors['text-2']}>
           {state.plans[state.activePlanDate ?? '']?.gateTheme ?? 'Gate'}
@@ -167,7 +167,7 @@ export default function GateScreen(): React.ReactElement {
           <Core
             state={revealed ? 'interrupt' : 'idle'}
             rank={state.economy.rank}
-            size={Math.round(width * 0.38)}
+            size={Math.round(width * sizes.coreWidthRatio)}
             accessibilityLabel={`Gate, ${amountLine(state.economy.keys, 'key')}`}
             reducedMotion={reducedMotion}
           />
@@ -175,7 +175,7 @@ export default function GateScreen(): React.ReactElement {
       </View>
 
       <View style={styles.keyRow}>
-        <Glyph name="key" size={22} color={colors.ember} />
+        <Glyph name="key" size={sizes.glyphMedium} color={colors.ember} />
         <Text variant="display-l" color={colors.ember}>
           {state.economy.keys}
         </Text>
@@ -278,7 +278,7 @@ export default function GateScreen(): React.ReactElement {
           leaveScreen();
         }}
       >
-        <View style={styles.revealCard}>
+        <ShapeCard focal padding={spacing.x8} style={styles.revealCard}>
           <Text variant="title" color={colors.ink}>
             {pull?.item.name}
           </Text>
@@ -298,7 +298,7 @@ export default function GateScreen(): React.ReactElement {
           <Text variant="caption" color={colors.ink}>
             Pity {state.economy.pityCount} of {PITY_THRESHOLD}
           </Text>
-        </View>
+        </ShapeCard>
       </Moment>
     </View>
   );
@@ -318,8 +318,8 @@ const styles = StyleSheet.create({
     gap: spacing.x3,
   },
   back: {
-    width: 48,
-    height: 48,
+    width: sizes.touchMin,
+    height: sizes.touchMin,
     justifyContent: 'center',
   },
   coreSlot: {
@@ -338,18 +338,18 @@ const styles = StyleSheet.create({
     gap: spacing.x4,
   },
   holdTarget: {
-    minHeight: 64,
+    minHeight: sizes.gateHoldHeight,
     justifyContent: 'center',
   },
   holdPill: {
-    height: 64,
+    height: sizes.gateHoldHeight,
     borderRadius: radii['r-full'],
     backgroundColor: colors.ember,
     alignItems: 'center',
     justifyContent: 'center',
   },
   holdPillDisabled: {
-    opacity: 0.4,
+    opacity: opacity.disabled,
   },
   pityRow: {
     flexDirection: 'row',
@@ -365,9 +365,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   revealCard: {
-    backgroundColor: colors.bone,
-    borderRadius: radii['r-xl'],
-    padding: spacing.x8,
     gap: spacing.x3,
     alignItems: 'flex-start',
   },
@@ -375,7 +372,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x3,
     // design.md 21.10 — the rarity label scales with the system font size,
     // so the pill grows instead of cutting the word off.
-    minHeight: 30,
+    minHeight: sizes.rarityPillHeight,
     paddingVertical: spacing.x1,
     justifyContent: 'center',
     borderRadius: radii['r-full'],

@@ -26,13 +26,10 @@ import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useAmbientPhase } from '../hooks/useAmbientPhase';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { ambientWave } from '../theme/motion';
-import { colors } from '../theme/tokens';
+import { colors, opacity } from '../theme/tokens';
 
 /** The noise tile. A Metro asset, the same way the fonts are loaded. */
 const grain = require('../../assets/grain.png');
-
-/** 4.4 — "a faint film grain at 3 to 4% opacity". */
-const GRAIN_OPACITY = 0.035;
 
 /**
  * How far the grain travels, and how long it takes.
@@ -108,7 +105,7 @@ export function Background(): React.ReactElement {
           />
         </Rect>
         {image ? (
-          <Rect x={0} y={0} width={canvasWidth} height={canvasHeight} opacity={GRAIN_OPACITY}>
+          <Rect x={0} y={0} width={canvasWidth} height={canvasHeight} opacity={opacity.grain}>
             <ImageShader image={image} tx="repeat" ty="repeat" />
           </Rect>
         ) : null}

@@ -22,7 +22,7 @@ import { formatDayKey } from '../src/engine/timers';
 import { findQuest, marketItemSupported, marketPurchaseReady } from '../src/engine/world';
 import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
-import { colors, radii, sizes, spacing } from '../src/theme/tokens';
+import { colors, opacity, radii, sizes, spacing } from '../src/theme/tokens';
 import { staggerDelay } from '../src/theme/motion';
 import { leave } from '../src/theme/transitions';
 
@@ -152,7 +152,7 @@ export default function MarketScreen(): React.ReactElement {
           hitSlop={12}
           style={styles.back}
         >
-          <Glyph name="back" size={24} color={colors['text-1']} />
+          <Glyph name="back" size={sizes.glyphGrid} color={colors['text-1']} />
         </Pressable>
         <Text variant="title">Market</Text>
       </View>
@@ -190,7 +190,7 @@ export default function MarketScreen(): React.ReactElement {
             onPress={() => router.push('/gate')}
             style={styles.gateRow}
           >
-            <Glyph name="key" size={24} color={colors.ember} />
+            <Glyph name="key" size={sizes.glyphGrid} color={colors.ember} />
             <View style={styles.rowText}>
               <Text variant="title">Gate</Text>
               <Text variant="caption" color={colors['text-2']}>
@@ -213,14 +213,14 @@ export default function MarketScreen(): React.ReactElement {
                   onPress={() => setBuying(item)}
                   style={[styles.itemShape, !canAfford(item) && styles.dimmed]}
                 >
-                  <Glyph name={itemGlyph(item)} size={26} color={colors['text-1']} />
+                  <Glyph name={itemGlyph(item)} size={sizes.glyphLarge} color={colors['text-1']} />
                   <Text variant="label" numberOfLines={2}>
                     {item.name}
                   </Text>
                   <View style={styles.price}>
                     <Glyph
                       name={item.currency === 'gold' ? 'gold' : item.currency === 'keys' ? 'key' : 'shard'}
-                      size={16}
+                      size={sizes.glyphMicro}
                       color={colors.ember}
                     />
                     <Text variant="label" color={colors.ember}>
@@ -240,7 +240,7 @@ export default function MarketScreen(): React.ReactElement {
         <View style={styles.sheetPrice}>
           <Glyph
             name={buying?.currency === 'gold' ? 'gold' : buying?.currency === 'keys' ? 'key' : 'shard'}
-            size={20}
+            size={sizes.glyphSmall}
             color={colors.ember}
           />
           <Text variant="display-l" color={colors.ember}>
@@ -352,8 +352,8 @@ const styles = StyleSheet.create({
     marginBottom: spacing.x6,
   },
   back: {
-    width: 48,
-    height: 48,
+    width: sizes.touchMin,
+    height: sizes.touchMin,
     justifyContent: 'center',
   },
   tabs: {
@@ -391,10 +391,10 @@ const styles = StyleSheet.create({
     borderRadius: radii['r-lg'],
     padding: spacing.x4,
     gap: spacing.x3,
-    minHeight: 150,
+    minHeight: sizes.marketTileHeight,
   },
   dimmed: {
-    opacity: 0.5,
+    opacity: opacity.dimmed,
   },
   price: {
     flexDirection: 'row',
@@ -408,6 +408,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors['surface-1'],
     borderRadius: radii['r-lg'],
     padding: spacing.x6,
+    // design.md 21.9 — the row is a touch target, so it says how tall it is.
+    minHeight: sizes.touchMin,
   },
   rowText: {
     flex: 1,

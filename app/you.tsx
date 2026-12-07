@@ -19,7 +19,7 @@ import { levelProgress } from '../src/engine/economy';
 import { formatDayKey } from '../src/engine/timers';
 import { goToDestination } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
-import { colors, radii, spacing } from '../src/theme/tokens';
+import { colors, radii, sizes, spacing } from '../src/theme/tokens';
 
 /** How many closed days the history shows. A week, not an archive. */
 const HISTORY_LIMIT = 7;
@@ -39,7 +39,7 @@ export default function YouScreen(): React.ReactElement {
           <Core
             state="idle"
             rank={state.economy.rank}
-            size={Math.round(width * 0.38)}
+            size={Math.round(width * sizes.coreWidthRatio)}
             // design.md 17 — the Core is one accessible element and its label
             // describes the state. The level's progress is part of that
             // state: the line under it is a caption, and a caption is not
@@ -146,7 +146,7 @@ export default function YouScreen(): React.ReactElement {
           onPress={() => router.push('/settings')}
           style={styles.settingsRow}
         >
-          <Glyph name="settings" size={24} color={colors['text-2']} />
+          <Glyph name="settings" size={sizes.glyphGrid} color={colors['text-2']} />
           <Text variant="body" color={colors['text-2']}>
             Settings
           </Text>
@@ -181,6 +181,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors['surface-1'],
     borderRadius: radii['r-lg'],
     padding: spacing.x4,
+    // design.md 21.9 — the row is a touch target, so it says how tall it is.
+    minHeight: sizes.touchMin,
   },
   statText: {
     flex: 1,
@@ -214,6 +216,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x3,
-    minHeight: 48,
+    minHeight: sizes.touchMin,
   },
 });

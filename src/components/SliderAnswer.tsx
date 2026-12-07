@@ -17,14 +17,14 @@ import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring } from 
 import { clampToBounds, sliderBounds, sliderPercent, valueAtRatio } from '../domain/answers';
 import { haptics } from '../services/haptics';
 import { spring } from '../theme/springs';
-import { colors, radii, spacing } from '../theme/tokens';
+import { colors, radii, sizes, spacing } from '../theme/tokens';
 import { Text } from './Text';
 
 /** design.md 13.6 — a thick pill track. */
-const TRACK_HEIGHT = 12;
-const THUMB = 28;
+const TRACK_HEIGHT = sizes.progressTrack;
+const THUMB = sizes.sliderThumb;
 /** design.md 21 — 48dp minimum touch target. */
-const TOUCH_HEIGHT = 48;
+const TOUCH_HEIGHT = sizes.touchMin;
 
 export interface SliderAnswerProps {
   min: number;
@@ -251,8 +251,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   stepper: {
-    minHeight: 48,
-    minWidth: 72,
+    minHeight: sizes.touchMin,
+    minWidth: sizes.stepperWidth,
     justifyContent: 'center',
   },
 });

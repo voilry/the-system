@@ -25,7 +25,7 @@ import { dateKey, formatTimeOfDay, questTimerLabel } from '../src/engine/timers'
 import { dungeonBroken, dungeonWaitReason, isFloorLocked, bossFloorId } from '../src/engine/world';
 import { goToDestination, goToScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
-import { colors, radii, spacing } from '../src/theme/tokens';
+import { colors, opacity, radii, sizes, spacing } from '../src/theme/tokens';
 import { staggerDelay } from '../src/theme/motion';
 import { leave } from '../src/theme/transitions';
 import type { Quest } from '../src/engine/types';
@@ -268,14 +268,14 @@ function Floor({
             backgroundColor: background,
             borderRadius: radii['r-lg'],
             transform: [{ scale }],
-            opacity: cleared ? 0.9 : dodged || expired ? 0.75 : 1,
+            opacity: cleared ? opacity.cleared : dodged || expired ? opacity.missed : 1,
           },
         ]}
       >
         {cleared ? (
-          <Glyph name="check" size={20} color={colors['on-sage-container']} />
+          <Glyph name="check" size={sizes.glyphSmall} color={colors['on-sage-container']} />
         ) : locked ? (
-          <Glyph name="lock" size={20} color={colors['text-3']} />
+          <Glyph name="lock" size={sizes.glyphSmall} color={colors['text-3']} />
         ) : null}
         <View style={styles.floorText}>
           {/* The title of a locked floor stays visible. The lock glyph says
@@ -324,6 +324,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.x4,
     padding: spacing.x6,
+    // design.md 21.9 — the row is a touch target, so it says how tall it is.
+    minHeight: sizes.touchMin,
   },
   floorText: {
     flex: 1,

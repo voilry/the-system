@@ -16,6 +16,7 @@ import { Core } from '../src/components/core/Core';
 import { useReducedMotion } from '../src/hooks/useReducedMotion';
 import { Moment } from '../src/components/Moment';
 import { Rise, RollingText } from '../src/components/motion';
+import { ShapeCard } from '../src/components/Surfaces';
 import { Dock, Screen } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
 import { firstRunGoesToAwakening } from '../src/domain/flow';
@@ -30,7 +31,7 @@ import { dateKey } from '../src/engine/timers';
 import { clearShownUnlock, markPlanRevealShown } from '../src/engine/world';
 import { goToDestination } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
-import { colors, radii, spacing } from '../src/theme/tokens';
+import { colors, sizes, spacing } from '../src/theme/tokens';
 import { typeHeight } from '../src/theme/typography';
 
 /**
@@ -162,7 +163,7 @@ export default function SpaceScreen(): React.ReactElement {
     return () => clearTimeout(timer);
   }, [focused, queuedQuestion, questRunning]);
 
-  const coreSize = Math.round(width * 0.38);
+  const coreSize = Math.round(width * sizes.coreWidthRatio);
 
   const primary = useCallback(() => {
     if (view.action === 'close') {
@@ -274,7 +275,7 @@ export default function SpaceScreen(): React.ReactElement {
         haptic="success"
         onDone={() => update((previous) => clearShownUnlock(previous))}
       >
-        <View style={styles.titleCard}>
+        <ShapeCard focal padding={spacing.x8} style={styles.titleCard}>
           <Text variant="caption" color={colors['text-2']}>
             {unlock?.kind === 'class' ? 'Class earned' : 'Title earned'}
           </Text>
@@ -284,7 +285,7 @@ export default function SpaceScreen(): React.ReactElement {
               {unlock.description}
             </Text>
           ) : null}
-        </View>
+        </ShapeCard>
       </Moment>
     </Screen>
   );
@@ -296,7 +297,7 @@ function PrimaryAction({ label, onPress }: { label: string; onPress: () => void 
 
 const styles = StyleSheet.create({
   captionSlot: {
-    minHeight: 20,
+    minHeight: sizes.captionSlotHeight,
   },
   center: {
     flex: 1,
@@ -305,7 +306,7 @@ const styles = StyleSheet.create({
     gap: spacing.x6,
   },
   lineSlot: {
-    maxWidth: 320,
+    maxWidth: sizes.lineMeasure,
     // The line has room for two lines whether it uses one or two, so the
     // Core never moves when the words change. The height is set from the
     // type scale and the system font size, so the second line is not cut
@@ -320,11 +321,8 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.x2,
   },
   titleCard: {
-    backgroundColor: colors.bone,
-    borderRadius: radii['r-xl'],
-    padding: spacing.x8,
     gap: spacing.x2,
     alignItems: 'flex-start',
-    minWidth: 260,
+    minWidth: sizes.cardMinWidth,
   },
 });

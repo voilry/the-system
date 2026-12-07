@@ -19,7 +19,7 @@ import { Rise } from '../src/components/motion';
 import { Text } from '../src/components/Text';
 import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
-import { colors, radii, spacing } from '../src/theme/tokens';
+import { colors, radii, sizes, spacing } from '../src/theme/tokens';
 import { staggerDelay } from '../src/theme/motion';
 import { leave } from '../src/theme/transitions';
 import type { Rarity } from '../src/engine/types';
@@ -84,7 +84,7 @@ export default function CodexScreen(): React.ReactElement {
           hitSlop={12}
           style={styles.back}
         >
-          <Glyph name="back" size={24} color={colors['text-1']} />
+          <Glyph name="back" size={sizes.glyphGrid} color={colors['text-1']} />
         </Pressable>
         <Text variant="title">Codex</Text>
       </View>
@@ -126,7 +126,7 @@ export default function CodexScreen(): React.ReactElement {
                           chasing, so it is shown from the start. */}
                       <Glyph
                         name={glyphFor(item)}
-                        size={28}
+                        size={sizes.glyphHero}
                         color={isEarned ? colors.ink : colors['text-3']}
                       />
                     </View>
@@ -192,8 +192,8 @@ const styles = StyleSheet.create({
     marginBottom: spacing.x6,
   },
   back: {
-    width: 48,
-    height: 48,
+    width: sizes.touchMin,
+    height: sizes.touchMin,
     justifyContent: 'center',
   },
   scroll: {
@@ -215,6 +215,8 @@ const styles = StyleSheet.create({
   slot: {
     width: '30%',
     gap: spacing.x2,
+    // design.md 21.9 — the cell is a touch target, so it says how tall it is.
+    minHeight: sizes.touchMin,
   },
   slotShape: {
     width: '100%',

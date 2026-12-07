@@ -25,12 +25,12 @@ import Animated, {
 import { moveBy, moveInOrder, rankingOrder, type RankedOption } from '../domain/answers';
 import { haptics } from '../services/haptics';
 import { spring } from '../theme/springs';
-import { colors, radii, spacing } from '../theme/tokens';
+import { colors, radii, sizes, spacing } from '../theme/tokens';
 import { Glyph } from './Glyph';
 import { Text } from './Text';
 
 /** design.md 13.6 — the question chips are at least 56 tall. */
-const ROW_HEIGHT = 56;
+const ROW_HEIGHT = sizes.questionChipHeight;
 const ROW_GAP = spacing.x2;
 const PITCH = ROW_HEIGHT + ROW_GAP;
 
@@ -177,7 +177,7 @@ function RankRow({
       <GestureDetector gesture={gesture}>
         <Animated.View style={styles.inner}>
           <Animated.View style={[styles.handle, { opacity: dragging ? 1 : 0 }]} pointerEvents="none">
-            <Glyph name="grip" size={20} color={colors['text-3']} />
+            <Glyph name="grip" size={sizes.glyphSmall} color={colors['text-3']} />
           </Animated.View>
           <View style={styles.labelWrap}>
             {/* One line, always. The rows are laid out on a fixed pitch so
@@ -223,8 +223,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors['surface-2'],
   },
   handle: {
-    width: 20,
-    height: 20,
+    width: sizes.gripSize,
+    height: sizes.gripSize,
     alignItems: 'center',
     justifyContent: 'center',
   },

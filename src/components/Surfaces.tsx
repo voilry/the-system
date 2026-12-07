@@ -74,7 +74,7 @@ export function Chip({
   const palette = chipTone(tone, selected);
   const content = (
     <View style={[styles.chip, { backgroundColor: palette.background }, style]}>
-      {glyph ? <Glyph name={glyph} size={16} color={palette.text} /> : null}
+      {glyph ? <Glyph name={glyph} size={sizes.glyphMicro} color={palette.text} /> : null}
       <Text variant="label" color={palette.text}>
         {label}
       </Text>
@@ -146,7 +146,7 @@ export function CurrencyChip({ amounts, tone = 'reward' }: CurrencyChipProps): R
     >
       {parts.map((part) => (
         <View key={part.glyph} style={styles.currency}>
-          <Glyph name={part.glyph} size={16} color={palette.text} />
+          <Glyph name={part.glyph} size={sizes.glyphMicro} color={palette.text} />
           <Text variant="label" color={palette.text}>
             {part.value}
           </Text>
@@ -220,7 +220,7 @@ export function Numeral({
 
   return (
     <View style={[styles.numeralRow, align === 'center' && styles.numeralCenter]}>
-      {glyph ? <Glyph name={glyph} size={size === 'display-xl' ? 28 : 22} color={color} /> : null}
+      {glyph ? <Glyph name={glyph} size={size === 'display-xl' ? sizes.glyphHero : sizes.glyphMedium} color={color} /> : null}
       <Text variant={size} color={color} align={align}>
         {value}
       </Text>
@@ -560,7 +560,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x3,
     // design.md 21.10 — the label scales with the system font size, so the
     // chip grows instead of cutting the label off at 130%.
-    minHeight: 34,
+    minHeight: sizes.chipHeight,
     paddingVertical: spacing.x1,
     borderRadius: radii['r-full'],
   },
@@ -581,7 +581,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   unit: {
-    marginBottom: 2,
+    marginBottom: sizes.numeralUnitNudge,
   },
   track: {
     width: '100%',
@@ -595,12 +595,12 @@ const styles = StyleSheet.create({
     width: sizes.switchWidth,
     height: sizes.switchHeight,
     borderRadius: radii['r-full'],
-    padding: 3,
+    padding: sizes.switchInset,
     justifyContent: 'center',
   },
   switchThumb: {
-    width: sizes.switchHeight - 6,
-    height: sizes.switchHeight - 6,
+    width: sizes.switchHeight - sizes.switchInset * 2,
+    height: sizes.switchHeight - sizes.switchInset * 2,
     borderRadius: radii['r-full'],
     backgroundColor: colors.bone,
   },

@@ -28,7 +28,7 @@ import {
 import { useSignalSync } from '../src/hooks/useSignalSync';
 import { goToScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
-import { colors, radii, spacing } from '../src/theme/tokens';
+import { colors, radii, sizes, spacing } from '../src/theme/tokens';
 
 type Scene = 'opening' | 'assessment' | 'letter' | 'mode' | 'persona' | 'permissions' | 'close-time';
 
@@ -435,6 +435,8 @@ const styles = StyleSheet.create({
     borderRadius: radii['r-lg'],
     padding: spacing.x6,
     gap: spacing.x2,
+    // design.md 21.9 — the row is a touch target, so it says how tall it is.
+    minHeight: sizes.touchMin,
   },
   unlockTitle: {
     flexDirection: 'row',

@@ -19,7 +19,7 @@ import { isLivePlan, revealPlan } from '../src/domain/selectors';
 import { markPlanRevealShown } from '../src/engine/world';
 import { goToScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
-import { colors, spacing } from '../src/theme/tokens';
+import { colors, sizes, spacing } from '../src/theme/tokens';
 
 /** design.md 15.7 — the whole beat is under two and a half seconds. */
 const BEAT_MS = 2400;
@@ -112,7 +112,7 @@ export default function PlanRevealScreen(): React.ReactElement {
             <Core
               state="idle"
               rank={state.economy.rank}
-              size={Math.round(width * 0.38)}
+              size={Math.round(width * sizes.coreWidthRatio)}
               accessibilityLabel="No plan"
             />
           </Rise>
@@ -139,7 +139,7 @@ export default function PlanRevealScreen(): React.ReactElement {
         style={styles.skip}
         hitSlop={12}
       >
-        <Glyph name="close" size={24} color={colors['text-2']} />
+        <Glyph name="close" size={sizes.glyphGrid} color={colors['text-2']} />
       </Pressable>
 
       <View style={styles.body}>
@@ -147,7 +147,7 @@ export default function PlanRevealScreen(): React.ReactElement {
           <Core
             state="close"
             rank={state.economy.rank}
-            size={Math.round(width * 0.38)}
+            size={Math.round(width * sizes.coreWidthRatio)}
             accessibilityLabel="The plan is ready"
           />
         </Rise>
@@ -186,8 +186,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: spacing.x12,
     right: spacing.x6,
-    width: 48,
-    height: 48,
+    width: sizes.touchMin,
+    height: sizes.touchMin,
     alignItems: 'center',
     justifyContent: 'center',
   },

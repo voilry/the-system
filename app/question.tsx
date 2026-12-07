@@ -23,7 +23,7 @@ import { QUESTION_RULES } from '../src/engine/budgets';
 import { findQuestionCard } from '../src/engine/questions';
 import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
-import { colors, radii, spacing } from '../src/theme/tokens';
+import { colors, opacity, radii, sizes, spacing } from '../src/theme/tokens';
 
 export default function QuestionScreen(): React.ReactElement {
   const { cardId } = useLocalSearchParams<{ cardId: string }>();
@@ -262,12 +262,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors['surface-2'],
     borderRadius: radii['r-full'],
     paddingHorizontal: spacing.x6,
-    minHeight: 56,
+    minHeight: sizes.questionChipHeight,
     justifyContent: 'center',
   },
   optionDisabled: {
     // A control that cannot be used yet looks like it cannot be used yet.
-    opacity: 0.4,
+    opacity: opacity.disabled,
   },
   optionSelected: {
     backgroundColor: colors.bone,
@@ -282,7 +282,7 @@ const styles = StyleSheet.create({
     gap: spacing.x4,
   },
   skip: {
-    minHeight: 48,
+    minHeight: sizes.touchMin,
     justifyContent: 'center',
   },
   fallback: {

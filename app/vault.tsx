@@ -13,12 +13,12 @@ import { Button } from '../src/components/Button';
 import { Glyph } from '../src/components/Glyph';
 import { Rise } from '../src/components/motion';
 import { Dock, Screen } from '../src/components/Shell';
-import { Numeral } from '../src/components/Surfaces';
+import { Numeral, ShapeCard } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { amountLine } from '../src/domain/currency';
 import { goToDestination } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
-import { colors, radii, spacing } from '../src/theme/tokens';
+import { colors, radii, sizes, spacing } from '../src/theme/tokens';
 
 export default function VaultScreen(): React.ReactElement {
   const { state } = useStore();
@@ -27,29 +27,31 @@ export default function VaultScreen(): React.ReactElement {
   return (
     <Screen>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-        <Rise style={styles.gateCard}>
-          <Text variant="title" color={colors.ink}>
-            Gate
-          </Text>
-          <Numeral
-            value={state.economy.keys}
-            tone="reward"
-            size="display-xl"
-            glyph="key"
-          />
-          {/* The line only appears when it carries information: how to get
-              a key. The numeral above already says how many there are. */}
-          {canOpen ? null : (
-            <Text variant="caption" color={colors['text-2']}>
-              Keys come from cleared quests.
+        <Rise>
+          <ShapeCard focal style={styles.gateCard}>
+            <Text variant="title" color={colors.ink}>
+              Gate
             </Text>
-          )}
-          <Button
-            label="Open"
-            onPress={() => router.push('/gate')}
-            variant="system"
-            disabled={!canOpen}
-          />
+            <Numeral
+              value={state.economy.keys}
+              tone="reward"
+              size="display-xl"
+              glyph="key"
+            />
+            {/* The line only appears when it carries information: how to get
+                a key. The numeral above already says how many there are. */}
+            {canOpen ? null : (
+              <Text variant="caption" color={colors['text-2']}>
+                Keys come from cleared quests.
+              </Text>
+            )}
+            <Button
+              label="Open"
+              onPress={() => router.push('/gate')}
+              variant="system"
+              disabled={!canOpen}
+            />
+          </ShapeCard>
         </Rise>
 
         <Pressable
@@ -58,7 +60,7 @@ export default function VaultScreen(): React.ReactElement {
           onPress={() => router.push('/codex')}
           style={styles.row}
         >
-          <Glyph name="vault" size={24} color={colors['text-1']} />
+          <Glyph name="vault" size={sizes.glyphGrid} color={colors['text-1']} />
           <View style={styles.rowText}>
             <Text variant="title">Codex</Text>
             <Text variant="caption" color={colors['text-2']}>
@@ -73,7 +75,7 @@ export default function VaultScreen(): React.ReactElement {
           onPress={() => router.push('/market')}
           style={styles.row}
         >
-          <Glyph name="shard" size={24} color={colors['text-1']} />
+          <Glyph name="shard" size={sizes.glyphGrid} color={colors['text-1']} />
           <View style={styles.rowText}>
             <Text variant="title">Market</Text>
             <Text variant="caption" color={colors['text-2']}>
@@ -94,9 +96,6 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.x12,
   },
   gateCard: {
-    backgroundColor: colors.bone,
-    borderRadius: radii['r-xl'],
-    padding: spacing.x6,
     gap: spacing.x4,
   },
   row: {
@@ -106,6 +105,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors['surface-1'],
     borderRadius: radii['r-lg'],
     padding: spacing.x6,
+    // design.md 21.9 — the row is a touch target, so it says how tall it is.
+    minHeight: sizes.touchMin,
   },
   rowText: {
     flex: 1,

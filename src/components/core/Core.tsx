@@ -38,7 +38,7 @@ import { useAmbientPhase } from '../../hooks/useAmbientPhase';
 import { haptics } from '../../services/haptics';
 import { ambientWave, coreGlowIntensity, type CoreLook } from '../../theme/motion';
 import { pressScale, spring } from '../../theme/springs';
-import { colors } from '../../theme/tokens';
+import { colors, sizes } from '../../theme/tokens';
 import { Glow } from '../Glow';
 import {
   currentPoints,
@@ -79,7 +79,7 @@ function buildPath(
   if (count < 4) return;
   const cx = size / 2;
   const cy = size / 2;
-  const radius = size * 0.38;
+  const radius = size * sizes.corePointRadius;
 
   const px = (index: number) => cx + (points[((index % count) + count) % count * 2] ?? 0) * radius;
   const py = (index: number) => cy + (points[((index % count) + count) % count * 2 + 1] ?? 0) * radius;
@@ -263,7 +263,7 @@ export function Core({
     if (count < 4) return;
     const cx = size / 2;
     const cy = size / 2;
-    const radius = size * 0.38;
+    const radius = size * sizes.corePointRadius;
     const top = size * (1 - liquid.value);
 
     const px = (index: number) => cx + (flat[((index % count) + count) % count * 2] ?? 0) * radius;

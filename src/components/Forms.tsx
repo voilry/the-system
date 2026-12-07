@@ -31,7 +31,7 @@ import Animated, {
 
 import { exitMs } from '../theme/motion';
 import { spring } from '../theme/springs';
-import { colors, radii, sizes, spacing } from '../theme/tokens';
+import { colors, radii, shadow, sizes, spacing } from '../theme/tokens';
 import { type as typeScale, labelTravel } from '../theme/typography';
 import { Glyph } from './Glyph';
 import { Text } from './Text';
@@ -322,7 +322,7 @@ export function Sheet({
                   hitSlop={12}
                   style={styles.sheetButton}
                 >
-                  <Glyph name="back" size={24} color={colors['text-1']} />
+                  <Glyph name="back" size={sizes.glyphGrid} color={colors['text-1']} />
                 </Pressable>
               ) : (
                 <Pressable
@@ -332,7 +332,7 @@ export function Sheet({
                   hitSlop={12}
                   style={styles.sheetButton}
                 >
-                  <Glyph name="close" size={24} color={colors['text-1']} />
+                  <Glyph name="close" size={sizes.glyphGrid} color={colors['text-1']} />
                 </Pressable>
               )}
               {title ? (
@@ -431,10 +431,10 @@ const styles = StyleSheet.create({
     // reach and leave the user in a sheet they cannot answer.
     maxHeight: '92%',
     shadowColor: colors.shadow,
-    shadowOpacity: 0.4,
-    shadowRadius: 28,
-    shadowOffset: { width: 0, height: -8 },
-    elevation: 24,
+    shadowOpacity: shadow.sheet.opacity,
+    shadowRadius: shadow.sheet.blur,
+    shadowOffset: { width: 0, height: shadow.sheet.offsetY },
+    elevation: shadow.sheet.elevation,
   },
   sheetScroll: {
     // The scrolling body takes the room the sheet has and no more.

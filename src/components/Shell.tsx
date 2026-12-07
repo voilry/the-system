@@ -25,7 +25,7 @@ import { dockMovesTo } from '../domain/flow';
 import { type DockDestination } from '../domain/routes';
 import { onTouch } from '../services/touch';
 import { fade } from '../theme/transitions';
-import { colors, margins, radii, sizes, spacing } from '../theme/tokens';
+import { colors, margins, radii, shadow, sizes, spacing } from '../theme/tokens';
 import { Glyph, type GlyphName } from './Glyph';
 import { Text } from './Text';
 
@@ -130,7 +130,7 @@ export function Dock({ active, onSelect }: DockProps): React.ReactElement {
               hitSlop={6}
             >
               <View style={[styles.dockGlyphWrap, selected && styles.dockGlyphSelected]}>
-                <Glyph name={item.glyph} size={22} color={selected ? colors.ink : colors['text-2']} />
+                <Glyph name={item.glyph} size={sizes.glyphMedium} color={selected ? colors.ink : colors['text-2']} />
               </View>
               {selected ? (
                 <Text variant="caption" color={colors['text-1']}>
@@ -171,10 +171,10 @@ const styles = StyleSheet.create({
     // the system font size, so the dock grows instead of clipping it.
     minHeight: sizes.dockHeight,
     shadowColor: colors.shadow,
-    shadowOpacity: 0.35,
-    shadowRadius: 22,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 12,
+    shadowOpacity: shadow.dock.opacity,
+    shadowRadius: shadow.dock.blur,
+    shadowOffset: { width: 0, height: shadow.dock.offsetY },
+    elevation: shadow.dock.elevation,
   },
   dockItem: {
     flexDirection: 'row',
@@ -183,8 +183,8 @@ const styles = StyleSheet.create({
     minHeight: sizes.dockHeight,
   },
   dockGlyphWrap: {
-    width: 40,
-    height: 32,
+    width: sizes.dockGlyph,
+    height: sizes.dockGlyphHeight,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii['r-full'],

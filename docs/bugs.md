@@ -583,6 +583,14 @@ the history survives context loss.*
 | B-567 | state/persistence | The renamed market effect had no migration | Fixed |
 | B-568 | tests | Nothing kept the app and the prompt on one word | Fixed |
 | B-569 | app/copy | The names of the Gate and the Codex could lose their capital | Fixed |
+| B-570 | app/, components | Every component metric was written by hand where it was used | Fixed |
+| B-571 | app/rows | Six rows could be shorter than the touch floor | Fixed |
+| B-572 | components/Shell, components/Forms | The shadow was written twice, differently | Fixed |
+| B-573 | app/, components/core | The Core's size was 38% of the screen in seven places | Fixed |
+| B-574 | components/Button, app/gate, app/question | The disabled alpha was written three times | Fixed |
+| B-575 | app/market, components/Background | The dim, the grain and the coin's ink were alphas of their own | Fixed |
+| B-576 | tests | Nothing ran the pre-ship checklist | Fixed |
+| B-577 | app/index, app/gate, app/vault | The focal card was three copies of a component nobody used | Fixed |
 
 ---
 
@@ -14286,3 +14294,191 @@ sentence that writes either name in lower case.
 
 **Verification.** `tests/terminology.test.ts` — "the names that are
 proper": the Gate and the Codex keep their capitals in every line.
+
+## B-570 — Every component metric was written by hand where it was used
+
+**File:** `app/`, `src/components/`, `src/theme/tokens.ts`
+**Status:** Fixed
+
+**Symptom.** A row's height, a glyph's size, a card's radius and a chip's
+floor were written as numbers inside the screen that used them. Twenty-four
+files held their own copies, so a change to one measurement left the other
+screens behind, and nothing could say what the app's measurements were.
+
+**Root cause.** The token table only ever held the metrics the first screens
+needed. Everything after that grew its own literal, and the design's rule —
+"All components are built from tokens. No hardcoded colors, sizes or
+springs" — was a sentence in a document rather than a fact about the code.
+
+**Fix.** `src/theme/tokens.ts` is now the one home for every component
+metric. The new entries are the ones the screens had been writing by hand:
+`questionChipHeight`, `chipHeight`, `rarityPillHeight`, `gateHoldHeight`,
+`marketTileHeight`, `sliderThumb`, `stepperWidth`, `switchInset`,
+`gripSize`, `captionSlotHeight`, `lineMeasure`, `cardMinWidth`,
+`numeralUnitNudge`, `trendHeight`, `trendStroke`, `dockGlyph`,
+`dockGlyphHeight`, the five glyph sizes, `corePointRadius`,
+`takeoverBloom`, `takeoverRipple` and `momentCircle`. Every screen and
+component now reads them.
+
+**Verification.** `tests/preShip.test.ts` — "writes no metric the table
+already owns": a width or a height that matches a number the table owns
+fails the build. The sweep touched twenty-four files.
+
+## B-571 — Six rows could be shorter than the touch floor
+
+**File:** `app/awakening.tsx`, `app/codex.tsx`, `app/market.tsx`,
+`app/today.tsx`, `app/vault.tsx`, `app/you.tsx`
+**Status:** Fixed
+
+**Symptom.** The unlock list, the codex slots, the market's Gate row, the
+floors on Today, the Vault's rows and the stat row on You were as tall as
+their padding and their label happened to make them. A short label made a
+row that a thumb could miss, and no line in the file said how tall the row
+was supposed to be.
+
+**Root cause.** The touch floor lived in the theme as `sizes.touchMin` and
+was used by the buttons, but a row that draws its own height never had to
+ask for it.
+
+**Fix.** Every one of those rows now says `minHeight: sizes.touchMin`, so
+the floor is written down and a longer label at 130% font scale grows the
+row instead of shrinking the target.
+
+**Verification.** `tests/preShip.test.ts` — "gives every touch target its
+floor": every pressable in every screen has to name a height, and the
+height has to come from the table.
+
+## B-572 — The shadow was written twice, differently
+
+**File:** `src/components/Forms.tsx`, `src/components/Shell.tsx`,
+`src/theme/tokens.ts`
+**Status:** Fixed
+
+**Symptom.** The bottom sheet wrote its shadow as 28 of blur, 0.4 of
+opacity and 24 of elevation; the dock wrote 22, 0.35 and 12. The design
+allows one shadow — "large blur, low opacity, warm-black" — and the app had
+two, written inline, where a change to the shadow had to be made twice and
+the two had already drifted apart.
+
+**Root cause.** The shadow was never a token. It was three numbers next to
+the style that used them.
+
+**Fix.** `shadow` in the token table holds the two shadows the app has, one
+for the sheet and one for the dock, each keeping its own look, and each
+carrying its own offset. The styles read them.
+
+**Verification.** `npm run typecheck`; the only shadow numbers left in the
+app are in `src/theme/tokens.ts`.
+
+## B-573 — The Core's size was 38% of the screen in seven places
+
+**File:** `app/index.tsx`, `app/quest.tsx`, `app/plan-reveal.tsx`,
+`app/gate.tsx`, `app/you.tsx`, `app/complete-day.tsx`,
+`src/components/core/Core.tsx`
+**Status:** Fixed
+
+**Symptom.** Every screen that draws the Core wrote `width * 0.38` for
+itself, and the Core wrote `size * 0.38` for the radius of its own sampled
+outline. A change to the Core's size on the Space changed it in one screen
+and in none of the others.
+
+**Root cause.** The ratio was a literal in eight files, and the literal was
+also the Core's own geometry, which made it look like two different
+numbers.
+
+**Fix.** `sizes.coreWidthRatio` and `sizes.corePointRadius` hold the two
+ratios, and every screen and the Core read them.
+
+**Verification.** `grep 0.38 app/ src/` returns only the token table;
+`npm run typecheck` is clean.
+
+## B-574 — The disabled alpha was written three times
+
+**File:** `src/components/Button.tsx`, `app/gate.tsx`, `app/question.tsx`,
+`src/theme/surfaces.ts`
+**Status:** Fixed
+
+**Symptom.** A disabled button faded to 40%, a disabled hold pill faded to
+40% and a disabled question option faded to 40% — by three separate
+literals, while a constant called `DISABLED_OPACITY` already existed in
+`src/theme/surfaces.ts` and only the button was reading it.
+
+**Root cause.** The one constant that held the number was in the tone
+module, and the two screens that needed the same number could not reach
+it, so they wrote their own.
+
+**Fix.** `opacity.disabled` is in the token table with the other opacities.
+`DISABLED_OPACITY` reads from it, and the button reads the table directly.
+
+**Verification.** `tests/preShip.test.ts` — "writes no alpha by hand": no
+screen or component may write a number where an alpha goes.
+
+## B-575 — The dim, the grain and the coin's ink were alphas of their own
+
+**File:** `app/market.tsx`, `app/today.tsx`, `src/components/Background.tsx`,
+`src/components/Glyph.tsx`
+**Status:** Fixed
+
+**Symptom.** The design names four alphas — an unaffordable item at 50%, a
+cleared floor at 90%, a missed floor at 75% and the film grain at 3 to 4% —
+and the app wrote each of them where it was used, along with the 22% ink
+inside the coin glyph.
+
+**Root cause.** Same cause as the disabled alpha: a number the design names
+was not a number the app could share.
+
+**Fix.** `opacity.dimmed`, `opacity.cleared`, `opacity.missed`,
+`opacity.grain` and `opacity.glyphInk` live in the token table, and the
+four files read them.
+
+**Verification.** `tests/preShip.test.ts` — "writes no alpha by hand".
+
+## B-576 — Nothing ran the pre-ship checklist
+
+**File:** `tests/preShip.test.ts`
+**Status:** Fixed
+
+**Symptom.** `docs/design.md` §21 asks twelve questions of every screen
+before the app ships. Nothing asked them. A border, a radius written by
+hand, a second accent, a primary action that scrolls away or a screen with
+two focal cards could all arrive without a single thing noticing.
+
+**Root cause.** The checklist was a document. The design's other rules had
+tests because someone wrote them one at a time; this one had none.
+
+**Fix.** A new test reads the sources and asks the questions a source can
+answer: every radius comes from the scale, every touch target names its
+floor, no metric the table owns is written by hand, no alpha is written by
+hand, one accent per screen, clay only where something is lost, one
+primary action, the primary action out of the scrolling body, one focal
+card, no spring numbers outside the theme, every ambient layer pauses when
+the user cannot see it, and no moment runs past two and a half seconds.
+
+**Verification.** `tests/preShip.test.ts` — twelve checks over every screen
+and every component. The border, case, copy and contrast checks stay in
+`tests/designLaws.test.ts`, `tests/copy.test.ts` and
+`tests/contrast.test.ts`, so nothing is asked twice.
+
+## B-577 — The focal card was three copies of a component nobody used
+
+**File:** `app/index.tsx`, `app/gate.tsx`, `app/vault.tsx`
+**Status:** Fixed
+
+**Symptom.** The design has one focal card — bone, ink, `r-xl` — and the
+app has a `ShapeCard` component that draws it. No screen used that
+component. The Space's title card, the Gate's reveal card and the Vault's
+key card each wrote the same three lines of style by hand, so the rule the
+component existed to hold was held in three places instead of one, and the
+component itself was dead code.
+
+**Root cause.** The component was written before the screens that needed
+it, and the screens grew their own cards instead.
+
+**Fix.** The three screens draw `<ShapeCard focal>` and keep only what is
+theirs — the gap, the alignment and the floor — in their own style. The
+bone, the radius and the padding come from the component, and the tone
+rule stays in `shapeCardTone`.
+
+**Verification.** `tests/preShip.test.ts` — "gives every screen at most one
+focal card": the count is the component's focal cards plus any focal card a
+screen wrote by hand, and it may not exceed one.

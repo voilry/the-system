@@ -33,7 +33,7 @@ import { dungeonBroken, dungeonWaitReason, findQuest, isFloorLocked } from '../s
 import { haptics } from '../src/services/haptics';
 import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
-import { colors, radii, spacing } from '../src/theme/tokens';
+import { colors, radii, sizes, spacing } from '../src/theme/tokens';
 
 export default function QuestScreen(): React.ReactElement {
   const { questId } = useLocalSearchParams<{ questId: string }>();
@@ -271,7 +271,7 @@ export default function QuestScreen(): React.ReactElement {
           hitSlop={12}
           style={styles.back}
         >
-          <Glyph name="back" size={24} color={colors['text-1']} />
+          <Glyph name="back" size={sizes.glyphGrid} color={colors['text-1']} />
         </Pressable>
         <Text variant="caption" color={colors['text-2']}>
           {dungeon?.name ?? 'Quest'}
@@ -288,7 +288,7 @@ export default function QuestScreen(): React.ReactElement {
           <Core
             state={running ? 'quest' : 'idle'}
             rank={state.economy.rank}
-            size={Math.round(width * 0.38)}
+            size={Math.round(width * sizes.coreWidthRatio)}
             progress={Math.max(0, Math.min(1, progress))}
             accessibilityLabel={
               running
@@ -451,8 +451,8 @@ const styles = StyleSheet.create({
     gap: spacing.x3,
   },
   back: {
-    width: 48,
-    height: 48,
+    width: sizes.touchMin,
+    height: sizes.touchMin,
     justifyContent: 'center',
   },
   body: {

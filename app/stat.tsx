@@ -15,7 +15,7 @@ import { Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
-import { colors, spacing } from '../src/theme/tokens';
+import { colors, sizes, spacing } from '../src/theme/tokens';
 
 export default function StatScreen(): React.ReactElement {
   const { statId } = useLocalSearchParams<{ statId: string }>();
@@ -79,7 +79,7 @@ export default function StatScreen(): React.ReactElement {
             {trend ? (
               <Svg
                 width="100%"
-                height={40}
+                height={sizes.trendHeight}
                 viewBox="0 0 100 40"
                 // The line is a picture of the trend, and the words say what
                 // it means. The words are for the screen reader: the shape
@@ -88,7 +88,13 @@ export default function StatScreen(): React.ReactElement {
                 accessible
                 accessibilityLabel={`Trend: ${trendLabel}`}
               >
-                <Path d={trend} stroke={colors.ember} strokeWidth={3} fill="none" strokeLinecap="round" />
+                <Path
+                  d={trend}
+                  stroke={colors.ember}
+                  strokeWidth={sizes.trendStroke}
+                  fill="none"
+                  strokeLinecap="round"
+                />
               </Svg>
             ) : null}
           </View>

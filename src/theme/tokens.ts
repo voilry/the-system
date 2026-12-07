@@ -90,17 +90,112 @@ export type RadiusToken = keyof typeof radii;
 
 /** 13 — component metrics. */
 export const sizes = {
+  /** 7 — the floor for every touch target. */
   touchMin: 48,
+  /** 13.1 — the primary button. */
   primaryHeight: 60,
+  /** 13.1 — the secondary button. */
   secondaryHeight: 52,
   /** 13.5 — the input is 56 tall and grows with the text. */
   inputHeight: 56,
+  /** 13.6 — a question option is at least 56 tall, and the ranking's rows are the same. */
+  questionChipHeight: 56,
+  /** 13.2 — the chip's own floor. The label grows with the system font size. */
+  chipHeight: 34,
+  /** The rarity label's own pill: smaller than a chip, and it holds one word. */
+  rarityPillHeight: 30,
+  /** 15.8 — the Gate's hold pill. It is held, so it has to be a thumb's size. */
+  gateHoldHeight: 64,
+  /** 15.10 — the market's tile. The two columns stay even. */
+  marketTileHeight: 150,
+  /** 13.6 — the slider's thumb. */
+  sliderThumb: 28,
+  /** The slider's stepper column: two buttons side by side. */
+  stepperWidth: 72,
+  /** 13.10 — the switch's track padding. The thumb is the track minus this. */
+  switchInset: 3,
+  /** The ranking's drag handle. */
+  gripSize: 20,
+  /** 11 — the caption slot on the Space. The line does not move when it appears. */
+  captionSlotHeight: 20,
+  /** 5.3 — the measure of a display line. It never runs the full width of a wide phone. */
+  lineMeasure: 320,
+  /** 11 — a focal card's own floor, so it never reads as a thin strip. */
+  cardMinWidth: 260,
+  /** 13.7 — the unit beside a hero numeral sits a little lower than the numeral's baseline. */
+  numeralUnitNudge: 2,
+  /** 15.11 — the stat's trend line. */
+  trendHeight: 40,
+  /** 15.11 — the trend line's stroke. It is a data line, not a hairline. */
+  trendStroke: 3,
+  /** 12 — the dock's own height. */
   dockHeight: 64,
+  /** The dock's glyph box. */
+  dockGlyph: 40,
+  /** The bone pill behind the selected destination's glyph. */
+  dockGlyphHeight: 32,
+  /** 13.10 — the switch. */
   switchWidth: 52,
   switchHeight: 32,
+  /** 13.8 — the progress track is at least 12dp tall. */
   progressTrack: 12,
+  /** 14 — the icon grid. Every glyph is drawn on 24 by 24. */
   glyphGrid: 24,
+  /** 14 — a glyph inside a chip or a small label. */
+  glyphMicro: 16,
+  /** 14 — a glyph beside a body line. */
+  glyphSmall: 20,
+  /** 14 — a glyph in the dock or beside a numeral. */
+  glyphMedium: 22,
+  /** 14 — a glyph that carries a card of its own. */
+  glyphLarge: 26,
+  /** 14 — a glyph beside a hero numeral. */
+  glyphHero: 28,
+  /** 10 — the Core is about 38% of the screen width on Space. */
   coreWidthRatio: 0.38,
+  /** 10 — how far the sampled outline's points reach from the centre. */
+  corePointRadius: 0.38,
+  /** 15.4 — the takeover's bloom and the ripple that expands from the centre. */
+  takeoverBloom: 360,
+  takeoverRipple: 260,
+  /** 13.9 — the moment's circle. */
+  momentCircle: 220,
+} as const;
+
+/**
+ * 6.3 — the shadows on the floating surfaces.
+ *
+ * The design allows a shadow on the dock and on the bottom sheets, and on
+ * nothing else: "large blur, low opacity, warm-black". The dock sits lower
+ * and softer than a sheet, so the two are two shadows.
+ */
+export const shadow = {
+  /** The bottom sheet: the tallest thing on the screen. */
+  sheet: { blur: 28, opacity: 0.4, elevation: 24, offsetY: -8 },
+  /** The dock: lower and softer, because it never leaves the bottom. */
+  dock: { blur: 22, opacity: 0.35, elevation: 12, offsetY: 8 },
+} as const;
+
+/**
+ * 4.4, 13.2, 15.2, 15.10 — the opacities the design names.
+ *
+ * A control that cannot be used and a price the user cannot pay are two
+ * different things, so they are two numbers. The grain is the third: it is
+ * the one place where the background is not flat.
+ */
+export const opacity = {
+  /** 13.2 — a disabled control fades to forty percent and never scales. */
+  disabled: 0.4,
+  /** 15.10 — an item the user cannot afford yet. */
+  dimmed: 0.5,
+  /** 15.2 — a cleared floor keeps most of its weight. */
+  cleared: 0.9,
+  /** 15.2 — a floor that was dodged or that expired. */
+  missed: 0.75,
+  /** 4.4 — the film grain on the background. */
+  grain: 0.035,
+  /** 14 — the ink inside the coin glyph, so the coin reads as a ring. */
+  glyphInk: 0.22,
 } as const;
 
 export const durations = {

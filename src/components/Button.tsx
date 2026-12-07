@@ -12,8 +12,8 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-na
 
 import { haptics as hapticService } from '../services/haptics';
 import { pressScale, spring } from '../theme/springs';
-import { buttonTone, DISABLED_OPACITY, type ButtonVariant } from '../theme/surfaces';
-import { colors, radii, sizes, spacing } from '../theme/tokens';
+import { buttonTone, type ButtonVariant } from '../theme/surfaces';
+import { colors, opacity, radii, sizes, spacing } from '../theme/tokens';
 import { Text } from './Text';
 
 export type { ButtonVariant } from '../theme/surfaces';
@@ -147,7 +147,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x2,
   },
   disabled: {
-    opacity: DISABLED_OPACITY,
+    opacity: opacity.disabled,
   },
   labelWrap: {
     alignItems: 'center',
