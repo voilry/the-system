@@ -570,6 +570,14 @@ the history survives context loss.*
 | B-554 | hooks/useAppLifecycle | The tap that started the app could be lost, or could open the screen twice | Fixed |
 | B-555 | hooks/useAppLifecycle | The missed days were only marked when the app was launched | Fixed |
 | B-556 | domain/planning | The day was written before the Awakening had finished | Fixed |
+| B-557 | domain/currency | The currency was written in the singular | Fixed |
+| B-558 | app/market | The market spoke in placeholder tone | Fixed |
+| B-559 | engine/overrides | The System talked about itself in the third person | Fixed |
+| B-560 | app/buttons | Three buttons were three words long | Fixed |
+| B-561 | app/awakening, app/settings | "Fewer calls" was the app's jargon, not the user's | Fixed |
+| B-562 | engine/validator | The copy rules covered two fields and never put the copy back | Fixed |
+| B-563 | app/complete-day | The insight restated the tally | Fixed |
+| B-564 | engine/starterPlan | The starter day's two-minute title was five words long | Fixed |
 
 ---
 
@@ -13975,3 +13983,190 @@ the proof it carries — a letter, a plan, or a day that was lived.
 
 **Verification.** `tests/planning.test.ts` — "refuses a day before the user
 has woken up". `npm run typecheck` and the full suite.
+
+## B-557 — The currency was written in the singular
+
+**File:** `src/components/Surfaces.tsx`, `app/market.tsx`, `app/vault.tsx`, `app/gate.tsx`
+**Status:** Fixed
+
+**Symptom.** The reward chip announced itself to a screen reader as "2
+key" — the number was right and the unit was wrong. The market's Gate row
+read "1 keys", the vault read "1 shards". The number and the word beside it
+disagreed, on the screens where the number is the point.
+
+**Root cause.** Every screen wrote its currency by hand, and the glyph's
+name — `key`, `shard` — is singular. One place got it right (the plain-text
+line in `currencyLine`) and the rest did not, because the rule lived in one
+caller instead of in the currency itself.
+
+**Fix.** One module writes a currency now: `src/domain/currency.ts` holds
+`unitOf`, `unitWord`, `amountLine` and `pluralWord`, and every screen uses
+them. The chip's spoken form, the Gate row, the shelf, the vault and the
+plain-text line are now written by the same rule.
+
+**Verification.** `tests/copy.test.ts` — "the currency": one key, two keys,
+twenty gold, forty xp, and the line that leaves the zeroes out.
+
+## B-558 — The market spoke in placeholder tone
+
+**File:** `app/market.tsx`
+**Status:** Fixed
+
+**Symptom.** A purchase closed the sheet and said "Bought." The shard
+trade said "The Gate gave something up." The effect row of the one item
+the code cannot deliver said "Not available yet." A refused purchase said
+"The purchase did not go through." without saying why it was refused.
+
+**Root cause.** The copy was written before the code knew what each item
+did. The branches were placeholders for sentences nobody wrote, and design.md
+16.11 says a placeholder is not a tone: it has to say what happened and
+what to do.
+
+**Fix.** Each item says what the user got ("One collectible added to the
+Codex.", "The quest is now its two-minute version."). The one item the app
+cannot deliver says so. A refused purchase shows the engine's own reason,
+which always names the fact that stopped it, and the fallback still says
+what happened.
+
+**Verification.** `tests/copy.test.ts` scans every string in the app's own
+sources for placeholder tone. The engine's refusal reasons were already
+honest.
+
+## B-559 — The System talked about itself in the third person
+
+**File:** `src/engine/overrides.ts`
+**Status:** Fixed
+
+**Symptom.** With the "Exams" override the Space said "The System stays
+quiet until evening." With "Leave me alone" it said "The System will not
+speak unless asked." A line of the System's voice that describes the
+System while it is not speaking, and states a rule the user did not ask
+for.
+
+**Root cause.** The lines were written as descriptions *of* the app instead
+of as the app speaking. The first two overrides were written in the
+System's voice; the last two were not.
+
+**Fix.** The four lines are in one voice now: "The interrupts wait until
+evening." and "Nothing interrupts you." The rule that a System line does
+not talk about the System is now a test.
+
+**Verification.** `tests/copy.test.ts` — "never talks about the System in
+the third person", over all four overrides.
+
+## B-560 — Three buttons were three words long
+
+**File:** `app/complete-day.tsx`, `app/return.tsx`, `app/interrupt.tsx`, `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** The Space offered "Close the day", the Return screen offered
+"See the plan", and the interrupt screen offered "Go to today".
+design.md 16.3 says a button is one or two words.
+
+**Root cause.** The labels described the action instead of naming it. The
+Space's label was also written twice — once in the selector and once in the
+screen — so the two could drift apart.
+
+**Fix.** "Close", "Next day" and "Today". The Space's label lives in the
+selector, which is where the screen reads it from.
+
+**Verification.** `tests/copy.test.ts` reads every `Button` label in
+`app/` and holds it to two words. `tests/selectors.test.ts` holds the
+Space's own label.
+
+## B-561 — "Fewer calls" was the app's jargon, not the user's
+
+**File:** `app/awakening.tsx`, `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The choice between a one-day and a two-day plan was explained
+with "Fewer calls. The second day waits for its date." A "call" is the
+app's word for a request to the model. The user never makes one.
+
+**Root cause.** The copy was written from the implementation: the setting
+exists because the planner is called less often.
+
+**Fix.** The choice says what the user gets: "One plan covers two days. The
+second waits for its date." in the Awakening, and "One plan covers two
+days. The second day is written ahead." in the settings.
+
+**Verification.** `tests/copy.test.ts` scans the app's own copy for
+instructional and internal jargon.
+
+## B-562 — The copy rules covered two fields and never put the copy back
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The validator checked the capitals and the word count of
+`quest.title`, `quest.objective` and `plan.focus` — and even those were
+warnings, so a plan that shouted shipped to the screen. The rest of the
+copy the user reads was never checked at all: the reply lines, the System
+lines of the sealed events, the question prompts, the Gate items, the
+shelf, the two-minute titles, the chain names. And nothing was ever put
+back: the rules could only say no.
+
+**Root cause.** The rules were a list of field checks written inside the
+validator. Every new field was another rule to remember, and there was no
+way to repair a string — so the only options were to ship the copy as it
+was written or to throw the whole day away over a full stop.
+
+**Fix.** The rules live in one place now: `src/engine/copy.ts` holds the
+checks and the repairs, and `applyCopyRules` walks every string the user
+can read once. A string that is checked is a string that is repaired, so
+the two cannot drift. The repairs are safe: a shouted word is put in
+sentence case, the currency's name is put in lower case, a title's function
+words are lowered, an exclamation mark in the System's voice becomes a full
+stop. Nothing is cut — a title that is too long is a warning for the next
+night, not a sentence with its end sliced off.
+
+The validator runs the rules before every other check, so the rest of the
+validator judges the copy the user will actually read. The notes reach the
+next night capped at six, and the rest are counted instead of listed.
+
+**Verification.** `tests/copy.test.ts` — the rules, the repairs, the plan
+walk, the validator's persona handling and the cap.
+
+## B-563 — The insight restated the tally
+
+**File:** `app/complete-day.tsx`
+**Status:** Fixed
+
+**Symptom.** The Close Day screen showed "Nothing cleared." when the tally
+above it read 0/4, and "Everything cleared." when it read 4/4.
+design.md 16.6 says a label may not restate what the content already says,
+and plan.md's own example of the line is a fact: "Best focus window this
+week: 7 to 9am."
+
+**Root cause.** The line was written as a summary of the counter, and the
+counter was already on the screen. It was never a fact about the user.
+
+**Fix.** A new module, `src/domain/insight.ts`, counts the hours the user
+actually finished work in, over the week, and says it. The window is two
+hours wide and the clock is the phone's own, so the line is the hour the
+user lives in. One completion is not a window, so a thin day says nothing
+rather than dressing a number up as a fact.
+
+**Verification.** `tests/copy.test.ts` — "the insight at the close of the
+day": the window, the hour words, and the day that is too thin to say
+anything.
+
+## B-564 — The starter day's two-minute title was five words long
+
+**File:** `src/engine/starterPlan.ts`
+**Status:** Fixed
+
+**Symptom.** The two-minute version of "Put the phone down" was called
+"Two-minute put the phone down" — five words, where a title is four or
+fewer. The starter day is the copy the app ships without a model, so it
+broke the rule the model is held to.
+
+**Root cause.** The title was built by prefixing the quest's own title
+without counting the words the prefix took.
+
+**Fix.** The prefix is used only when the title has room for it. When the
+quest's own title is already four words, the small version keeps it, and
+the clock on the card says how small it is.
+
+**Verification.** `tests/copy.test.ts` — "the starter day": the starter
+plan breaks no copy rule, in the System voice and in the cute one.

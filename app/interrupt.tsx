@@ -117,7 +117,7 @@ export default function InterruptScreen(): React.ReactElement {
             {copy}
           </Text>
           <Button
-            label={answered === 'accepted' ? 'Go to today' : 'Back'}
+            label={answered === 'accepted' ? 'Today' : 'Back'}
             onPress={() => leaveScreen(answered === 'accepted' ? '/today' : '/')}
             variant="secondary"
           />

@@ -22,6 +22,7 @@ import { Chip } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { useCountUp } from '../src/hooks/useCountUp';
 import { lastOpenDate } from '../src/domain/selectors';
+import { closeInsight } from '../src/domain/insight';
 import { goToScreen } from '../src/services/navigation';
 import { dateKey, nextDayKey } from '../src/engine/timers';
 import { dayQuests, dayRewards } from '../src/engine/world';
@@ -140,13 +141,19 @@ export default function CompleteDayScreen(): React.ReactElement {
     }
   };
 
+  /**
+   * The insight.
+   *
+   * design.md 16.6 — no line that restates what the screen already says.
+   * The tally reads "2/4", so the line is only here when it adds a fact:
+   * when the user's work actually gets done.
+   */
   const insight = useMemo(() => {
-    // design.md 16.6 — no line that restates what the screen already says.
-    // The tally reads "2/4", so the line is only here when it adds a fact.
-    if (done === 0) return 'Nothing cleared.';
-    if (done === total) return 'Everything cleared.';
-    return undefined;
-  }, [done, total]);
+    const times = quests
+      .map((quest) => state.questRuntimes[quest.id]?.completedAt)
+      .filter((at): at is number => typeof at === 'number');
+    return closeInsight(state.history, times);
+  }, [quests, state.questRuntimes, state.history]);
 
   // There is no day to close. The screen says so and gets out of the way:
   // it never runs a ceremony for a day that was not lived.
@@ -264,7 +271,7 @@ export default function CompleteDayScreen(): React.ReactElement {
       <View style={styles.actions}>
         {phase === 'debrief' ? (
           <Button
-            label={closing ? 'Closing.' : 'Close the day'}
+            label={closing ? 'Closing.' : 'Close'}
             onPress={() => void handleClose()}
             disabled={closing}
             variant="primary"

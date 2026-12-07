@@ -22,6 +22,7 @@ import {
   TIMER_BOUNDS,
 } from './budgets';
 import { PlanSchema } from './planSchema';
+import { applyCopyRules } from './copy';
 import { effortCapMinutes } from './overrides';
 import { rankIndex } from './economy';
 import { isClock, isDateKey } from './timers';
@@ -29,6 +30,7 @@ import type {
   ContingencyCondition,
   IntensityMode,
   MarketStockItem,
+  PersonaId,
   Plan,
   Quest,
   QuestReward,
@@ -80,11 +82,28 @@ export interface ValidationContext {
    * a chain far above the user's rank is a chain the user cannot walk.
    */
   userRank?: Rank;
+  /**
+   * The persona the plan is written in.
+   *
+   * design.md 16.10 — the default System voice takes no exclamation marks,
+   * and the other personas may use them. The copy rules cannot know whose
+   * voice they are judging without it.
+   */
+  persona?: PersonaId;
   /** Maximum allowed similarity against recent quests. */
   maxSimilarity?: number;
 }
 
 const DEFAULT_MAX_SIMILARITY = 0.72;
+
+/**
+ * How many copy notes reach the model.
+ *
+ * The notes travel with the world and are read by the next night. A plan
+ * with twenty broken strings would bury the one that matters in a list of
+ * the same complaint, so the rest are counted instead of listed.
+ */
+const COPY_NOTE_LIMIT = 6;
 
 const STOP_WORDS = new Set([
   'the', 'a', 'an', 'and', 'or', 'to', 'of', 'in', 'on', 'for', 'with', 'your', 'you', 'do',
@@ -431,7 +450,42 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
     return { ok: false, issues };
   }
 
-  const plan: Plan = { ...(parsed.data as Omit<Plan, 'state'>), state: 'validated' };
+  let plan: Plan = { ...(parsed.data as Omit<Plan, 'state'>), state: 'validated' };
+
+  /* ---------------- copy rules ---------------- */
+
+  /**
+   * design.md 16 — the house style.
+   *
+   * The copy is put back into the style rather than refused: a shouted
+   * word and an exclamation mark in the System's voice are fixed, and the
+   * note tells the next night what the model wrote. The day is not worth
+   * throwing away over a full stop.
+   *
+   * The rules run first, so every check below judges the copy the user
+   * will actually read.
+   *
+   * The notes are capped. A plan with twenty bad strings would otherwise
+   * bury the notes that matter in a list of the same complaint.
+   */
+  const copy = applyCopyRules(plan, context.persona ?? 'system');
+  plan = copy.plan;
+  const copyNotes = copy.issues.slice(0, COPY_NOTE_LIMIT);
+  for (const issue of copyNotes) {
+    issues.push({
+      path: `copy.${issue.path}`,
+      message: issue.message,
+      severity: 'warning',
+    });
+  }
+  if (copy.issues.length > copyNotes.length) {
+    issues.push({
+      path: 'copy',
+      message: `${copy.issues.length - copyNotes.length} more strings broke the copy rules`,
+      severity: 'warning',
+    });
+  }
+
   const mode = context.mode;
   const ceilings = REWARD_CEILINGS[mode];
   const quests = allQuests(plan);
@@ -1413,28 +1467,6 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
         }
       }
     }
-  }
-
-  /* ---------------- copy rules ---------------- */
-
-  for (const { quest, path } of carried) {
-    if (/\b[A-Z]{3,}\b/.test(quest.title) || /\b[A-Z]{3,}\b/.test(quest.objective)) {
-      issues.push({
-        path: `${path}.title`,
-        message: 'Copy must not use all caps',
-        severity: 'warning',
-      });
-    }
-    if (quest.title.split(/\s+/).length > 4) {
-      issues.push({
-        path: `${path}.title`,
-        message: 'Titles are four words or fewer',
-        severity: 'warning',
-      });
-    }
-  }
-  if (plan.focus.split(/\s+/).length > 10) {
-    issues.push({ path: 'focus', message: 'The System line is ten words or fewer', severity: 'warning' });
   }
 
   const hasError = issues.some((issue) => issue.severity === 'error');

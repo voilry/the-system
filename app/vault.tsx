@@ -15,6 +15,7 @@ import { Rise } from '../src/components/motion';
 import { Dock, Screen } from '../src/components/Shell';
 import { Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
+import { amountLine } from '../src/domain/currency';
 import { goToDestination } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
@@ -68,7 +69,7 @@ export default function VaultScreen(): React.ReactElement {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Market, ${state.economy.shards} shards`}
+          accessibilityLabel={`Market, ${amountLine(state.economy.shards, 'shard')}`}
           onPress={() => router.push('/market')}
           style={styles.row}
         >
@@ -76,7 +77,7 @@ export default function VaultScreen(): React.ReactElement {
           <View style={styles.rowText}>
             <Text variant="title">Market</Text>
             <Text variant="caption" color={colors['text-2']}>
-              {state.economy.shards} shards
+              {amountLine(state.economy.shards, 'shard')}
             </Text>
           </View>
         </Pressable>

@@ -314,6 +314,20 @@ export function buildStarterPlan(input: StarterPlanInput): Plan {
   return plan;
 }
 
+/**
+ * The title of the two-minute version.
+ *
+ * design.md 16.3 — a title is four words or fewer. "Two-minute" is worth
+ * saying, but not at the cost of a title that breaks the rule: when the
+ * quest's own title is already four words, the small version keeps it and
+ * the clock says how small it is.
+ */
+function twoMinuteTitle(title: string): string {
+  const words = title.trim().split(/\s+/).filter(Boolean).map((word) => word.toLowerCase());
+  if (words.length <= 3) return `Two-minute ${words.join(' ')}`;
+  return words.join(' ');
+}
+
 function makeQuest(input: {
   id: string;
   title: string;
@@ -340,7 +354,7 @@ function makeQuest(input: {
       : { stakes: { xp: Math.round(input.reward.xp * 0.25), gold: Math.round(input.reward.gold * 0.25), keys: 0 } }),
     cue: input.cue,
     twoMinute: {
-      title: `Two-minute ${input.title.toLowerCase()}`,
+      title: twoMinuteTitle(input.title),
       objective: 'Do the smallest version that still counts.',
       target: { value: 2, unit: 'minutes' },
     },

@@ -110,7 +110,7 @@ export default function ReturnScreen(): React.ReactElement {
       <View style={styles.actions}>
         {ready ? (
           <Button
-            label={hasMissed ? 'Close the day' : 'See the plan'}
+            label={hasMissed ? 'Close' : 'Next day'}
             onPress={() => void handlePrimary()}
             disabled={planning}
             variant="primary"

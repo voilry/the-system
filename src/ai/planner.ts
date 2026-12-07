@@ -350,6 +350,8 @@ function buildValidationContext(
     override,
     // plan.md 7.2 — the chain is ranked where the user stands.
     userRank: state.economy.rank,
+    // design.md 16.10 — the copy rules know whose voice they are judging.
+    persona: state.profile.persona,
   };
 }
 

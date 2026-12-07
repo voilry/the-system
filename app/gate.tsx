@@ -24,6 +24,7 @@ import { Glyph } from '../src/components/Glyph';
 import { Moment } from '../src/components/Moment';
 import { Progress } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
+import { amountLine } from '../src/domain/currency';
 import { GATE_ODDS, PITY_THRESHOLD } from '../src/engine/budgets';
 import { pityProgress } from '../src/engine/gates';
 import { haptics } from '../src/services/haptics';
@@ -167,7 +168,7 @@ export default function GateScreen(): React.ReactElement {
             state={revealed ? 'interrupt' : 'idle'}
             rank={state.economy.rank}
             size={Math.round(width * 0.38)}
-            accessibilityLabel={`Gate, ${state.economy.keys} keys`}
+            accessibilityLabel={`Gate, ${amountLine(state.economy.keys, 'key')}`}
             reducedMotion={reducedMotion}
           />
         </Animated.View>

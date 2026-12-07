@@ -300,7 +300,7 @@ export function spaceView(state: WorldState, now: number): SpaceView {
       line: 'Day is ready to close.',
       coreState: 'close',
       action: 'close',
-      actionLabel: 'Close the day',
+      actionLabel: 'Close',
       ...(caption ? { caption } : {}),
       awaitingReveal,
     };
@@ -320,7 +320,7 @@ export function spaceView(state: WorldState, now: number): SpaceView {
         line: 'A day is still open.',
         coreState: 'close',
         action: 'close',
-        actionLabel: 'Close the day',
+        actionLabel: 'Close',
         ...(overrideCaption ? { caption: overrideCaption } : caption ? { caption } : {}),
         awaitingReveal,
       };

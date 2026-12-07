@@ -16,6 +16,48 @@ export interface CurrencyAmounts {
   keys: number;
 }
 
+/** The units the app writes a currency in. */
+export type CurrencyUnit = 'xp' | 'gold' | 'key' | 'shard';
+
+/**
+ * The unit a currency is written in.
+ *
+ * The market's own type says "keys" and "shards", because that is the name
+ * of the field it is stored in. The app writes them in the singular: one
+ * key, four keys.
+ */
+export function unitOf(currency: 'gold' | 'keys' | 'shards'): CurrencyUnit {
+  if (currency === 'keys') return 'key';
+  if (currency === 'shards') return 'shard';
+  return 'gold';
+}
+
+/**
+ * The unit with its number of things.
+ *
+ * "one key" and not "one keys": the plural is the only thing that changes
+ * with the number.
+ */
+export function unitWord(count: number, unit: CurrencyUnit): string {
+  if (unit === 'xp' || unit === 'gold') return unit;
+  return count === 1 ? unit : `${unit}s`;
+}
+
+/** The unit and the number together: "1 key", "4 keys", "20 gold". */
+export function amountLine(count: number, unit: CurrencyUnit): string {
+  return `${count} ${unitWord(count, unit)}`;
+}
+
+/**
+ * The unit in its plural form.
+ *
+ * "Not enough keys" says the unit, not the price: the price is on the
+ * shelf already.
+ */
+export function pluralWord(unit: CurrencyUnit): string {
+  return unitWord(2, unit);
+}
+
 /**
  * The line for a set of amounts.
  *
@@ -25,8 +67,8 @@ export interface CurrencyAmounts {
 export function currencyLine(amounts: CurrencyAmounts | undefined): string {
   if (!amounts) return '';
   const parts: string[] = [];
-  if (amounts.xp > 0) parts.push(`${amounts.xp} xp`);
-  if (amounts.gold > 0) parts.push(`${amounts.gold} gold`);
-  if (amounts.keys > 0) parts.push(`${amounts.keys} ${amounts.keys === 1 ? 'key' : 'keys'}`);
+  if (amounts.xp > 0) parts.push(amountLine(amounts.xp, 'xp'));
+  if (amounts.gold > 0) parts.push(amountLine(amounts.gold, 'gold'));
+  if (amounts.keys > 0) parts.push(amountLine(amounts.keys, 'key'));
   return parts.join(' · ');
 }

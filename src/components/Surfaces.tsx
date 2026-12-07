@@ -18,6 +18,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { haptics } from '../services/haptics';
+import { amountLine, type CurrencyUnit } from '../domain/currency';
 import {
   chipTone,
   currencyTone,
@@ -116,6 +117,13 @@ export interface CurrencyChipProps {
   tone?: 'reward' | 'stakes';
 }
 
+/** The unit a glyph stands for, so the spoken form says "keys" and not "key". */
+function unitOfGlyph(glyph: GlyphName): CurrencyUnit {
+  if (glyph === 'xp') return 'xp';
+  if (glyph === 'gold') return 'gold';
+  return 'key';
+}
+
 export function CurrencyChip({ amounts, tone = 'reward' }: CurrencyChipProps): React.ReactElement | null {
   const parts = (
     [
@@ -133,7 +141,7 @@ export function CurrencyChip({ amounts, tone = 'reward' }: CurrencyChipProps): R
     <View
       style={[styles.chip, { backgroundColor: palette.background }]}
       accessibilityLabel={parts
-        .map((part) => `${part.value} ${part.glyph === 'xp' ? 'xp' : part.glyph}`)
+        .map((part) => amountLine(part.value, unitOfGlyph(part.glyph)))
         .join(', ')}
     >
       {parts.map((part) => (

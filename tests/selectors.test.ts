@@ -290,7 +290,8 @@ describe('the space', () => {
     };
     const view = spaceView(stale, new Date(2026, 0, 2, 9, 0).getTime());
     expect(view.action).toBe('close');
-    expect(view.actionLabel).toBe('Close the day');
+    // design.md 16.3 — a button is one or two words.
+    expect(view.actionLabel).toBe('Close');
     expect(view.line).toBe('A day is still open.');
   });
 

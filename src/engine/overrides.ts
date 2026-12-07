@@ -81,7 +81,7 @@ const RULES: Record<UserOverride, OverrideRules> = {
     effortFactor: 0.6,
     suppressNotifications: false,
     label: 'Exams',
-    systemLine: 'The System stays quiet until evening.',
+    systemLine: 'The interrupts wait until evening.',
   },
   'leave-me-alone': {
     voidStakes: true,
@@ -91,7 +91,7 @@ const RULES: Record<UserOverride, OverrideRules> = {
     effortFactor: 0.4,
     suppressNotifications: true,
     label: 'Leave me alone',
-    systemLine: 'The System will not speak unless asked.',
+    systemLine: 'Nothing interrupts you.',
   },
 };
 

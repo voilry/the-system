@@ -17,6 +17,7 @@ import { Rise } from '../src/components/motion';
 import { Notice } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import type { MarketStockItem, Plan } from '../src/engine/types';
+import { amountLine, pluralWord, unitOf, type CurrencyUnit } from '../src/domain/currency';
 import { formatDayKey } from '../src/engine/timers';
 import { findQuest, marketItemSupported, marketPurchaseReady } from '../src/engine/world';
 import { leaveScreen } from '../src/services/navigation';
@@ -52,10 +53,8 @@ function itemGlyph(item: MarketStockItem): GlyphName {
 }
 
 /** The currency, in words. The glyph alone is not a word. */
-function currencyWord(currency: MarketStockItem['currency']): string {
-  if (currency === 'gold') return 'gold';
-  if (currency === 'keys') return 'keys';
-  return 'shards';
+function currencyWord(currency: MarketStockItem['currency']): CurrencyUnit {
+  return unitOf(currency);
 }
 
 /**
@@ -69,7 +68,7 @@ function boughtLine(item: MarketStockItem): string {
     case 'streak-shield':
       return 'One shield. The next missed day is absorbed.';
     case 'quest-reroll':
-      return 'The quest is the smaller one now.';
+      return 'The quest is now its two-minute version.';
     case 'rest-day-pass':
       return 'The unfinished quests are withdrawn. No stakes.';
     case 'xp-boost':
@@ -77,10 +76,12 @@ function boughtLine(item: MarketStockItem): string {
     case 'cooldown-lift':
       return 'The cooldown is lifted.';
     case 'shard-exchange':
-      return 'The Gate gave something up.';
+      return 'One collectible added to the Codex.';
     case 'access-unlock':
     default:
-      return 'Bought.';
+      // The shelf never offers this one: the code has nothing to deliver.
+      // The line says so rather than pretending a purchase happened.
+      return 'The app cannot deliver this one.';
   }
 }
 
@@ -133,7 +134,9 @@ export default function MarketScreen(): React.ReactElement {
     const bought = buying;
     setBuying(undefined);
     if (!result.ok) {
-      setNotice({ text: result.error ?? 'The purchase did not go through.', failed: true });
+      // The engine always says why it refused. The line here is the last
+      // resort, and it still says what happened.
+      setNotice({ text: result.error ?? 'The purchase was refused.', failed: true });
       return;
     }
     setNotice({ text: boughtLine(bought), failed: false });
@@ -183,7 +186,7 @@ export default function MarketScreen(): React.ReactElement {
             accessibilityRole="button"
             // design.md 17 — the row is named and its state is given with
             // it: the Gate and how many keys are on the shelf.
-            accessibilityLabel={`Gate, ${state.economy.keys} keys`}
+            accessibilityLabel={`Gate, ${amountLine(state.economy.keys, 'key')}`}
             onPress={() => router.push('/gate')}
             style={styles.gateRow}
           >
@@ -191,7 +194,7 @@ export default function MarketScreen(): React.ReactElement {
             <View style={styles.rowText}>
               <Text variant="title">Gate</Text>
               <Text variant="caption" color={colors['text-2']}>
-                {state.economy.keys} keys
+                {amountLine(state.economy.keys, 'key')}
               </Text>
             </View>
           </Pressable>
@@ -206,7 +209,7 @@ export default function MarketScreen(): React.ReactElement {
               >
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${item.name}, ${item.price} ${currencyWord(item.currency)}`}
+                  accessibilityLabel={`${item.name}, ${amountLine(item.price, currencyWord(item.currency))}`}
                   onPress={() => setBuying(item)}
                   style={[styles.itemShape, !canAfford(item) && styles.dimmed]}
                 >
@@ -246,7 +249,7 @@ export default function MarketScreen(): React.ReactElement {
         </View>
         {buying && !canAfford(buying) ? (
           <Text variant="caption" color={colors['text-2']}>
-            Not enough {currencyWord(buying.currency)}.
+            Not enough {pluralWord(currencyWord(buying.currency))}.
           </Text>
         ) : null}
         {/*
@@ -306,7 +309,9 @@ function effectLine(item: MarketStockItem, plan: Plan | undefined): string {
       return 'Trades shards for one rare or better collectible.';
     case 'access-unlock':
     default:
-      return 'Not available yet.';
+      // The shelf never offers this one: the code has nothing to deliver.
+      // The line says so rather than promising an effect it cannot keep.
+      return 'The app cannot deliver this one.';
   }
 }
 

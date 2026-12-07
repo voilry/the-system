@@ -508,7 +508,7 @@ export default function SettingsScreen(): React.ReactElement {
           />
           <SelectableShape
             title="Two days"
-            detail="One plan covers two days. Fewer calls, less room to react."
+            detail="One plan covers two days. The second day is written ahead."
             selected={state.settings.planLengthDays === 2}
             onPress={() => {
               actions.updateSettings({ planLengthDays: 2 });
