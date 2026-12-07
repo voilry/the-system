@@ -609,6 +609,8 @@ the history survives context loss.*
 | B-593 | app/settings, domain/settings | The Goals row squeezed the goals into one truncated line | Fixed |
 | B-594 | app/settings, domain/settings | The screen's account of itself was written in the view | Fixed |
 | B-595 | hooks/useSignalSync, hooks/useAppForeground | Two hooks listened for the foreground in two ways | Fixed |
+| B-596 | state/store, engine/world | The consent outlived the permission it was based on | Fixed |
+| B-597 | app/awakening | The Awakening ignored a refused mode change | Fixed |
 
 ---
 
@@ -14914,3 +14916,61 @@ the signals.
 
 **Verification.** `npm run typecheck` — the hook is used by the screen and
 by the signal sync, so neither copy can drift.
+
+## B-596 — The consent outlived the permission it was based on
+
+**File:** `src/state/store.tsx`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The Usage Access and Health Connect switches were turned on by
+the app and never turned off. The user revoked Usage Access in the system
+settings — a thing they are free to do at any time, and the one thing a
+permission row is there to warn them about — and the app went on reading
+the usage digest as if the permission were still granted. The numbers the
+app had already collected stayed in the world, and the screen kept saying
+the signal was shared.
+
+**Root cause.** The consent was written once, when the permission was
+granted, and nothing ever took it back. `syncSignals` read whether the
+permission was granted and used the answer to decide whether to *read* the
+signal, but it never compared it against what the app was already holding.
+The flag in the settings was a promise the app made to itself; the
+permission was a fact the device could revoke, and the two had no rule
+between them.
+
+**Fix.** The consent follows the device in both directions. A new engine
+function, `applySignalGrants(state, { usage, health })`, is the only thing
+that writes the two flags: a grant turns the signal on unless the user
+opted out of it here, and a revocation turns it off and drops the usage
+facts the app was holding, so the numbers go with the consent. The store's
+`syncSignals` calls it with the device's answer, on every foreground.
+
+**Verification.** `tests/signalsConsent.test.ts` — seven tests: a grant
+turns a signal on, a revocation turns it off and drops the facts, an
+opt-out survives a grant, a revocation does not clear a signal that was
+never on, and the world is returned unchanged when nothing moved.
+
+## B-597 — The Awakening ignored a refused mode change
+
+**File:** `app/awakening.tsx`
+**Status:** Fixed
+
+**Symptom.** The Awakening asked for a mode, and then set the mode twice:
+once through `setMode`, which refuses a change that the lock-in forbids, and
+once through the profile patch, which does not refuse anything. The refusal
+was thrown away. The screen finished, and the world held a mode the user
+never chose — a mode the Settings screen would then show as locked for
+seven days, with no way to change it.
+
+**Root cause.** The Awakening wrote the mode through two doors at once. The
+locked door had the rule and the plain door did not, and the plain door was
+called after it, so it won.
+
+**Fix.** The mode is set once, through the locked action, and the result is
+read. A refusal keeps the Awakening open on the mode scene and says why
+underneath the choices, the same way the Settings sheet does. The profile
+patch no longer carries the mode at all.
+
+**Verification.** `tests/settings.test.ts` covers the refusal the Settings
+sheet draws; the Awakening reads the same `ModeChangeResult` the sheet
+reads, so there is one answer to the question and one way to show it.

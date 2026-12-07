@@ -40,6 +40,7 @@ import {
   amendPlan,
   answerQuestion,
   applyAwakening,
+  applySignalGrants,
   applyWeeklyReview,
   budgetUsed,
   closeDay,
@@ -1112,21 +1113,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
               isUsageAccessGranted(),
               hasHealthPermissions(),
             ]);
-            update((previous) => {
-              const settings = { ...previous.settings };
-              let changed = false;
-              // The consent is separate from the permission. A signal the user
-              // turned off on purpose is never turned back on by the app.
-              if (usage && !settings.usageOptOut && !settings.sharedUsage) {
-                settings.sharedUsage = true;
-                changed = true;
-              }
-              if (health && !settings.healthOptOut && !settings.sharedHealth) {
-                settings.sharedHealth = true;
-                changed = true;
-              }
-              return changed ? { ...previous, settings } : previous;
-            });
+            update((previous) =>
+              // The consent follows the device in both directions: a
+              // permission revoked outside the app is not a consent the app
+              // still holds, and a grant that comes back turns the signal on
+              // again.
+              applySignalGrants(previous, { usage, health }),
+            );
           } catch {
             // A device that cannot answer has no permission to report. The
             // read never rejects, so a caller that fires it and forgets the

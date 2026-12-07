@@ -3695,12 +3695,59 @@ export function updateSettings(state: WorldState, patch: Partial<Settings>): Wor
   // signal. Turning the signal off takes the numbers the app already read
   // with it, so nothing the user stopped sharing is left behind to be used
   // by a sealed condition or by the plan.
-  if (patch.sharedUsage === false && state.usage) {
+  const dropsUsage = patch.sharedUsage === false && Boolean(state.usage);
+  if (dropsUsage) {
     const next: WorldState = { ...state, settings };
     delete next.usage;
     return next;
   }
   return { ...state, settings };
+}
+
+/**
+ * The consent follows the device.
+ *
+ * plan.md 16.4 — the summaries are only kept while the user shares the
+ * signal. A permission that has been revoked outside the app is not a
+ * consent the app still holds: the app reads nothing, the planner must not
+ * be told the signal is shared, and the numbers the app already read go
+ * with it.
+ *
+ * A signal the user turned off on purpose is never turned back on by the
+ * app — that is what the opt-out flag is for. A grant that comes back
+ * turns the signal on again, because this runs on every foreground.
+ */
+export function applySignalGrants(
+  state: WorldState,
+  grants: { usage: boolean; health: boolean },
+): WorldState {
+  const settings = { ...state.settings };
+  let changed = false;
+
+  if (grants.usage) {
+    if (!settings.usageOptOut && !settings.sharedUsage) {
+      settings.sharedUsage = true;
+      changed = true;
+    }
+  } else if (settings.sharedUsage) {
+    settings.sharedUsage = false;
+    changed = true;
+  }
+  if (grants.health) {
+    if (!settings.healthOptOut && !settings.sharedHealth) {
+      settings.sharedHealth = true;
+      changed = true;
+    }
+  } else if (settings.sharedHealth) {
+    settings.sharedHealth = false;
+    changed = true;
+  }
+
+  if (!changed) return state;
+  const next: WorldState = { ...state, settings };
+  // The numbers the app already read go with the consent.
+  if (!settings.sharedUsage && state.usage) delete next.usage;
+  return next;
 }
 
 /**

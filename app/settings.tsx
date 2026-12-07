@@ -279,7 +279,8 @@ export default function SettingsScreen(): React.ReactElement {
             label="Rules of today"
             value={summary.override}
             onPress={() => setOverrideOpen(true)}
-          />          {state.settings.override ? (
+          />
+          {state.settings.override ? (
             <Text variant="caption" color={colors['text-3']}>
               {/* The override's own words. One line for every override was
                   wrong for two of them: exams keeps the interrupts for the

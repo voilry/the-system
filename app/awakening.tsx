@@ -73,6 +73,10 @@ export default function AwakeningScreen(): React.ReactElement {
   const [closeTime, setCloseTime] = useState('22:00');
   const [planLength, setPlanLength] = useState<1 | 2>(1);
   const [autoRun, setAutoRun] = useState(false);
+  // A refused change stays open and says why. A tap that does nothing is
+  // worse than no tap at all, and finishing the Awakening with a mode the
+  // world does not hold is a lie the user finds in Settings.
+  const [modeNote, setModeNote] = useState<string | undefined>(undefined);
 
   const scene = SCENES[sceneIndex] ?? 'opening';
   const coreSize = Math.round(width * (0.24 + sceneIndex * 0.02));
@@ -85,6 +89,17 @@ export default function AwakeningScreen(): React.ReactElement {
     finish();
   };
   const finish = () => {
+    // plan.md 8 — the lock-in starts here. Picking Hard or No Mercy in the
+    // Awakening means the mode cannot be dropped for seven days, so the
+    // choice goes through the locked action and not through the profile
+    // patch. A refusal is asked for first: the Awakening stays open and
+    // says why, the way the Settings sheet does.
+    const result = actions.setMode(mode);
+    if (!result.ok) {
+      setModeNote(result.error);
+      setSceneIndex(SCENES.indexOf('mode'));
+      return;
+    }
     actions.updateProfile({
       letter,
       // The first goal is one line. Settings edits the list from then on.
@@ -95,11 +110,6 @@ export default function AwakeningScreen(): React.ReactElement {
       persona,
       onboarded: true,
     });
-    // plan.md 8 — the lock-in starts here. Picking Hard or No Mercy in the
-    // Awakening means the mode cannot be dropped for seven days, so the
-    // choice goes through the locked action and not through the profile
-    // patch.
-    actions.setMode(mode);
     actions.updateSettings({
       completeDayTime: closeTime,
       planLengthDays: planLength,
@@ -219,10 +229,18 @@ export default function AwakeningScreen(): React.ReactElement {
                   title={option.name}
                   detail={option.detail}
                   selected={mode === option.id}
-                  onPress={() => setMode(option.id)}
+                  onPress={() => {
+                    setMode(option.id);
+                    setModeNote(undefined);
+                  }}
                 />
               ))}
             </RadioGroup>
+            {modeNote ? (
+              <Text variant="caption" color={colors['text-2']}>
+                {modeNote}
+              </Text>
+            ) : null}
           </Rise>
         ) : null}
 
