@@ -1,7 +1,7 @@
 /**
  * THE SYSTEM — the day, driven at random.
  *
- * Source of truth: docs/plan.md 5 (the day loop), 7 (the quests, the chains
+ * Source of truth: docs/plan.md 5 (the day loop), 7 (the quests, the dungeons
  * and the sealed content), 14 (the states code owns).
  *
  * The engine is pure, so a day can be played without a phone, a user or a

@@ -168,7 +168,7 @@ try {
         // night the app would have written.
         plans = plansForWindow(plans, dates, {
           ...world.profile,
-          // The starter chain is ranked where the user stands.
+          // The starter dungeon is ranked where the user stands.
           rank: world.economy.rank,
         });
 

@@ -121,7 +121,7 @@ describe('the copy repairs', () => {
   });
 
   it('leaves a name alone', () => {
-    // A name is a name: plan.md's own chain is "The Hollow Court".
+    // A name is a name: plan.md's own dungeon is "The Hollow Court".
     expect(normalizeCopy('THE HOLLOW COURT', 'system', 'name')).toBe('The Hollow Court');
     expect(normalizeCopy('The Hollow Court', 'system', 'name')).toBe('The Hollow Court');
   });
@@ -162,7 +162,7 @@ describe('the copy of a plan', () => {
     expect(result.plan.focus).toBe('Two floors today.');
     expect(result.plan.dungeons[0]?.floors[0]?.title).toBe('Move the body');
     expect(result.plan.dungeons[0]?.floors[0]?.objective).toBe('Walk for twenty minutes.');
-    // A chain is named, so its name keeps its capitals.
+    // A dungeon is named, so its name keeps its capitals.
     expect(result.plan.dungeons[0]?.name).toBe('The Hollow Court');
     expect(result.issues.length).toBeGreaterThan(0);
   });

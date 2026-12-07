@@ -185,6 +185,38 @@ describe('the world on the device', () => {
     expect(bundle?.world.pendingUnlocks?.[0]?.kind).toBe('title');
   });
 
+  it('renames the market effect that unlocks a dungeon', async () => {
+    // The effect was called "unlock-chain" before the vocabulary of
+    // plan.md 24 was applied to the code. A shelf saved under the old name
+    // is renamed on the way in, so the world never holds an effect the code
+    // cannot read.
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
+    const saved = {
+      ...world,
+      marketStock: [
+        {
+          id: 'm1',
+          name: 'Dungeon unlock',
+          type: 'access-unlock',
+          price: 100,
+          currency: 'gold',
+          description: 'Unlocks a dungeon.',
+          effect: { type: 'unlock-chain', chainId: 'd1' },
+        },
+      ],
+    };
+    devices.ordinary.set(WORLD_KEY, JSON.stringify(saved));
+
+    const bundle = await loadWorld();
+
+    const effect = bundle?.world.marketStock[0]?.effect as
+      | { type: string; dungeonId?: string; chainId?: string }
+      | undefined;
+    expect(effect?.type).toBe('unlock-dungeon');
+    expect(effect?.dungeonId).toBe('d1');
+    expect(effect?.chainId).toBeUndefined();
+  });
+
   it('repairs a world that is broken in a way no version wrote', async () => {
     // A purse that went negative, a card queued twice and a day record
     // keyed wrongly: the world is put back together when it is read, so a

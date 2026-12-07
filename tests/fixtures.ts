@@ -29,11 +29,11 @@ export function quest(overrides: Partial<Quest> = {}): Quest {
 }
 
 /**
- * A quest that belongs to no chain.
+ * A quest that belongs to no dungeon.
  *
  * Sealed content is not a floor: a hidden quest joins the day when its
  * event fires and an interrupt arrives out of turn, and neither moves the
- * chain on.
+ * dungeon on.
  */
 export function looseQuest(overrides: Partial<Quest> = {}): Quest {
   const { floorId: _floorId, isBoss: _isBoss, ...base } = quest();
@@ -63,13 +63,13 @@ export function validPlan(overrides: Partial<Plan> = {}): Plan {
       {
         id: 'd1',
         name: 'The Hollow Court',
-        // The chain is ranked where the user stands, and a fresh world is
+        // The dungeon is ranked where the user stands, and a fresh world is
         // rank E.
         rank: 'E',
         theme: 'court',
         reward: { xp: 60, gold: 30, keys: 1 },
-        // The window has to cover the chain it holds: the boss floor is due
-        // at 21:00, so the chain stays open until after it.
+        // The window has to cover the dungeon it holds: the boss floor is due
+        // at 21:00, so the dungeon stays open until after it.
         window: { start: '06:00', end: '22:00' },
         floors: [floorOne, floorTwo],
       },
@@ -119,7 +119,7 @@ export function worldWithPlan(plan: Plan = validPlan()): WorldState {
  * A plan with everything in it.
  *
  * The plain plan above has quests and nothing else. A day in the app also
- * carries a chain, a standalone quest, hidden content, an interrupt, a
+ * carries a dungeon, a standalone quest, hidden content, an interrupt, a
  * card, a rule that fires, a shelf and a Gate pool — and the parts of the
  * engine that touch them are only reached when they are there. This plan
  * has all of them, so a test that drives a day can drive the whole day.

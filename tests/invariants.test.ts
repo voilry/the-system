@@ -120,7 +120,7 @@ describe('the rules', () => {
     expect(rules(state)).toContain('quest');
   });
 
-  it('catches a chain in an unknown state', () => {
+  it('catches a dungeon in an unknown state', () => {
     const state = live();
     (state.dungeonRuntimes['d1'] as { state: string }).state = 'elsewhere';
     expect(rules(state)).toContain('dungeon');

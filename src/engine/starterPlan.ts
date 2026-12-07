@@ -113,9 +113,9 @@ export interface StarterPlanInput {
   /**
    * The rank the user holds today.
    *
-   * plan.md 7.2 — the rank of the chain follows the rank of the user, and
-   * the letter beside the chain's name is on the screen. The starter day is
-   * no different: a new user walks an E-rank chain, and the letter says so.
+   * plan.md 7.2 — the rank of the dungeon follows the rank of the user, and
+   * the letter beside the dungeon's name is on the screen. The starter day is
+   * no different: a new user walks an E-rank dungeon, and the letter says so.
    */
   rank?: Rank;
   /**
@@ -253,7 +253,7 @@ export function buildStarterPlan(input: StarterPlanInput): Plan {
       {
         id: 'starter-d1',
         name: 'The Long Hall',
-        // The chain is ranked where the user stands.
+        // The dungeon is ranked where the user stands.
         rank: input.rank ?? 'E',
         theme: 'the day ahead',
         reward: rewardFor(60),

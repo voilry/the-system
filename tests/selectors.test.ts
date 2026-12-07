@@ -331,7 +331,7 @@ describe('the boss floor', () => {
   });
 
   it('is the last floor when the plan flagged none', () => {
-    // The engine clears the chain on the last floor when no floor is
+    // The engine clears the dungeon on the last floor when no floor is
     // flagged, so the screen has to call that floor the boss too.
     const plan = validPlan();
     const floors = plan.dungeons[0]!.floors.map((floor) => ({ ...floor, isBoss: undefined }));

@@ -226,20 +226,20 @@ export function worldViolations(state: WorldState): Violation[] {
     }
   }
 
-  /* ---------------- the chains ---------------- */
+  /* ---------------- the dungeons ---------------- */
 
   for (const [id, runtime] of Object.entries(state.dungeonRuntimes)) {
     if (runtime.dungeonId !== id) {
-      add('dungeon', `the chain ${id} says it is ${String(runtime.dungeonId)}`);
+      add('dungeon', `the dungeon ${id} says it is ${String(runtime.dungeonId)}`);
     }
     if (!DUNGEON_STATES.includes(runtime.state)) {
-      add('dungeon', `the chain ${id} is in an unknown state`);
+      add('dungeon', `the dungeon ${id} is in an unknown state`);
     }
     if (
       !Number.isInteger(runtime.currentFloorIndex) ||
       runtime.currentFloorIndex < 0
     ) {
-      add('dungeon', `the chain ${id} stands on floor ${String(runtime.currentFloorIndex)}`);
+      add('dungeon', `the dungeon ${id} stands on floor ${String(runtime.currentFloorIndex)}`);
     }
   }
 
@@ -487,7 +487,7 @@ export function repairWorld(state: WorldState, now: number = Date.now()): WorldS
   }
   next = { ...next, questRuntimes };
 
-  /* The chains. */
+  /* The dungeons. */
   const dungeonRuntimes: WorldState['dungeonRuntimes'] = {};
   for (const runtime of Object.values(next.dungeonRuntimes)) {
     if (typeof runtime.dungeonId !== 'string' || runtime.dungeonId === '') continue;

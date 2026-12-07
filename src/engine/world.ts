@@ -753,7 +753,7 @@ export function activatePlan(state: WorldState, rawPlan: Plan, now: number): Wor
   for (const dungeon of plan.dungeons) {
     dungeonRuntimes[dungeon.id] = {
       dungeonId: dungeon.id,
-      // A chain that waits for an entry condition starts shut. The chain
+      // A dungeon that waits for an entry condition starts shut. The dungeon
       // without one is open from the first moment.
       state:
         dungeon.id === plan.dungeons[0]?.id && !dungeon.entryCondition ? 'discovered' : 'locked',
@@ -825,7 +825,7 @@ export function activatePlan(state: WorldState, rawPlan: Plan, now: number): Wor
  * the UI cannot offer a floor the dungeon has not opened yet.
  *
  * A floor that was already cleared is never locked: the work is done and the
- * screen has to show it as done, not as a closed door. A broken chain stays
+ * screen has to show it as done, not as a closed door. A broken dungeon stays
  * closed — the floors under it cannot be entered.
  */
 export function isFloorLocked(state: WorldState, quest: Quest | undefined, now: number = Date.now()): boolean {
@@ -837,34 +837,34 @@ export function isFloorLocked(state: WorldState, quest: Quest | undefined, now: 
   const runtime = state.dungeonRuntimes[quest.floorId];
   if (!runtime) return true;
   if (runtime.state === 'cleared') return false;
-  // The chain broke: the floors under it are closed for good.
+  // The dungeon collapsed: the floors under it are closed for good.
   if (runtime.state === 'collapsed') return true;
   const dungeon = findDungeon(activePlan(state), quest.floorId);
   if (!dungeon) return false;
   const index = dungeon.floors.findIndex((floor) => floor.id === quest.id);
   if (index < 0) return false;
-  // The work was taken on before the chain shut. The user keeps it.
+  // The work was taken on before the dungeon shut. The user keeps it.
   if (
     questRuntime &&
     (questRuntime.state === 'accepted' || questRuntime.state === 'in-progress')
   ) {
     return false;
   }
-  // The door into the chain. The first floor waits for the chain to open:
+  // The door into the dungeon. The first floor waits for the dungeon to open:
   // the window it belongs to, and the entry condition it waits for. The
-  // floors under it are held by the chain order, not by the door.
+  // floors under it are held by the dungeon order, not by the door.
   if (index === 0 && !dungeonOpen(state, dungeon, now)) return true;
   return index > runtime.currentFloorIndex;
 }
 
 /**
- * The chain this floor belongs to broke.
+ * The dungeon this floor belongs to collapsed.
  *
- * The screen asks the engine why a floor is closed: a floor under a broken
- * chain is closed for a different reason than one under a floor that was
- * never cleared.
+ * The screen asks the engine why a floor is closed: a floor under a
+ * collapsed dungeon is closed for a different reason than one under a floor
+ * that was never cleared.
  */
-export function chainBroken(state: WorldState, quest: Quest | undefined): boolean {
+export function dungeonBroken(state: WorldState, quest: Quest | undefined): boolean {
   if (!quest?.floorId) return false;
   return state.dungeonRuntimes[quest.floorId]?.state === 'collapsed';
 }
@@ -911,7 +911,7 @@ export function acceptQuest(state: WorldState, questId: string, now: number): Wo
       },
     },
   };
-  // Taking a floor enters the dungeon: the chain's own state moves with it.
+  // Taking a floor enters the dungeon: the dungeon's own state moves with it.
   updated = enterDungeonForFloor(updated, quest);
   updated = emit(updated, 'quest_accepted', 'quest accepted', now, { questId });
   return updated;
@@ -1121,8 +1121,8 @@ export function declineQuest(state: WorldState, questId: string, now: number): W
     };
   }
 
-  // plan.md 7.2 — a chain that is broken mid-day collapses there and then.
-  // The quest that comes back is a different matter: the chain waits.
+  // plan.md 7.2 — a dungeon that is broken mid-day collapses there and then.
+  // The quest that comes back is a different matter: the dungeon waits.
   const dungeonRuntimes = returns
     ? state.dungeonRuntimes
     : collapseDungeon(state.dungeonRuntimes, quest?.floorId, now);
@@ -1148,9 +1148,9 @@ export function declineQuest(state: WorldState, questId: string, now: number): W
 }
 
 /**
- * Collapse one chain.
+ * Collapse one dungeon.
  *
- * plan.md 7.2: the floors under a broken chain are closed. The transition
+ * plan.md 7.2: the floors under a broken dungeon are closed. The transition
  * table decides whether the state can move; a dungeon that was never
  * entered cannot collapse from 'locked'.
  */
@@ -1234,7 +1234,7 @@ export function useTwoMinuteVersion(state: WorldState, questId: string, now: num
       },
     },
   };
-  // The smaller quest still enters the dungeon: the chain moved when the
+  // The smaller quest still enters the dungeon: the dungeon moved when the
   // work was taken on, not when the full version was.
   return enterDungeonForFloor(smallerState, quest);
 }
@@ -1288,10 +1288,10 @@ export function windowOpen(window: { start: string; end: string }, now: number):
 }
 
 /**
- * plan.md 7.2 — a chain waits for its entry condition.
+ * plan.md 7.2 — a dungeon waits for its entry condition.
  *
- * The condition is one the engine can evaluate, so the chain opens when it
- * holds and stays shut when it does not. A chain with no condition is open
+ * The condition is one the engine can evaluate, so the dungeon opens when it
+ * holds and stays shut when it does not. A dungeon with no condition is open
  * from the start.
  */
 export function dungeonEntryHolds(state: WorldState, dungeon: Dungeon, now: number): boolean {
@@ -1311,11 +1311,11 @@ export function dungeonEntryHolds(state: WorldState, dungeon: Dungeon, now: numb
 }
 
 /**
- * Is the chain open right now?
+ * Is the dungeon open right now?
  *
- * Two things gate the door: the window the chain belongs to, and the entry
+ * Two things gate the door: the window the dungeon belongs to, and the entry
  * condition it waits for. Both are written by the plan and read by code, so
- * the screen and the engine cannot disagree about whether the chain is
+ * the screen and the engine cannot disagree about whether the dungeon is
  * there.
  */
 export function dungeonOpen(state: WorldState, dungeon: Dungeon, now: number): boolean {
@@ -1324,18 +1324,18 @@ export function dungeonOpen(state: WorldState, dungeon: Dungeon, now: number): b
 }
 
 /**
- * Open the chain whose moment has come.
+ * Open the dungeon whose moment has come.
  *
- * A chain with an entry condition starts locked and opens when the
+ * A dungeon with an entry condition starts locked and opens when the
  * condition holds. The state machine moves it from 'locked' to 'discovered',
- * which is the same door a chain without a condition walks through on its
+ * which is the same door a dungeon without a condition walks through on its
  * first floor. The window is not part of this: a window opens and shuts
- * again, and the chain does not.
+ * again, and the dungeon does not.
  */
 export function openDungeons(state: WorldState, now: number): WorldState {
   const plan = activePlan(state);
   if (!plan) return state;
-  // One chain a day. The others are closed for good.
+  // One dungeon a day. The others are closed for good.
   const dungeon = plan.dungeons[0];
   if (!dungeon || !dungeon.entryCondition) return state;
   const runtime = state.dungeonRuntimes[dungeon.id];
@@ -1355,7 +1355,7 @@ export function openDungeons(state: WorldState, now: number): WorldState {
 /**
  * plan.md 7.2 — the dungeon opens when the user enters it.
  *
- * The chain has its own states and they only mean something if they run:
+ * The dungeon has its own states and they only mean something if they run:
  * discovered, open, entered, floor-cleared, boss, cleared. Taking a floor
  * is what moves the dungeon on, so the state is advanced here and not left
  * at 'discovered' for the whole day.
@@ -1393,7 +1393,7 @@ function enterDungeonForFloor(state: WorldState, quest: Quest | undefined): Worl
 }
 
 /**
- * The floor that ends the chain: the flagged boss floor, or the last one.
+ * The floor that ends the dungeon: the flagged boss floor, or the last one.
  *
  * Exported because the screens ask the engine what the boss is, instead of
  * guessing. A plan that flags no boss still has one — the last floor — and
@@ -1405,13 +1405,13 @@ export function bossFloorId(dungeon: Dungeon): string | undefined {
 }
 
 /**
- * Why the chain is shut.
+ * Why the dungeon is shut.
  *
- * 'window' means the chain is not open at this hour. 'condition' means the
+ * 'window' means the dungeon is not open at this hour. 'condition' means the
  * moment it waits for has not come. The screen asks, so the reason on the
  * screen and the reason in the engine cannot drift apart.
  */
-export function chainWaitReason(
+export function dungeonWaitReason(
   state: WorldState,
   dungeon: Dungeon,
   now: number,
@@ -1422,10 +1422,10 @@ export function chainWaitReason(
 }
 
 /**
- * plan.md 7.2 — a cleared chain pays the chain's own reward.
+ * plan.md 7.2 — a cleared dungeon pays the dungeon's own reward.
  *
- * The floor rewards are paid one by one. The chain's reward is paid when the
- * chain is done, and it is a flat bonus: no roll on it, and no bought boost
+ * The floor rewards are paid one by one. The dungeon's reward is paid when the
+ * dungeon is done, and it is a flat bonus: no roll on it, and no bought boost
  * on it, because the plan wrote the number and the number is the number.
  */
 function payDungeonReward(state: WorldState, dungeon: Dungeon): WorldState {
@@ -1453,7 +1453,7 @@ function advanceDungeonForFloor(state: WorldState, quest: Quest, cleared: boolea
     const transition = transitionDungeon(nextState, 'cleared');
     if (transition.ok) nextState = transition.state;
   } else {
-    // The chain's own states run: a cleared floor moves the dungeon on,
+    // The dungeon's own states run: a cleared floor moves the dungeon on,
     // whatever it was doing before.
     if (nextState === 'discovered') {
       const opened = transitionDungeon(nextState, 'open');
@@ -1473,7 +1473,7 @@ function advanceDungeonForFloor(state: WorldState, quest: Quest, cleared: boolea
   };
 
   let updated: WorldState = { ...state, dungeonRuntimes };
-  // The chain's reward is paid for a chain that was walked, not for a chain
+  // The dungeon's reward is paid for a dungeon that was walked, not for a dungeon
   // that was half walked.
   if (cleared && nextState === 'cleared' && runtime.state !== 'cleared') {
     updated = payDungeonReward(updated, dungeon);
@@ -1484,7 +1484,7 @@ function advanceDungeonForFloor(state: WorldState, quest: Quest, cleared: boolea
 /**
  * plan.md 7.2 — a dungeon that is not cleared in time collapses.
  *
- * The chain does not stay open after the day is over. A dungeon the user
+ * The dungeon does not stay open after the day is over. A dungeon the user
  * never entered collapses too: it was on the table and it was not cleared.
  * The digest says so, and the planner reads it.
  */
@@ -2514,7 +2514,7 @@ export function closeDay(
 
   // plan.md 7.2 — a dungeon that was not cleared in time collapses. The
   // mode decides what the collapse costs: in No Mercy the rank slips, in
-  // the other modes the chain simply reopens smaller, and the planner reads
+  // the other modes the dungeon simply reopens smaller, and the planner reads
   // that from the digest.
   const collapse = collapseDungeons(state.dungeonRuntimes, now);
   if (collapse.collapsed.length > 0) {
@@ -2581,7 +2581,7 @@ export function closeDay(
     economy,
     days,
     questRuntimes,
-    // plan.md 7.2 — the chain that was not cleared collapses with the day.
+    // plan.md 7.2 — the dungeon that was not cleared collapses with the day.
     dungeonRuntimes: collapse.runtimes,
     plans: trimClosedPlans({ ...state.plans, [date]: { ...plan, state: 'closed' } }),
     history: [...state.history, digest].slice(-WORLD_HISTORY_LIMIT),
@@ -3226,7 +3226,7 @@ export function marketItemSupported(item: MarketStockItem): boolean {
       return true;
     case 'access-unlock':
     default:
-      // Chain unlocks need a chain in the world, and there is none yet.
+      // Dungeon unlocks need a dungeon in the world, and there is none yet.
       return false;
   }
 }
@@ -3544,7 +3544,7 @@ function grantGateItem(state: WorldState, result: GatePullResult, now: number): 
 
 /**
  * plan.md 9.4 — "Completion rewards. Finishing a set grants a title, a
- * rank-up trial or a new quest chain."
+ * rank-up trial or a new quest dungeon."
  *
  * The title is the reward code can deliver without asking anyone: the set's
  * name is already known, and the line the review wrote for it is the line

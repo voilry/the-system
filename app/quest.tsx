@@ -18,7 +18,7 @@ import { Rise } from '../src/components/motion';
 import { CurrencyChip, Numeral } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { currentPlan, isBossQuest } from '../src/domain/selectors';
-import { chainGateLine } from '../src/domain/lines';
+import { dungeonGateLine } from '../src/domain/lines';
 import { replyLine, replyMomentFor } from '../src/domain/replies';
 import { questStakesFor, smallerQuestReward } from '../src/engine/economy';
 import {
@@ -29,7 +29,7 @@ import {
   remainingMinutes,
   remainingSeconds as remainingSecondsOf,
 } from '../src/engine/timers';
-import { chainBroken, chainWaitReason, findQuest, isFloorLocked } from '../src/engine/world';
+import { dungeonBroken, dungeonWaitReason, findQuest, isFloorLocked } from '../src/engine/world';
 import { haptics } from '../src/services/haptics';
 import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
@@ -72,13 +72,13 @@ export default function QuestScreen(): React.ReactElement {
   // then the last floor is the boss). The screen asks it, so the celebration
   // for a cleared boss is the same celebration the engine's clear produced.
   const boss = useMemo(() => isBossQuest(plan, quest), [plan, quest]);
-  // The chain this floor belongs to broke. The reason a floor is closed is
-  // not always the same one, and the screen says the true one.
-  const broken = chainBroken(state, quest);
-  // A chain that is shut says when it opens, or what it waits for. The
+  // The dungeon this floor belongs to collapsed. The reason a floor is
+  // closed is not always the same one, and the screen says the true one.
+  const broken = dungeonBroken(state, quest);
+  // A dungeon that is shut says when it opens, or what it waits for. The
   // floor under it is locked for that reason, not for the floor above it.
   const gate = useMemo(
-    () => (dungeon ? chainGateLine(dungeon, chainWaitReason(state, dungeon, now), now) : undefined),
+    () => (dungeon ? dungeonGateLine(dungeon, dungeonWaitReason(state, dungeon, now), now) : undefined),
     [dungeon, state, now],
   );
 
@@ -143,7 +143,7 @@ export default function QuestScreen(): React.ReactElement {
   const closed = runtime?.state === 'declined' || runtime?.state === 'expired';
   const partial = runtime?.state === 'partial';
   // A quest that is already closed is not locked. The engine locks the floors
-  // under a broken chain, and the floor the user put down is one of them —
+  // under a broken dungeon, and the floor the user put down is one of them —
   // but a finished quest has nothing left to lock.
   const locked = !closed && isFloorLocked(state, quest, now);
   // The two-minute version is a smaller quest with its own title, target and
@@ -335,7 +335,7 @@ export default function QuestScreen(): React.ReactElement {
         {locked && !running && !done ? (
           <Text variant="caption" color={colors['text-3']} align="center">
             {broken
-              ? 'The chain broke here.'
+              ? 'The dungeon collapsed here.'
               : (gate ?? 'The floor above has to be cleared first.')}
           </Text>
         ) : null}
@@ -365,7 +365,7 @@ export default function QuestScreen(): React.ReactElement {
         ) : null}
         {!running && !done && !closed && !locked ? (
           // The way into a quest that is too big today. A locked floor has no
-          // door: the chain is in the way.
+          // door: the dungeon is in the way.
           <Button
             label="Two-minute version"
             onPress={() => actions.useTwoMinuteVersion(quest.id)}

@@ -141,6 +141,32 @@ function migrateUnlocks(
   return queue.length > 0 ? queue : undefined;
 }
 
+/**
+ * The shelf, read back from the world.
+ *
+ * The market effect that unlocks a dungeon was called "unlock-chain" before
+ * the vocabulary of plan.md 24 was applied to the code. A shelf saved under
+ * the old name is renamed here, so the world does not carry an effect the
+ * type no longer knows.
+ */
+function migrateMarketStock(value: unknown): WorldState['marketStock'] {
+  const items = asArray(value);
+  return items.map((raw) => {
+    const item = asRecord(raw);
+    const effect = asRecord(item.effect);
+    if (effect.type !== 'unlock-chain') return item as unknown as WorldState['marketStock'][number];
+    const { chainId, ...rest } = effect;
+    return {
+      ...item,
+      effect: {
+        ...rest,
+        type: 'unlock-dungeon',
+        dungeonId: typeof chainId === 'string' ? chainId : '',
+      },
+    } as unknown as WorldState['marketStock'][number];
+  });
+}
+
 /** Forward compatibility: fill in anything a newer version added. */
 export function migrate(world: WorldState): WorldState {
   const base = createWorld();
@@ -201,7 +227,7 @@ export function migrate(world: WorldState): WorldState {
     // A world saved before the Gate had a pool gets the starter pool, so the
     // Gate is never dead after an update.
     gatePool: world.gatePool && world.gatePool.length > 0 ? world.gatePool : STARTER_GATE_POOL,
-    marketStock: asArray(world.marketStock) as WorldState['marketStock'],
+    marketStock: migrateMarketStock(world.marketStock),
     // The plans are read back as they were written, so a plan written before
     // a field existed comes back without it. The repair fills in what a
     // newer version added; a plan that cannot be repaired is dropped,

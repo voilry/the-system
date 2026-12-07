@@ -79,7 +79,7 @@ export interface ValidationContext {
    *
    * plan.md 7.2 — "Dungeon rank scales with the user's level". The letter
    * beside the dungeon's name is on the screen, so it has to mean something:
-   * a chain far above the user's rank is a chain the user cannot walk.
+   * a dungeon far above the user's rank is a dungeon the user cannot walk.
    */
   userRank?: Rank;
   /**
@@ -425,7 +425,7 @@ function marketEffectMatchesType(item: MarketStockItem): boolean {
     case 'shard-exchange':
       return item.effect === undefined;
     case 'access-unlock':
-      return item.effect?.type === 'unlock-chain';
+      return item.effect?.type === 'unlock-dungeon';
     default:
       return false;
   }
@@ -709,12 +709,12 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
     }
 
     /**
-     * The chain has to be a chain.
+     * The dungeon has to be a dungeon.
      *
      * A floor belongs to the dungeon that holds it. A floor with no floor
      * of its own is a quest that sits in the list but never moves the
      * dungeon on, and a floor that points at another dungeon moves that
-     * one instead. Either way the chain cannot be walked, and the screen
+     * one instead. Either way the dungeon cannot be walked, and the screen
      * shows floors that lead nowhere.
      */
     for (const floor of dungeon.floors) {
@@ -728,10 +728,10 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
     }
 
     /**
-     * The window has to cover the chain it holds.
+     * The window has to cover the dungeon it holds.
      *
-     * A floor that is due at 21:00 cannot live in a chain that shuts at
-     * noon: the chain would close before the boss floor could be walked.
+     * A floor that is due at 21:00 cannot live in a dungeon that shuts at
+     * noon: the dungeon would close before the boss floor could be walked.
      * The window is the outer gate and the deadline is the inner one, and
      * the inner one has to fit inside the outer one.
      */
@@ -743,16 +743,16 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
       if (dungeon.window.start < dungeon.window.end && deadline > dungeon.window.end) {
         issues.push({
           path: `dungeons.${dungeon.id}.window`,
-          message: `The chain shuts at ${dungeon.window.end}, before the floor due at ${deadline}`,
+          message: `The dungeon shuts at ${dungeon.window.end}, before the floor due at ${deadline}`,
           severity: 'error',
         });
       }
     }
 
     /**
-     * The chain's own reward.
+     * The dungeon's own reward.
      *
-     * The reward is paid when the chain is cleared, so it is a real payout
+     * The reward is paid when the dungeon is cleared, so it is a real payout
      * and it sits inside the same ceiling as a quest's reward. It is also
      * part of what the day pays, and the daily budget counts it.
      */
@@ -763,17 +763,17 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
     ) {
       issues.push({
         path: `dungeons.${dungeon.id}.reward`,
-        message: `The chain's reward exceeds the ${mode} ceiling (xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys})`,
+        message: `The dungeon's reward exceeds the ${mode} ceiling (xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys})`,
         severity: 'error',
       });
     }
 
     /**
-     * plan.md 7.2 — the rank of the chain follows the rank of the user.
+     * plan.md 7.2 — the rank of the dungeon follows the rank of the user.
      *
      * The letter sits beside the dungeon's name on the screen, so it is a
-     * claim about the user. A chain two ranks above the user's own is a
-     * chain the user has not earned the way into yet, and one rank above
+     * claim about the user. A dungeon two ranks above the user's own is a
+     * dungeon the user has not earned the way into yet, and one rank above
      * is a stretch worth walking.
      */
     if (context.userRank !== undefined) {
@@ -781,20 +781,20 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
       if (distance > 1) {
         issues.push({
           path: `dungeons.${dungeon.id}.rank`,
-          message: `The chain is ranked ${dungeon.rank} and the user is ${context.userRank}. A chain may be one rank above the user's own`,
+          message: `The dungeon is ranked ${dungeon.rank} and the user is ${context.userRank}. A dungeon may be one rank above the user's own`,
           severity: 'error',
         });
       }
     }
 
     /**
-     * The entry condition of the chain.
+     * The entry condition of the dungeon.
      *
      * It is the same condition vocabulary the rest of the plan uses, and it
-     * is read by code: the chain stays locked until it holds. A condition
-     * that can never hold is a chain that never opens.
+     * is read by code: the dungeon stays locked until it holds. A condition
+     * that can never hold is a dungeon that never opens.
      *
-     * A condition that waits for a floor of the chain itself is a chain
+     * A condition that waits for a floor of the dungeon itself is a dungeon
      * waiting for its own door: the floor cannot be taken on, and the floor
      * cannot be cleared.
      */
@@ -811,7 +811,7 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
     ) {
       issues.push({
         path: `dungeons.${dungeon.id}.entryCondition`,
-        message: 'The chain cannot wait for a floor of its own chain',
+        message: 'The dungeon cannot wait for a floor of its own dungeon',
         severity: 'error',
       });
     }
@@ -820,9 +820,9 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
   /**
    * A quest outside a dungeon is outside a dungeon.
    *
-   * The floor id is what ties a quest to a chain. A standalone quest that
+   * The floor id is what ties a quest to a dungeon. A standalone quest that
    * carries one is a floor that is not in any list: the screen shows it
-   * apart from the chain and the chain never counts it.
+   * apart from the dungeon and the dungeon never counts it.
    */
   for (const quest of plan.quests) {
     if (quest.floorId !== undefined) {
@@ -838,8 +838,8 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
    * A sealed quest is not a floor.
    *
    * A hidden quest joins the day when its event fires and an interrupt
-   * arrives out of turn. Neither is a floor of the chain, and a floor id on
-   * one of them moves the chain on when it is accepted — the chain would
+   * arrives out of turn. Neither is a floor of the dungeon, and a floor id on
+   * one of them moves the dungeon on when it is accepted — the dungeon would
    * open for a quest that was never part of it.
    */
   for (const event of plan.sealed) {
@@ -978,7 +978,7 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
    *
    * The sealed quests are counted with the rest: a hidden quest joins the
    * day when its window opens and an interrupt brings its own quest with it.
-   * The chain's own reward is counted too: it is paid when the chain is
+   * The dungeon's own reward is counted too: it is paid when the dungeon is
    * cleared, so it is part of what the day hands out. The budget is for the
    * whole day, not for the part of it the user can see from the start.
    */
@@ -995,7 +995,7 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
   if (totals.xp > dailyCeiling.xp || totals.gold > dailyCeiling.gold || totals.keys > dailyCeiling.keys) {
     issues.push({
       path: 'quests.reward',
-      message: `Daily reward total exceeds the ${mode} daily budget (xp ${dailyCeiling.xp}, gold ${dailyCeiling.gold}, keys ${dailyCeiling.keys}), sealed quests and chain rewards included`,
+      message: `Daily reward total exceeds the ${mode} daily budget (xp ${dailyCeiling.xp}, gold ${dailyCeiling.gold}, keys ${dailyCeiling.keys}), sealed quests and dungeon rewards included`,
       severity: 'error',
     });
   }
@@ -1400,7 +1400,7 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
    *
    * "Every quest and dungeon is embedded, and code rejects a new one that is
    * too close to recent ones." The quest loop above was the whole of it: the
-   * chain the day is built around could be the same chain, with the same
+   * dungeon the day is built around could be the same dungeon, with the same
    * name and the same theme, one day after the other. That is the "generic
    * by week two" failure the plan is written against, and the rule was
    * already written down.
@@ -1418,7 +1418,7 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
     seenDungeonNames.set(key, dungeon.id);
 
     const text = dungeonText(dungeon);
-    // The dungeons that already ran. The same name is the same chain,
+    // The dungeons that already ran. The same name is the same dungeon,
     // whatever the theme says.
     for (const previous of context.recentDungeons ?? []) {
       if (normalizeText(previous.name) === key) {
@@ -1440,7 +1440,7 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
       }
     }
     // The other day of the same plan. It has not run yet, but the user
-    // would meet the same chain two days running.
+    // would meet the same dungeon two days running.
     for (const written of context.writtenDungeons ?? []) {
       if (normalizeText(written.name) === key) {
         issues.push({
@@ -1552,10 +1552,10 @@ export function scaleDownPlan(previous: Plan, mode: IntensityMode, override?: Us
   };
 
   /**
-   * The chain's reward is scaled with the rest of the day.
+   * The dungeon's reward is scaled with the rest of the day.
    *
    * The fallback is paid out of the same daily budget as everything else,
-   * and the chain's reward is part of that budget. A chain that keeps its
+   * and the dungeon's reward is part of that budget. A dungeon that keeps its
    * full reward in a day that was scaled down would push the day over the
    * cap the validator checks.
    */

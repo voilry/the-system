@@ -729,8 +729,8 @@ describe('the ids of the plan', () => {
   });
 });
 
-describe('the chain has to be a chain', () => {
-  it('rejects a floor that belongs to another chain', () => {
+describe('the dungeon has to be a dungeon', () => {
+  it('rejects a floor that belongs to another dungeon', () => {
     const plan = validPlan();
     plan.dungeons[0]!.floors[0]!.floorId = 'other';
     const result = validatePlan(plan, context);
@@ -738,7 +738,7 @@ describe('the chain has to be a chain', () => {
     expect(result.issues.some((issue) => issue.message.includes('belongs to the dungeon'))).toBe(true);
   });
 
-  it('rejects a floor with no chain of its own', () => {
+  it('rejects a floor with no dungeon of its own', () => {
     const plan = validPlan();
     delete plan.dungeons[0]!.floors[0]!.floorId;
     const result = validatePlan(plan, context);
@@ -746,7 +746,7 @@ describe('the chain has to be a chain', () => {
     expect(result.issues.some((issue) => issue.message.includes('belongs to the dungeon'))).toBe(true);
   });
 
-  it('rejects a quest outside a chain that carries a floor', () => {
+  it('rejects a quest outside a dungeon that carries a floor', () => {
     const plan = validPlan();
     plan.quests.push({ ...plan.dungeons[0]!.floors[0]!, id: 'q9', floorId: 'd1' });
     const result = validatePlan(plan, context);
@@ -756,7 +756,7 @@ describe('the chain has to be a chain', () => {
 
   it('rejects a sealed quest that carries a floor', () => {
     // An interrupt is not a floor. A floor id on one of them opens the
-    // chain for a quest that was never part of it.
+    // dungeon for a quest that was never part of it.
     const plan = validPlan();
     plan.sealed.push({
       id: 'e1',
@@ -769,7 +769,7 @@ describe('the chain has to be a chain', () => {
     expect(result.issues.some((issue) => issue.path === 'sealed.e1.quest.floorId')).toBe(true);
   });
 
-  it('rejects a chain whose window shuts before a floor is due', () => {
+  it('rejects a dungeon whose window shuts before a floor is due', () => {
     // The window is the outer gate and the deadline is the inner one. The
     // inner one has to fit inside the outer one.
     const plan = validPlan();
@@ -790,8 +790,8 @@ describe('the chain has to be a chain', () => {
   });
 });
 
-describe('the rank of the chain', () => {
-  it('rejects a chain two ranks above the user', () => {
+describe('the rank of the dungeon', () => {
+  it('rejects a dungeon two ranks above the user', () => {
     const plan = validPlan();
     plan.dungeons[0]!.rank = 'C';
     const result = validatePlan(plan, { mode: 'standard', userRank: 'E' });
@@ -799,7 +799,7 @@ describe('the rank of the chain', () => {
     expect(result.issues.some((issue) => issue.path === 'dungeons.d1.rank')).toBe(true);
   });
 
-  it('accepts a chain one rank above the user', () => {
+  it('accepts a dungeon one rank above the user', () => {
     const plan = validPlan();
     plan.dungeons[0]!.rank = 'D';
     const result = validatePlan(plan, { mode: 'standard', userRank: 'E' });
@@ -808,7 +808,7 @@ describe('the rank of the chain', () => {
 
   it('accepts any rank when the user is not known', () => {
     // The rule needs the user's rank. Without it there is nothing to hold
-    // the chain against, and the rule stays out of the way.
+    // the dungeon against, and the rule stays out of the way.
     const plan = validPlan();
     plan.dungeons[0]!.rank = 'S';
     const result = validatePlan(plan, { mode: 'standard' });
@@ -855,8 +855,8 @@ describe('conditions that can never fire', () => {
     expect(result.issues.some((issue) => issue.message.includes('count of at least one'))).toBe(true);
   });
 
-  it('rejects an entry condition that waits for a floor of its own chain', () => {
-    // The chain would wait for its own door.
+  it('rejects an entry condition that waits for a floor of its own dungeon', () => {
+    // The dungeon would wait for its own door.
     const plan = validPlan();
     plan.dungeons[0]!.entryCondition = { type: 'quest-completed', questId: 'f1' };
     const result = validatePlan(plan, context);
@@ -864,7 +864,7 @@ describe('conditions that can never fire', () => {
     expect(result.issues.some((issue) => issue.path === 'dungeons.d1.entryCondition')).toBe(true);
   });
 
-  it('accepts an entry condition that waits for a quest outside the chain', () => {
+  it('accepts an entry condition that waits for a quest outside the dungeon', () => {
     const plan = validPlan();
     plan.quests.push(looseQuest({ id: 'q9', title: 'Call home' }));
     plan.replyLines.q9 = plan.replyLines.f1!;
@@ -913,9 +913,9 @@ describe('the day itself', () => {
   });
 });
 
-describe('the reward of the chain', () => {
-  it('counts the chain reward in the daily budget', () => {
-    // The chain reward is paid when the chain is cleared, so it is part of
+describe('the reward of the dungeon', () => {
+  it('counts the dungeon reward in the daily budget', () => {
+    // The dungeon reward is paid when the dungeon is cleared, so it is part of
     // what the day hands out.
     const plan = validPlan();
     plan.dungeons[0]!.reward = { xp: 700, gold: 350, keys: 5 };

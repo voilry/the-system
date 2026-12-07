@@ -562,7 +562,7 @@ describe('a finished set', () => {
 
   it('grants a title when the set is finished', () => {
     // plan.md 9.4 — "Completion rewards. Finishing a set grants a title, a
-    // rank-up trial or a new quest chain." The review promised it every
+    // rank-up trial or a new quest dungeon." The review promised it every
     // week and nothing ever paid it.
     const state = {
       ...start(),

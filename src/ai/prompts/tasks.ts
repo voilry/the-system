@@ -72,8 +72,8 @@ export function nightlyPlanningPrompt(options: {
   /**
    * plan.md 7.2 — the rank the user holds.
    *
-   * The chain's rank follows the user's, so the model is told where the
-   * user stands before it writes the letter beside the chain's name.
+   * The dungeon's rank follows the user's, so the model is told where the
+   * user stands before it writes the letter beside the dungeon's name.
    */
   userRank?: Rank;
   /**
@@ -179,10 +179,10 @@ ${outputShape}
 
 - One active dungeon. ${PLAN_LIMITS.minFloors} to ${PLAN_LIMITS.maxFloors} floors. The boss floor is last.
 - Every floor carries the id of the dungeon that holds it. A quest outside a dungeon carries no floor id, and neither does a sealed quest.
-- The chain opens in its window and shuts at the end of it. The window has to cover every deadline inside it: a floor due at 21:00 cannot live in a chain that shuts at noon.
-- The chain may carry an entry condition. It is a condition code can evaluate, written in the same vocabulary as the sealed conditions below, and the chain stays shut until it holds. Do not write a condition that waits for a floor of the chain itself: the chain would wait for its own door.
-- The chain's reward is paid when the chain is cleared, on top of the reward of each floor. It is at most xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys}, and it counts against the daily budget.
-${options.userRank ? `- The chain is ranked where the user stands. The user is ${options.userRank}. The chain may be one rank above that and no more.` : ''}
+- The dungeon opens in its window and shuts at the end of it. The window has to cover every deadline inside it: a floor due at 21:00 cannot live in a dungeon that shuts at noon.
+- The dungeon may carry an entry condition. It is a condition code can evaluate, written in the same vocabulary as the sealed conditions below, and the dungeon stays shut until it holds. Do not write a condition that waits for a floor of the dungeon itself: the dungeon would wait for its own door.
+- The dungeon's reward is paid when the dungeon is cleared, on top of the reward of each floor. It is at most xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys}, and it counts against the daily budget.
+${options.userRank ? `- The dungeon is ranked where the user stands. The user is ${options.userRank}. The dungeon may be one rank above that and no more.` : ''}
 - At most ${PLAN_LIMITS.maxStandaloneQuests} quests outside a dungeon.
 ${effortLines.join('\n')}
 - A sealed quest joins the day when its window opens, so its minutes are part of the total.
@@ -192,7 +192,7 @@ ${effortLines.join('\n')}
 - An interrupt is small and immediate: at most ${INTERRUPT_RULES.maxQuestMinutes} minutes and ${INTERRUPT_RULES.maxQuestTargetValue} repetitions.
 - Per quest reward at most xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys}.
 - Per quest stake at most xp ${stakes.xp}, gold ${stakes.gold}, keys ${stakes.keys}. The stake is what the user loses for dodging it, so it never sits above the reward it is measured against.
-- The whole day pays at most xp ${dailyCeiling.xp}, gold ${dailyCeiling.gold}, keys ${dailyCeiling.keys}, sealed quests and the chain reward included.
+- The whole day pays at most xp ${dailyCeiling.xp}, gold ${dailyCeiling.gold}, keys ${dailyCeiling.keys}, sealed quests and the dungeon reward included.
 - At most ${PLAN_LIMITS.maxInterruptEventsPerDay} interrupts and ${PLAN_LIMITS.maxQuestionCardsPerDay} question cards a day.
 - Every quest needs a measurable target, a timer inside the bounds, a verification method, a cue, a two-minute version, an identity vote and a need tag.
 - Every quest needs a set of reply lines in the replyLines map, keyed by the quest id. A quest sealed behind an event needs them there too.
@@ -205,7 +205,7 @@ ${effortLines.join('\n')}
 - The market sells what code can deliver. The effect belongs to the type: a streak shield carries { "type": "shield-missed-day" }, a quest reroll carries { "type": "reroll-quest", "questId": "the id of a quest in this day" }, a rest-day pass carries { "type": "rest-day", "date": "this day's date" }, an xp boost carries { "type": "xp-boost", "multiplier": 1.25, "minutes": 30 }, a cooldown lift carries { "type": "lift-cooldown", "minutes": 60 }, and a shard exchange carries no effect field at all.
 - A market item costs between ${PRICE_BOUNDS.min} and ${PRICE_BOUNDS.max} of its currency. A shard item is not free: shards are the sink for duplicates, so a free item breaks the economy.
 - Every market item is one purchase. Once the user has bought it, it is gone, so do not stock the same effect twice under different names. A cooldown lift is worth nothing while nothing is cooling down, and a shard exchange is worth nothing while the Gate holds nothing rare.
-- Do not sell an access unlock. The code cannot deliver a chain yet, so the item is never shown and can never be bought. Do not spend a name on it.
+- Do not sell an access unlock. The code cannot deliver a dungeon yet, so the item is never shown and can never be bought. Do not spend a name on it.
 - The decision line is one sentence on why this day is shaped this way. It goes into the decision log and the weekly review reads it.
 
 # Rules for the content
@@ -219,7 +219,7 @@ ${options.override ? overrideContentRules(options.override, overrideDate, multi)
 
 # Sealed conditions code can evaluate
 
-A sealed event may carry a condition, and so may the chain of the day. You
+A sealed event may carry a condition, and so may the dungeon of the day. You
 write the condition; plain code decides whether it holds. These are the only
 ones:
 - { "type": "scroll-minutes-after", "minutes": 45, "after": "13:00" } — the user has spent that many minutes in social apps today.

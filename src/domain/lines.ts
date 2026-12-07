@@ -87,23 +87,23 @@ export function conditionLabel(condition: ContingencyCondition | undefined): str
 }
 
 /**
- * Why the chain is shut.
+ * Why the dungeon is shut.
  *
- * 'window' means the chain is not open at this hour. 'condition' means the
+ * 'window' means the dungeon is not open at this hour. 'condition' means the
  * moment it waits for has not come.
  */
-export type ChainWaitReason = 'window' | 'condition';
+export type DungeonWaitReason = 'window' | 'condition';
 
 /**
- * The line that says why the chain is shut.
+ * The line that says why the dungeon is shut.
  *
- * The user is told the fact and not the mechanism: the chain opens at six,
- * or the chain opens after a quest of the day is cleared. A floor with a
+ * The user is told the fact and not the mechanism: the dungeon opens at six,
+ * or the dungeon opens after a quest of the day is cleared. A floor with a
  * lock on it and no reason is a dead end.
  */
-export function chainGateLine(
+export function dungeonGateLine(
   dungeon: Dungeon | undefined,
-  reason: ChainWaitReason | undefined,
+  reason: DungeonWaitReason | undefined,
   now: number,
 ): string | undefined {
   if (!dungeon || !reason) return undefined;
@@ -113,21 +113,21 @@ export function chainGateLine(
     if (!condition) return undefined;
     switch (condition.type) {
       case 'time-after':
-        return `The chain opens after ${condition.time}.`;
+        return `The dungeon opens after ${condition.time}.`;
       case 'time-before':
-        return `The chain opens before ${condition.time}.`;
+        return `The dungeon opens before ${condition.time}.`;
       case 'streak-at-least':
-        return `The chain opens after ${condition.days} days in a row.`;
+        return `The dungeon opens after ${condition.days} days in a row.`;
       case 'completion-count':
-        return `The chain opens after ${condition.count} floors are down.`;
+        return `The dungeon opens after ${condition.count} floors are down.`;
       case 'quest-completed':
-        return 'The chain opens when a quest of the day is cleared.';
+        return 'The dungeon opens when a quest of the day is cleared.';
       case 'all-quests-done-by':
-        return `The chain opens when the day is done by ${condition.time}.`;
+        return `The dungeon opens when the day is done by ${condition.time}.`;
       case 'scroll-minutes-after':
-        return `The chain opens after ${condition.minutes} minutes of scrolling.`;
+        return `The dungeon opens after ${condition.minutes} minutes of scrolling.`;
       case 'idle-minutes-after':
-        return `The chain opens after ${condition.minutes} minutes of quiet.`;
+        return `The dungeon opens after ${condition.minutes} minutes of quiet.`;
       case 'always':
       default:
         return undefined;
@@ -137,6 +137,6 @@ export function chainGateLine(
   const start = clockToMinutes(dungeon.window.start);
   const end = clockToMinutes(dungeon.window.end);
   const current = minutesOfDay(now);
-  if (start <= end && current > end) return `The chain shut at ${dungeon.window.end}.`;
-  return `The chain opens at ${dungeon.window.start}.`;
+  if (start <= end && current > end) return `The dungeon shut at ${dungeon.window.end}.`;
+  return `The dungeon opens at ${dungeon.window.start}.`;
 }

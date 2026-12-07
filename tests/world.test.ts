@@ -368,7 +368,7 @@ describe('the days that cross', () => {
   it('does not take on a quest whose deadline has passed', () => {
     // "By 08:00" and it is 23:00: the quest is over. It cannot be taken
     // on, and the user is not charged for a quest they never had the time
-    // for. The chain is still open at that hour, so the deadline is the
+    // for. The dungeon is still open at that hour, so the deadline is the
     // only thing that closes the door.
     const plan = validPlan({
       dungeons: [
@@ -395,7 +395,7 @@ describe('the days that cross', () => {
     // The smaller quest runs on a window of two awake minutes, so the night
     // still does not count, and the run says which clock it is on.
     const state = start();
-    // Early morning: the chain's window is open, and the quiet hours have
+    // Early morning: the dungeon's window is open, and the quiet hours have
     // not ended yet, so the two minutes are waited for until the day starts.
     const night = new Date(2026, 0, 1, 6, 30).getTime();
     const smaller = useTwoMinuteVersion(state, 'f1', night);
@@ -908,7 +908,7 @@ describe('the day that bends without a model', () => {
     const lighter = lightenDay(state, '2026-01-01', 'sick', NOW);
     const after = lighter.plans['2026-01-01']?.dungeons[0]?.floors[0]?.timer.minutes ?? 0;
     expect(after).toBeLessThan(before);
-    // The day still holds a chain: a day with nothing in it is not a light
+    // The day still holds a dungeon: a day with nothing in it is not a light
     // day, it is a dark one.
     expect(lighter.plans['2026-01-01']?.dungeons[0]?.floors.length).toBeGreaterThanOrEqual(2);
   });
@@ -1175,12 +1175,12 @@ describe('the market', () => {
       marketStock: [
         {
           id: 'm2',
-          name: 'Chain unlock',
+          name: 'Dungeon unlock',
           type: 'access-unlock',
           price: 100,
           currency: 'gold',
-          description: 'Unlocks a chain.',
-          effect: { type: 'unlock-chain', chainId: 'c1' },
+          description: 'Unlocks a dungeon.',
+          effect: { type: 'unlock-dungeon', dungeonId: 'd1' },
         },
       ],
       economy: { ...state.economy, gold: 500 },

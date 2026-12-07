@@ -50,7 +50,7 @@ function planFor(date: string, focus: string) {
     state: 'validated',
     decision: 'The day is written for what the user said.',
   });
-  // Two days of the same plan are two days: the same chain twice in a row
+  // Two days of the same plan are two days: the same dungeon twice in a row
   // is refused by the anti-repetition, so each day gets its own.
   plan.dungeons[0]!.name = `The ${date} Court`;
   plan.dungeons[0]!.theme = `the court of ${date}`;
@@ -426,7 +426,7 @@ describe('planNextDay', () => {
 
   it('refuses two days of the same plan that share a dungeon', async () => {
     // plan.md 17 — the dungeon is checked like the quest. Two days running
-    // the same chain is the repeat the rule exists for.
+    // the same dungeon is the repeat the rule exists for.
     const first = planFor('2026-01-01', 'First day.');
     const second = planFor('2026-01-02', 'Second day.');
     second.dungeons[0]!.name = first.dungeons[0]!.name;

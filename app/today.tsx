@@ -20,9 +20,9 @@ import { Rise } from '../src/components/motion';
 import { Dock, Screen } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
 import { beforeWakeTime, currentPlan, lastOpenDate } from '../src/domain/selectors';
-import { chainGateLine } from '../src/domain/lines';
+import { dungeonGateLine } from '../src/domain/lines';
 import { dateKey, formatTimeOfDay, questTimerLabel } from '../src/engine/timers';
-import { chainBroken, chainWaitReason, isFloorLocked, bossFloorId } from '../src/engine/world';
+import { dungeonBroken, dungeonWaitReason, isFloorLocked, bossFloorId } from '../src/engine/world';
 import { goToDestination, goToScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, spacing } from '../src/theme/tokens';
@@ -39,20 +39,20 @@ export default function TodayScreen(): React.ReactElement {
 
   const floors = dungeon?.floors ?? [];
 
-  // plan.md 7.2 — a chain that broke mid-day says so. The floors under it
-  // are closed, and the screen does not pretend the day is still a chain.
-  const broken = dungeon ? chainBroken(state, dungeon.floors[0]) : false;
+  // plan.md 7.2 — a dungeon that broke mid-day says so. The floors under it
+  // are closed, and the screen does not pretend the day is still a dungeon.
+  const broken = dungeon ? dungeonBroken(state, dungeon.floors[0]) : false;
 
-  // plan.md 7.2 — a chain that is shut says why. The reason is the
+  // plan.md 7.2 — a dungeon that is shut says why. The reason is the
   // engine's: the window it belongs to, or the moment it waits for.
   const gate = useMemo(
-    () => (dungeon ? chainGateLine(dungeon, chainWaitReason(state, dungeon, now), now) : undefined),
+    () => (dungeon ? dungeonGateLine(dungeon, dungeonWaitReason(state, dungeon, now), now) : undefined),
     [dungeon, state, now],
   );
 
   // The boss floor is the engine's answer: the flagged one, or the last
   // floor when none is flagged. The screen asks, so the biggest floor on
-  // the screen is the floor the engine will clear the chain on.
+  // the screen is the floor the engine will clear the dungeon on.
   const bossId = useMemo(() => (dungeon ? bossFloorId(dungeon) : undefined), [dungeon]);
 
   // Sealed quests are invisible until they are revealed.
@@ -70,7 +70,7 @@ export default function TodayScreen(): React.ReactElement {
   // disagree about which floor is open.
   //
   // A floor the user dodged is finished with, not closed: the engine locks
-  // the floors under a broken chain, and the dodged floor itself is neither
+  // the floors under a broken dungeon, and the dodged floor itself is neither
   // open nor locked. The screen asks about that one on its own.
   const isLocked = (quest: Quest): boolean => {
     if (!dungeon || !quest.floorId) return false;
@@ -137,14 +137,14 @@ export default function TodayScreen(): React.ReactElement {
         ) : null}
 
         {broken ? (
-          // The chain broke. One line, no scolding: the facts are enough.
+          // The dungeon collapsed. One line, no scolding: the facts are enough.
           <Text variant="caption" color={colors.clay}>
-            The chain broke.
+            The dungeon collapsed.
           </Text>
         ) : null}
 
         {gate ? (
-          // The chain is shut for now. The screen says when it opens, or
+          // The dungeon is shut for now. The screen says when it opens, or
           // what it is waiting for, so the lock is not a mystery.
           <Text variant="caption" color={colors['text-2']}>
             {gate}

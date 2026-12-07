@@ -251,7 +251,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
   // second one. The queue is the rule, and it lives outside the view so a
   // test can hold it.
   const planQueueRef = useRef(new PlanQueue());
-  // The in-flight mid-day rewrites. They are chained, so a wake that arrives
+  // The in-flight mid-day rewrites. They are queued, so a wake that arrives
   // while another one is running waits its turn instead of being swallowed.
   const replanRef = useRef<Promise<void> | null>(null);
   // The awakening distillation runs once. The flag keeps two callers from
@@ -576,7 +576,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       // belongs to the day that is running. The rule is asked in one place,
       // so the store and the engine cannot disagree about what is left.
       if (!canRequestReplan(stateRef.current, date, now()).ok) return;
-      // The rewrites are chained. A wake that arrives while another one is
+      // The rewrites are queued. A wake that arrives while another one is
       // running waits its turn instead of being swallowed: a swallowed wake
       // would leave the day shaped for a situation the user has already left.
       const run = async (): Promise<void> => {
@@ -707,7 +707,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
             dates,
             {
               ...current.profile,
-              // The starter chain is ranked where the user stands.
+              // The starter dungeon is ranked where the user stands.
               rank: current.economy.rank,
             },
             // The override belongs to the day it was set on. It lasts until

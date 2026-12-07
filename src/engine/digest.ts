@@ -77,7 +77,7 @@ export function buildDayDigest(input: DigestInput): DayDigest {
     return {
       dungeonId: runtime.dungeonId,
       name: dungeon?.name ?? runtime.dungeonId,
-      // The theme travels with the name: the chain and what it was about.
+      // The theme travels with the name: the dungeon and what it was about.
       theme: dungeon?.theme ?? '',
       state: runtime.state,
       floorsCleared: runtime.currentFloorIndex,
@@ -224,7 +224,7 @@ export function migrateDigest(raw: unknown): DayDigest | null {
     return {
       dungeonId: asText(dungeon.dungeonId, 'unknown'),
       name: asText(dungeon.name, 'unknown'),
-      // The theme travels with the name: the chain and what it was about.
+      // The theme travels with the name: the dungeon and what it was about.
       theme: typeof dungeon.theme === 'string' ? dungeon.theme : '',
       state: asOneOf(dungeon.state, DUNGEON_STATES, 'collapsed'),
       floorsCleared: asNumber(dungeon.floorsCleared, 0),

@@ -578,6 +578,11 @@ the history survives context loss.*
 | B-562 | engine/validator | The copy rules covered two fields and never put the copy back | Fixed |
 | B-563 | app/complete-day | The insight restated the tally | Fixed |
 | B-564 | engine/starterPlan | The starter day's two-minute title was five words long | Fixed |
+| B-565 | app/today, app/quest | The screen called the dungeon a chain | Fixed |
+| B-566 | engine/world, ai/prompts | The engine and the prompt used the old word | Fixed |
+| B-567 | state/persistence | The renamed market effect had no migration | Fixed |
+| B-568 | tests | Nothing kept the app and the prompt on one word | Fixed |
+| B-569 | app/copy | The names of the Gate and the Codex could lose their capital | Fixed |
 
 ---
 
@@ -14170,3 +14175,114 @@ the clock on the card says how small it is.
 
 **Verification.** `tests/copy.test.ts` — "the starter day": the starter
 plan breaks no copy rule, in the System voice and in the cute one.
+
+## B-565 — The screen called the dungeon a chain
+
+**File:** `app/today.tsx`, `app/quest.tsx`, `src/domain/lines.ts`
+**Status:** Fixed
+
+**Symptom.** A day whose dungeon collapsed said "The chain broke here." A
+floor that was shut for its window said "The chain opens at 06:00." The
+glossary in plan.md 24 names the thing a dungeon — "Dungeon. A themed chain
+of quests with floors and a boss floor" — and design.md 21.8 asks for terms
+that match that glossary: day, plan, dungeon, floor, quest, Gate, key,
+codex, relic. The app taught the user a second word for the thing the day
+is built around.
+
+**Root cause.** The engine had grown its own vocabulary. The word "chain"
+came from the glossary's own description of a dungeon and was never
+replaced by the name the glossary gives it.
+
+**Fix.** The screen, the line that explains a shut floor and the engine
+behind it speak of dungeons. The line that says why a floor is closed now
+reads "The dungeon opens at 09:00." and "The dungeon collapsed here."
+
+**Verification.** `tests/terminology.test.ts` — "the name of the dungeon":
+the line says dungeon, and the scan holds every source to it.
+
+## B-566 — The engine and the prompt used the old word
+
+**File:** `src/engine/world.ts`, `src/engine/validator.ts`,
+`src/engine/planSchema.ts`, `src/engine/types.ts`, `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The model was taught that the thing it writes into
+`dungeons` is called "the chain", and the validator answered with "The
+chain shuts at 12:00, before the floor due at 21:00". The engine called
+it `chainBroken`, `chainWaitReason` and `chainGateLine`, and the market
+effect that unlocks a new chain was `unlock-chain` with a `chainId`.
+
+**Root cause.** The same drift as B-565, one layer down: the code and the
+prompt had their own word, so the word the user read and the word the
+model wrote were not the same word.
+
+**Fix.** The engine, the schema and the prompt speak of dungeons. The
+market effect is `unlock-dungeon` with a `dungeonId`. The frozen prompt
+keeps the one sentence that defines the word — "Dungeons: themed chains of
+quests with floors" — because that is the glossary's own sentence and it
+is where the model learns what a dungeon is.
+
+**Verification.** `tests/terminology.test.ts` — "the name of the dungeon":
+the prompt holds no old word, and the schema accepts the new effect and
+refuses the old one.
+
+## B-567 — The renamed market effect had no migration
+
+**File:** `src/state/persistence.ts`
+**Status:** Fixed
+
+**Symptom.** A world saved on a build that knew `unlock-chain` came back
+with an effect the type no longer declares. The shelf held a shape the
+code could not read, and the one accessor that reads the effect found
+nothing in it.
+
+**Root cause.** The name of the effect is part of what is written to the
+device. Renaming it on the way in is not enough: the world has to be
+renamed on the way out too, or the saved world keeps the old name.
+
+**Fix.** `migrateMarketStock` reads the shelf back item by item and
+renames the old effect and its old id. The rest of the shelf is carried
+over untouched.
+
+**Verification.** `tests/persistence.test.ts` — "renames the market effect
+that unlocks a dungeon": a world saved under the old name comes back with
+the new one and keeps its id.
+
+## B-568 — Nothing kept the app and the prompt on one word
+
+**File:** `tests/terminology.test.ts`
+**Status:** Fixed
+
+**Symptom.** The old word came back the first time a screen needed a new
+line: the copy pass before this one fixed the copy it had read and had no
+way to know that the rest of the app still used another name.
+
+**Root cause.** No rule held the vocabulary. A word is only right while
+everybody agrees on it.
+
+**Fix.** A test reads every source in `app/`, `src/` and `tests/` and
+fails on the old word, except in the frozen prompt's definition and in the
+migration that renames the old effect. It also reads the prompt and the
+screen line, so the model's word and the user's word are checked against
+each other.
+
+**Verification.** `tests/terminology.test.ts` — three checks: the scan,
+the prompt and the screen.
+
+## B-569 — The names of the Gate and the Codex could lose their capital
+
+**File:** `app/`, `src/domain/`, `src/components/`, `src/services/`
+**Status:** Fixed
+
+**Symptom.** The Gate and the Codex are the names of things, the way the
+dungeon and the quest are ordinary nouns. Nothing stopped a sentence from
+writing "the gate" or "the codex" while every other line wrote "the Gate"
+and "the Codex".
+
+**Root cause.** The capital was a habit, not a rule.
+
+**Fix.** The scan reads every string the app shows and fails on a
+sentence that writes either name in lower case.
+
+**Verification.** `tests/terminology.test.ts` — "the names that are
+proper": the Gate and the Codex keep their capitals in every line.

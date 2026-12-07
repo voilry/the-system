@@ -61,8 +61,8 @@ describe('starter plans', () => {
   });
 
   it('is ranked where the user stands', () => {
-    // The letter beside the chain's name is on the screen, so it is a claim
-    // about the user. A new user gets an E-rank chain, and the letter says
+    // The letter beside the dungeon's name is on the screen, so it is a claim
+    // about the user. A new user gets an E-rank dungeon, and the letter says
     // so.
     const starter = (rank?: Rank) =>
       buildStarterPlan({ date: '2026-01-01', goals: [], persona: 'system', mode: 'standard', ...(rank ? { rank } : {}) });
@@ -72,8 +72,8 @@ describe('starter plans', () => {
   });
 
   it('passes the rank rule with the rank it was given', () => {
-    // The starter chain may be one rank above the user's own. A user at E
-    // walks a D-rank chain; the starter plan at C would be two ranks up.
+    // The starter dungeon may be one rank above the user's own. A user at E
+    // walks a D-rank dungeon; the starter plan at C would be two ranks up.
     const plan = buildStarterPlan({
       date: '2026-01-01',
       goals: [],

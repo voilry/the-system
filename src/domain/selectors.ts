@@ -406,7 +406,7 @@ export function defaultCloseTime(): string {
  * Is this quest the boss floor of its dungeon?
  *
  * The engine decides, and the screen asks. A plan may flag the boss floor
- * or may not: when it does not, the last floor of the chain is the boss,
+ * or may not: when it does not, the last floor of the dungeon is the boss,
  * because that is what the engine will clear the dungeon on. The moment
  * that clears the boss is a bigger moment everywhere (design.md 9), so the
  * two answers cannot disagree.

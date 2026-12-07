@@ -440,7 +440,7 @@ export function questStakesPenalty(
 /**
  * plan.md 7.2 — the consequence of a collapsed dungeon.
  *
- * A chain that was not cleared in time either reopens smaller or costs the
+ * A dungeon that was not cleared in time either reopens smaller or costs the
  * user a rank step, depending on the mode. The reopen is the planner's job:
  * the digest says the dungeon collapsed and the next plan is written from
  * that. The rank slip is code, because the mode owns it.

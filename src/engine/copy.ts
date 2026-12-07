@@ -189,7 +189,7 @@ function properRuns(words: Word[]): ProperRun[] {
 /**
  * The phrase is capitalised on every word. design.md 16.2.
  *
- * A name may be capitalised — plan.md's own example is a chain called "The
+ * A name may be capitalised — plan.md's own example is a dungeon called "The
  * Hollow Court" — so the names of the world are exempt, and so are the
  * glossary's own terms.
  */
@@ -394,7 +394,7 @@ export function applyCopyRules(plan: Plan, persona: PersonaId): PlanCopyResult {
       : {}),
     dungeons: plan.dungeons.map((dungeon) => ({
       ...dungeon,
-      // A chain is named, so its name may be capitalised: plan.md's own
+      // A dungeon is named, so its name may be capitalised: plan.md's own
       // example is "The Hollow Court".
       name: fix(`dungeons.${dungeon.id}.name`, dungeon.name, 'name'),
       theme: fix(`dungeons.${dungeon.id}.theme`, dungeon.theme, 'body'),
@@ -450,7 +450,7 @@ export function applyCopyRules(plan: Plan, persona: PersonaId): PlanCopyResult {
     gateTheme: fix('gateTheme', plan.gateTheme, 'body'),
     gatePool: plan.gatePool.map((item) => ({
       ...item,
-      // A collectible is named, like a chain.
+      // A collectible is named, like a dungeon.
       name: fix(`gatePool.${item.id}.name`, item.name, 'name'),
       description: fix(`gatePool.${item.id}.description`, item.description, 'body'),
       ...(item.hint !== undefined

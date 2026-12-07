@@ -44,7 +44,7 @@ export function plansForWindow(
     goals: string[];
     persona: PersonaId;
     mode: IntensityMode;
-    /** The rank the user holds, so the starter chain is ranked with them. */
+    /** The rank the user holds, so the starter dungeon is ranked with them. */
     rank?: Rank;
   },
   /** The override, and the day it belongs to. */

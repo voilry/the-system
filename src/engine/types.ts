@@ -132,17 +132,17 @@ export interface Dungeon {
   rank: Rank;
   theme: string;
   /**
-   * plan.md 7.2 — the chain waits for its entry condition.
+   * plan.md 7.2 — the dungeon waits for its entry condition.
    *
-   * The condition is one the engine can evaluate. The chain stays locked
+   * The condition is one the engine can evaluate. The dungeon stays locked
    * until it holds.
    */
   entryCondition?: ContingencyCondition;
-  /** Paid when the chain is cleared. The floor rewards are paid one by one. */
+  /** Paid when the dungeon is cleared. The floor rewards are paid one by one. */
   reward: QuestReward;
   /** 2 to 5 floors. The last is the boss floor. */
   floors: Quest[];
-  /** HH:mm strings. The window in which the chain can be entered. */
+  /** HH:mm strings. The window in which the dungeon can be entered. */
   window: { start: string; end: string };
 }
 
@@ -298,7 +298,7 @@ export type MarketEffect =
   | { type: 'rest-day'; date: string }
   | { type: 'xp-boost'; multiplier: number; minutes: number }
   | { type: 'lift-cooldown'; minutes: number }
-  | { type: 'unlock-chain'; chainId: string };
+  | { type: 'unlock-dungeon'; dungeonId: string };
 
 export interface WakeTrigger {
   id: string;
@@ -690,7 +690,7 @@ export interface DayDigest {
   dungeons: Array<{
     dungeonId: string;
     name: string;
-    /** The theme of the chain. It is what the anti-repetition compares. */
+    /** The theme of the dungeon. It is what the anti-repetition compares. */
     theme?: string;
     state: DungeonState;
     floorsCleared: number;

@@ -143,8 +143,8 @@ describe('the two-minute version', () => {
     expect(next).toBe(state);
   });
 
-  it('cannot be taken from a floor the chain keeps locked', () => {
-    // The chain is in the way, and the smaller version is not a way around
+  it('cannot be taken from a floor the dungeon keeps locked', () => {
+    // The dungeon is in the way, and the smaller version is not a way around
     // it: the floor above has to be cleared first.
     const state = start();
     const next = useTwoMinuteVersion(state, 'f2', NOW);

@@ -1,5 +1,5 @@
 /**
- * THE SYSTEM — the dodge and the broken chain.
+ * THE SYSTEM — the dodge and the broken dungeon.
  *
  * Source of truth: docs/plan.md 7.1 (a quest ends in declined), 7.2 (a
  * dungeon that is not cleared in time collapses) and 8 (the modes: what a
@@ -17,7 +17,7 @@ import type { IntensityMode } from '../src/engine/types';
 import {
   acceptQuest,
   activatePlan,
-  chainBroken,
+  dungeonBroken,
   closeDay,
   completeQuest,
   createWorld,
@@ -66,8 +66,8 @@ describe('the dodge', () => {
 
     expect(dodged.questRuntimes.f1?.state).toBe('offered');
     expect(dodged.questRuntimes.f1?.declines).toBe(1);
-    // The chain waits: the quest is still on the table.
-    expect(chainBroken(dodged, validPlan().dungeons[0]!.floors[0]!)).toBe(false);
+    // The dungeon waits: the quest is still on the table.
+    expect(dungeonBroken(dodged, validPlan().dungeons[0]!.floors[0]!)).toBe(false);
   });
 
   it('raises the stake with every dodge', () => {
@@ -130,12 +130,12 @@ describe('the dodge', () => {
   });
 });
 
-describe('the broken chain', () => {
+describe('the broken dungeon', () => {
   it('collapses when a floor is dodged', () => {
-    // plan.md 7.2 — a chain that breaks collapses there and then.
+    // plan.md 7.2 — a dungeon that breaks collapses there and then.
     const state = declineQuest(start('standard'), 'f1', NOW);
     expect(state.dungeonRuntimes.d1?.state).toBe('collapsed');
-    expect(chainBroken(state, validPlan().dungeons[0]!.floors[0]!)).toBe(true);
+    expect(dungeonBroken(state, validPlan().dungeons[0]!.floors[0]!)).toBe(true);
   });
 
   it('closes the floors under the break', () => {
@@ -158,7 +158,7 @@ describe('the broken chain', () => {
     expect(closed.questRuntimes.f2?.state).toBe('expired');
   });
 
-  it('collapses at the close when the chain was not cleared', () => {
+  it('collapses at the close when the dungeon was not cleared', () => {
     // plan.md 7.2 — a dungeon that is not cleared in time collapses.
     const accepted = acceptQuest(start('standard'), 'f1', NOW);
     const closed = closeDay(accepted, '2026-01-01', undefined, NOW + 60_000);
@@ -167,7 +167,7 @@ describe('the broken chain', () => {
     expect(closed.digest.dungeons[0]?.state).toBe('collapsed');
   });
 
-  it('keeps a cleared chain standing', () => {
+  it('keeps a cleared dungeon standing', () => {
     const accepted = acceptQuest(start('standard'), 'f1', NOW);
     const cleared = completeQuest(accepted, 'f1', NOW + 1000);
     expect(cleared.dungeonRuntimes.d1?.state).toBe('floor-cleared');

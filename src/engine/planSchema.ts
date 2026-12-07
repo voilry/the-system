@@ -92,14 +92,14 @@ export const DungeonSchema = z.object({
   rank: RankSchema,
   theme: z.string().min(1).max(120),
   /**
-   * plan.md 7.2 — a dungeon is a chain with an entry condition.
+   * plan.md 7.2 — a dungeon is a dungeon with an entry condition.
    *
    * The condition is one the engine can evaluate, not a line of prose: the
-   * chain waits until it holds. A condition the code cannot read is a
+   * dungeon waits until it holds. A condition the code cannot read is a
    * condition that never opens, so the shape is the one the engine runs.
    */
   entryCondition: ContingencyConditionSchema.optional(),
-  /** Paid when the chain is cleared. The floor rewards are paid one by one. */
+  /** Paid when the dungeon is cleared. The floor rewards are paid one by one. */
   reward: QuestRewardSchema,
   floors: z.array(QuestSchema).min(2).max(5),
   window: z.object({ start: z.string().min(1), end: z.string().min(1) }),
@@ -195,7 +195,7 @@ export const MarketEffectSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('rest-day'), date: z.string() }),
   z.object({ type: z.literal('xp-boost'), multiplier: z.number(), minutes: z.number() }),
   z.object({ type: z.literal('lift-cooldown'), minutes: z.number() }),
-  z.object({ type: z.literal('unlock-chain'), chainId: z.string() }),
+  z.object({ type: z.literal('unlock-dungeon'), dungeonId: z.string() }),
 ]);
 
 export const MarketStockItemSchema = z.object({
