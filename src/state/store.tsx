@@ -72,6 +72,7 @@ import {
   type WorldState,
 } from '../engine/world';
 import { buildStarterPlan } from '../engine/starterPlan';
+import { countNoun } from '../engine/copy';
 import { plansForWindow, replaceWaitingPlan, stagePlans } from '../engine/planBook';
 import { answerLabel } from '../engine/questions';
 import { dateKey, daysBetween } from '../engine/timers';
@@ -531,7 +532,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         // plan.md 14.1 — the review coming due is a signal, with a reason
         // for the run.
         update((previous) =>
-          noteSignal(previous, 'weekly_review_due', `${daysSinceReview} days since the last review`, Date.now()),
+          noteSignal(previous, 'weekly_review_due', `${countNoun(daysSinceReview, 'day')} since the last review`, Date.now()),
         );
         const result = await runWeeklyReview({
           state: stateRef.current,

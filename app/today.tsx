@@ -22,6 +22,7 @@ import { Text } from '../src/components/Text';
 import { beforeWakeTime, currentPlan, lastOpenDate } from '../src/domain/selectors';
 import { dungeonGateLine } from '../src/domain/lines';
 import { dateKey, formatTimeOfDay, questTimerLabel } from '../src/engine/timers';
+import { targetUnit } from '../src/engine/copy';
 import { dungeonBroken, dungeonWaitReason, isFloorLocked, bossFloorId } from '../src/engine/world';
 import { goToDestination, goToScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
@@ -224,6 +225,8 @@ function Floor({
   const title = small ? quest.twoMinute.title : quest.title;
   const target = small ? quest.twoMinute.target : quest.target;
   const timer = small ? '2 min' : questTimerLabel(quest);
+  // The unit agrees with the number: "1 squat" and "20 squats".
+  const unit = targetUnit(target.value, target.unit);
 
   const background = locked
     ? colors['surface-1']
@@ -286,7 +289,7 @@ function Floor({
           </Text>
           {!locked && !dodged && !expired ? (
             <Text variant="caption" color={secondary}>
-              {target.value} {target.unit} · {timer}
+              {target.value} {unit} · {timer}
             </Text>
           ) : dodged ? (
             <Text variant="caption" color={colors['text-3']}>
@@ -298,7 +301,7 @@ function Floor({
             </Text>
           ) : (
             <Text variant="caption" color={colors['text-3']}>
-              {target.value} {target.unit}
+              {target.value} {unit}
             </Text>
           )}
         </View>

@@ -55,8 +55,8 @@ describe('the Settings screen tells the truth', () => {
     // The row is one line and the value is truncated. A list joined with
     // commas is unreadable the moment there is more than one goal.
     expect(goalsValue([])).toBe('None');
-    expect(goalsValue(['Run further'])).toBe('One goal');
-    expect(goalsValue(['Run further', 'Sleep earlier'])).toBe('Two goals');
+    expect(goalsValue(['Run further'])).toBe('1 goal');
+    expect(goalsValue(['Run further', 'Sleep earlier'])).toBe('2 goals');
     expect(goalsValue(['a', 'b', 'c'])).toBe('3 goals');
     const value = summary({
       state: world((state) => ({
@@ -64,7 +64,7 @@ describe('the Settings screen tells the truth', () => {
         profile: { ...state.profile, goals: ['Run further', 'Sleep earlier'] },
       })),
     }).goals;
-    expect(value).toBe('Two goals');
+    expect(value).toBe('2 goals');
     expect(value.length).toBeLessThan(20);
   });
 
@@ -76,11 +76,11 @@ describe('the Settings screen tells the truth', () => {
   });
 
   it('says when the plan is written and when it is shown', () => {
-    expect(summary().planLength).toBe('One day');
+    expect(summary().planLength).toBe('1 day');
     expect(
       summary({ state: world((state) => ({ ...state, settings: { ...state.settings, planLengthDays: 2 } })) })
         .planLength,
-    ).toBe('Two days');
+    ).toBe('2 days');
     expect(summary().reveal).toBe('In the morning');
     expect(
       summary({ state: world((state) => ({ ...state, settings: { ...state.settings, revealPlanAt: 'close' } })) })

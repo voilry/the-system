@@ -14,6 +14,7 @@
 import type { DayDigest, Plan, UsageDigest, UserOverride } from '../engine/types';
 import { calibrate } from '../engine/calibration';
 import { USAGE_SIGNAL_RULES, PLAN_LIMITS } from '../engine/budgets';
+import { countNoun } from '../engine/copy';
 import { similarDayLines, similarDays, type SimilarDay } from '../engine/similarDays';
 import { WeeklyReviewSchema } from '../engine/reviewSchema';
 import { scaleDownPlan, validatePlan, type ValidationContext } from '../engine/validator';
@@ -595,7 +596,7 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     activeQuests: Object.values(state.questRuntimes).filter(
       (runtime) => runtime.state === 'accepted' || runtime.state === 'in-progress',
     ).length,
-    whyThisRun: daysMissed > 0 ? `${daysMissed} days missed` : 'daily plan',
+    whyThisRun: daysMissed > 0 ? `${countNoun(daysMissed, 'day')} missed` : 'daily plan',
     time: new Date().toISOString(),
     ...(state.settings.override ? { override: state.settings.override } : {}),
   });

@@ -27,6 +27,7 @@ import {
   type BudgetUse,
 } from './budgets';
 import { buildDayDigest, dayLabel } from './digest';
+import { countNoun } from './copy';
 import { daysSinceStart, phaseForDays, rollOddsFor } from './taper';
 import {
   applyQuestReward,
@@ -662,7 +663,7 @@ export function noteUsage(state: WorldState, facts: UsageFacts, now: number): Wo
     next = noteSignal(
       next,
       'scroll_threshold_hit',
-      `${facts.scrollMinutes} minutes of scrolling today`,
+      `${countNoun(facts.scrollMinutes, 'minute')} of scrolling today`,
       now,
       { minutes: facts.scrollMinutes },
     );
@@ -671,7 +672,7 @@ export function noteUsage(state: WorldState, facts: UsageFacts, now: number): Wo
     next = noteSignal(
       next,
       'idle_detected',
-      `${facts.idleMinutes} minutes without use`,
+      `${countNoun(facts.idleMinutes, 'minute')} without use`,
       now,
       { minutes: facts.idleMinutes },
     );
@@ -2675,6 +2676,39 @@ export function closeDay(
 }
 
 /**
+ * What a quest paid.
+ *
+ * The purse is the record: what the engine wrote down when the quest
+ * closed, after the roll and after a bought boost. A record written before
+ * the purse kept one is reconstructed from the reward the run was worth,
+ * the roll that landed and the half payment of a partial — the same numbers
+ * the engine would have paid.
+ *
+ * One function, so the quest window and the day's tally cannot print two
+ * different numbers for the same quest.
+ *
+ * A bought xp boost is not reconstructed. The record is the answer whenever
+ * there is one, and a boost that was running when an old day closed has
+ * nothing left to say about it.
+ */
+export function questPayout(
+  quest: Quest,
+  runtime: QuestRuntime,
+): { xp: number; gold: number; keys: number } {
+  if (runtime.paid) return runtime.paid;
+  // The two-minute version was worth a quarter of the quest it stood in
+  // for, so the reconstruction starts from what that run was worth.
+  const written = runtime.usedTwoMinute ? smallerQuestReward(quest.reward) : quest.reward;
+  const partial = runtime.state === 'partial';
+  const multiplier = partial ? 0.5 : rollMultiplier(runtime.roll ?? 'normal');
+  return {
+    xp: Math.round(written.xp * multiplier),
+    gold: Math.round(written.gold * multiplier),
+    keys: written.keys,
+  };
+}
+
+/**
  * What the day's quests actually paid. The roll multiplier and the half
  * payment for a partial quest are the same numbers the engine paid, so the
  * digest and the ceremony always agree.
@@ -2694,23 +2728,11 @@ export function dayRewards(
   for (const quest of quests) {
     const runtime = runtimes[quest.id];
     if (!runtime) continue;
-    if (isQuestDone(runtime.state)) {
-      // What was paid is written down when the quest closed. It is the
-      // number the wallet holds.
-      if (runtime.paid) {
-        xp += runtime.paid.xp;
-        gold += runtime.paid.gold;
-        keys += runtime.paid.keys;
-        continue;
-      }
-      // A day closed before the purse kept its record: the reward and the
-      // roll are the best the engine can say.
-      const partial = runtime.state === 'partial';
-      const multiplier = partial ? 0.5 : rollMultiplier(runtime.roll ?? 'normal');
-      xp += Math.round(quest.reward.xp * multiplier);
-      gold += Math.round(quest.reward.gold * multiplier);
-      keys += quest.reward.keys;
-    }
+    if (!isQuestDone(runtime.state)) continue;
+    const paid = questPayout(quest, runtime);
+    xp += paid.xp;
+    gold += paid.gold;
+    keys += paid.keys;
   }
   return { xp, gold, keys };
 }

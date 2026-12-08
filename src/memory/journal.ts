@@ -612,7 +612,7 @@ function handoffLine(digest: DayDigest): string {
 function planHandoffLine(plan: Plan): string {
   const quests = [...plan.dungeons.flatMap((dungeon) => dungeon.floors), ...plan.quests];
   const parts = [
-    `${plan.fallback ? 'fallback day' : `planned ${quests.length} quest${quests.length === 1 ? '' : 's'}`} around "${plan.focus}"`,
+    `${plan.fallback ? 'fallback day' : `planned ${countNoun(quests.length, 'quest')}`} around "${plan.focus}"`,
   ];
   const decision = plan.decision?.trim();
   if (decision) parts.push(decision.length > 160 ? `${decision.slice(0, 160).trimEnd()}…` : decision);

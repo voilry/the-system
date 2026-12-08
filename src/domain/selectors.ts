@@ -246,7 +246,7 @@ export function spaceView(state: WorldState, now: number): SpaceView {
   const focusState = focus ? state.questRuntimes[focus.id]?.state : undefined;
   const running = focusState === 'in-progress' ? focus : undefined;
 
-  const caption = state.economy.streak > 0 ? `${state.economy.streak} in a row` : undefined;
+  const caption = state.economy.streak > 0 ? `${countNoun(state.economy.streak, 'day')} in a row` : undefined;
   const override = overrideRules(state.settings.override);
   // The reveal is held for the morning. The day has a plan in the book, but
   // the plan is not live yet, so the Space has to say that it is waiting

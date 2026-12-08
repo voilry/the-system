@@ -237,6 +237,36 @@ const PLURALS = [
   'items',
   'relics',
   'shards',
+  // The countable units the app knows how to write. A target's unit is put
+  // back into its number by `targetUnit`, so a number in front of one of
+  // these is a number and a noun that were written apart.
+  'reps',
+  'pushups',
+  'squats',
+  'situps',
+  'lunges',
+  'planks',
+  'burpees',
+  'pages',
+  'chapters',
+  'problems',
+  'questions',
+  'episodes',
+  'rounds',
+  'blocks',
+  'sets',
+  'drills',
+  'stretches',
+  'breaths',
+  'lines',
+  'words',
+  'glasses',
+  'sips',
+  'steps',
+  'hours',
+  'miles',
+  'kilometres',
+  'kilometers',
 ];
 
 /**
@@ -245,15 +275,17 @@ const PLURALS = [
  * The memory files are in the list: the planner reads them, so a line that
  * says "1 day(s)" reaches the model that writes the next day.
  *
- * The prompts and the validator's messages are not in the list: they are
- * instructions to the model and diagnostics for the planner, and their
- * numbers are constants that can never be one.
+ * The planner is in the list as well. Its prompts are excluded, because
+ * their numbers are frozen constants that can never be one; the planner's
+ * own lines are written for the model to read and one of them counts the
+ * days the user missed.
  */
 const COPY_SOURCES = [
   ...walk(join(ROOT, 'app')),
   ...walk(join(ROOT, 'src/domain')),
   ...walk(join(ROOT, 'src/components')),
   ...walk(join(ROOT, 'src/memory')),
+  join(ROOT, 'src/ai/planner.ts'),
 ];
 
 describe("the app's own numbers", () => {
@@ -288,6 +320,53 @@ describe("the app's own numbers", () => {
         const match = after.match(/^\s+([a-z]+)\(s\)/);
         if (!match) continue;
         offenders.push(`${relative(ROOT, file)}: \${${code}} ${match[1]}(s)`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('never writes the plural of a noun by hand', () => {
+    // "quest${count === 1 ? '' : 's'}" is the number and the noun falling
+    // apart: the noun is right for one number and wrong for every other,
+    // and the scan above cannot see it because the number comes after the
+    // noun.
+    const offenders: string[] = [];
+    for (const file of COPY_SOURCES) {
+      const source = withoutComments(readFileSync(file, 'utf8'));
+      const pattern = /([a-z]+)\$\{[^}]*?\?\s*(''|"")\s*:\s*('s'|"s")[^}]*\}/g;
+      let match = pattern.exec(source);
+      while (match) {
+        offenders.push(`${relative(ROOT, file)}: ${match[0]}`);
+        match = pattern.exec(source);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('never puts a number in front of a plural noun in a view', () => {
+    // The scan above reads the template literals. A view writes its text
+    // the other way round — "{count} shards" as two pieces of markup — and
+    // that was where the Gate's duplicate line hid: "1 shards" whenever a
+    // duplicate gave one shard.
+    const offenders: string[] = [];
+    for (const file of COPY_SOURCES) {
+      const source = withoutComments(readFileSync(file, 'utf8'));
+      const pattern = /\{([^{}]+)\}\s+([a-z]+)\b/g;
+      let match = pattern.exec(source);
+      while (match) {
+        const code = match[1] ?? '';
+        const noun = match[2] ?? '';
+        if (!PLURALS.includes(noun)) {
+          match = pattern.exec(source);
+          continue;
+        }
+        // The helper writes the noun itself, so it is not a second one.
+        if (code.includes('countNoun(') || code.includes('pluralWord(')) {
+          match = pattern.exec(source);
+          continue;
+        }
+        offenders.push(`${relative(ROOT, file)}: {${code}} ${noun}`);
+        match = pattern.exec(source);
       }
     }
     expect(offenders).toEqual([]);

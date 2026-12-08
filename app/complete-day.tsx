@@ -23,6 +23,7 @@ import { Text } from '../src/components/Text';
 import { useCountUp } from '../src/hooks/useCountUp';
 import { lastOpenDate } from '../src/domain/selectors';
 import { closeInsight } from '../src/domain/insight';
+import { unitWord } from '../src/domain/currency';
 import { goToScreen } from '../src/services/navigation';
 import { dateKey, nextDayKey } from '../src/engine/timers';
 import { dayQuests, dayRewards } from '../src/engine/world';
@@ -213,7 +214,7 @@ export default function CompleteDayScreen(): React.ReactElement {
               <Rise style={styles.rewards}>
                 <Numeral value={xpCount} unit="xp" tone="reward" size="display-l" glyph="xp" />
                 <Numeral value={goldCount} unit="gold" tone="reward" size="display-l" glyph="gold" />
-                <Numeral value={keysCount} unit="keys" tone="reward" size="display-l" glyph="key" />
+                <Numeral value={keysCount} unit={unitWord(keysCount, 'key')} tone="reward" size="display-l" glyph="key" />
                 {best !== 'normal' ? (
                   <Text variant="label" color={colors.ember} align="center">
                     {best === 'critical' ? 'Critical roll.' : 'Bonus roll.'}

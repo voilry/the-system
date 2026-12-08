@@ -20,7 +20,7 @@ import { Text } from '../src/components/Text';
 import { currentPlan, isBossQuest } from '../src/domain/selectors';
 import { dungeonGateLine } from '../src/domain/lines';
 import { replyLine, replyMomentFor } from '../src/domain/replies';
-import { countNoun } from '../src/engine/copy';
+import { countNoun, targetUnit } from '../src/engine/copy';
 import { questStakesFor, smallerQuestReward } from '../src/engine/economy';
 import { isQuestDone, isQuestFailed, isQuestLive } from '../src/engine/stateMachines';
 import {
@@ -31,7 +31,7 @@ import {
   remainingMinutes,
   remainingSeconds as remainingSecondsOf,
 } from '../src/engine/timers';
-import { dungeonBroken, dungeonWaitReason, findQuest, isFloorLocked } from '../src/engine/world';
+import { dungeonBroken, dungeonWaitReason, findQuest, isFloorLocked, questPayout } from '../src/engine/world';
 import { haptics } from '../src/services/haptics';
 import { leaveScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
@@ -182,11 +182,9 @@ export default function QuestScreen(): React.ReactElement {
    * and a bought boost multiplies the xp again. The engine records what the
    * purse received, and the celebration shows that number.
    */
-  const payout = runtime?.paid ?? {
-    xp: partial ? Math.round(written.xp * 0.5) : written.xp,
-    gold: partial ? Math.round(written.gold * 0.5) : written.gold,
-    keys: written.keys,
-  };
+  const payout = runtime
+    ? questPayout(quest, runtime)
+    : { xp: 0, gold: 0, keys: 0 };
   // No Mercy hands the quest back. The screen has to say so, or the quest
   // looks like it was never touched.
   const returned = dodgeCount > 0 && runtime?.state === 'offered';
@@ -315,7 +313,7 @@ export default function QuestScreen(): React.ReactElement {
           />
           <Numeral
             value={target.value}
-            unit={target.unit}
+            unit={targetUnit(target.value, target.unit)}
             size="display-xl"
             align="center"
           />

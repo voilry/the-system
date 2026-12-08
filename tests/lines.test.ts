@@ -46,7 +46,7 @@ describe('the derived line', () => {
       '3 floors are down.',
     );
     expect(deriveSystemLine(event({ type: 'quest-completed', questId: 'q1' }))).toBe(
-      'One floor is down.',
+      '1 floor is down.',
     );
     expect(deriveSystemLine(event({ type: 'all-quests-done-by', time: '21:00' }))).toBe(
       'The day is done.',
@@ -71,7 +71,7 @@ describe('the line the takeover opens with', () => {
 
   it('is derived when the plan wrote nothing', () => {
     const written = event({ type: 'quest-completed', questId: 'q1' }, '   ');
-    expect(systemLineFor(written)).toBe('One floor is down.');
+    expect(systemLineFor(written)).toBe('1 floor is down.');
   });
   it('carries the real number when the phone knows it', () => {
     // The plan wrote the threshold. The phone knows the truth, and the truth

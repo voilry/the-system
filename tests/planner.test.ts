@@ -367,6 +367,27 @@ describe('planNextDay', () => {
     expect(call.messages[0]?.content).toContain('the knee was off');
   });
 
+  it('counts the days it missed with a noun that agrees', async () => {
+    // The reason the run happened is a number the model reads. "1 days
+    // missed" is wrong for every number: it says "one days" when there is
+    // one day.
+    client.completePlan.mockResolvedValue(
+      answer(JSON.stringify({ plans: [planFor('2026-01-01', 'First day.')] })),
+    );
+
+    await planNextDay({
+      state: createWorld(new Date(2026, 0, 1, 7, 0).getTime()),
+      settings,
+      date: '2026-01-01',
+      dates: ['2026-01-01'],
+      daysMissed: 1,
+    });
+
+    const call = client.completePlan.mock.calls[0]?.[1] as { messages: Array<{ content: string }> };
+    expect(call.messages[0]?.content).toContain('1 day missed');
+    expect(call.messages[0]?.content).not.toContain('1 days missed');
+  });
+
   it('carries the days that look like the one that closed', async () => {
     // plan.md 6.3 step 2 and 17.6 — the similar past days are the evidence
     // the next day is written against.

@@ -212,6 +212,8 @@ ${effortLines.join('\n')}
 
 Ground every quest in the user's real life and the evidence in the digest.
 Use the persona's voice for every string. Keep titles to four words or fewer.
+A quest's target unit agrees with its number: "squats" for twenty, "squat"
+for one.
 Do not reuse a recent quest. One dungeon carries the day. Make the boss floor
 the hardest and most meaningful thing on the list.
 ${options.rewrite ? (options.rewriteWholeDay ? wholeDayRewriteRules() : rewriteRules()) : ''}

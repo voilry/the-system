@@ -15,6 +15,7 @@
  */
 
 import { overrideLabel } from '../engine/overrides';
+import { countNoun } from '../engine/copy';
 import type { IntensityMode, PersonaId } from '../engine/types';
 import type { WorldState } from '../engine/world';
 
@@ -84,12 +85,14 @@ export interface SettingsSummary {
  * commas is unreadable the moment there is more than one goal — the row
  * claims to show the goals and shows a fragment. The count is what a row
  * can honestly carry; the words themselves are in the sheet behind it.
+ *
+ * The count is written in figures, like every other number the app writes:
+ * "1 goal", "2 goals". The row used to say "One goal" for one and "3
+ * goals" for three, so the same value had two spellings.
  */
 export function goalsValue(goals: string[]): string {
   if (goals.length === 0) return 'None';
-  if (goals.length === 1) return 'One goal';
-  if (goals.length === 2) return 'Two goals';
-  return `${goals.length} goals`;
+  return countNoun(goals.length, 'goal');
 }
 
 /**
@@ -107,7 +110,7 @@ export function settingsSummary(facts: SettingsFacts): SettingsSummary {
     MODE_CHOICES.find((entry) => entry.id === state.profile.mode)?.name ?? 'Standard';
   const persona =
     PERSONA_CHOICES.find((entry) => entry.id === state.profile.persona)?.name ?? 'The System';
-  const planLength = state.settings.planLengthDays === 2 ? 'Two days' : 'One day';
+  const planLength = countNoun(state.settings.planLengthDays, 'day');
   const reveal = state.settings.revealPlanAt === 'close' ? 'At the close' : 'In the morning';
 
   /**

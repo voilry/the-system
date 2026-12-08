@@ -43,13 +43,24 @@ export default function ReturnScreen(): React.ReactElement {
   const tally = state.missedTally;
   const missedCount = tally?.dates.length ?? 0;
   const hasMissed = missedCount > 0;
+  // What the missed days actually cost. A shield absorbed the loss, so the
+  // cost can be nothing even though days were missed.
+  const cost = useMemo(
+    () => ({ xp: tally?.xpLost ?? 0, gold: tally?.goldLost ?? 0 }),
+    [tally?.xpLost, tally?.goldLost],
+  );
 
   // The day the Complete Day window applies to. Saying which day it is
   // tells the user what they are about to close, without scolding.
+  //
+  // There may be no such day. The user closed their last day and then was
+  // away, so the days after it were missed and there is nothing left open.
+  // The screen must not offer to close a day that was not opened.
   const closingDate = lastOpenDate(state);
+  const canClose = closingDate !== undefined;
 
   const handlePrimary = async () => {
-    if (hasMissed) {
+    if (canClose) {
       router.replace('/complete-day');
       return;
     }
@@ -87,25 +98,32 @@ export default function ReturnScreen(): React.ReactElement {
           </Rise>
         ) : null}
 
-        {ready && hasMissed ? (
+        {ready && hasMissed && cost ? (
           <Rise style={styles.cost}>
-            <Numeral value={tally?.xpLost ?? 0} unit="xp lost" tone="stakes" size="display-l" glyph="xp" />
-            <Numeral value={tally?.goldLost ?? 0} unit="gold lost" tone="stakes" size="display-l" glyph="gold" />
+            {/*
+              A cost of nothing is not shown. A shield the user bought held
+              the loss, and a numeral that says zero is a number that carries
+              no information (design.md 16.6).
+            */}
+            {cost.xp > 0 ? (
+              <Numeral value={cost.xp} unit="xp lost" tone="stakes" size="display-l" glyph="xp" />
+            ) : null}
+            {cost.gold > 0 ? (
+              <Numeral value={cost.gold} unit="gold lost" tone="stakes" size="display-l" glyph="gold" />
+            ) : null}
           </Rise>
         ) : null}
 
-        {ready && hasMissed ? (
+        {ready && closingDate ? (
           <Text variant="body-l" color={colors['text-2']} align="center">
-            {closingDate ? `${formatDayKey(closingDate)} closes.` : 'One day closes.'}
+            {formatDayKey(closingDate)} closes.
           </Text>
         ) : null}
 
         {ready && tally?.shielded ? (
           // A shield the user bought has to be visible when it works.
           <Text variant="caption" color={colors.sage} align="center">
-            {tally.shielded === 1
-              ? 'One shield held the streak.'
-              : `${countNoun(tally.shielded, 'shield')} held the streak.`}
+            {countNoun(tally.shielded, 'shield')} held the streak.
           </Text>
         ) : null}
       </View>
@@ -113,7 +131,7 @@ export default function ReturnScreen(): React.ReactElement {
       <View style={styles.actions}>
         {ready ? (
           <Button
-            label={hasMissed ? 'Close' : 'Next day'}
+            label={canClose ? 'Close' : 'Next day'}
             onPress={() => void handlePrimary()}
             disabled={planning}
             variant="primary"

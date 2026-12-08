@@ -622,6 +622,21 @@ the history survives context loss.*
 | B-606 | app/quest, state/store | The screen celebrated what the engine refused | Fixed |
 | B-607 | state/store | Two verbs on the app's surface did nothing | Fixed |
 | B-608 | memory/journal | The schedule wrote "1 day(s)" | Fixed |
+| B-609 | app/vault | The Codex row was a bare number ("3 collected") | Fixed |
+| B-610 | app/quest, engine/world | The quest window re-derived the payout and disagreed with the purse | Fixed |
+| B-611 | app/complete-day | The ceremony said "1 keys" | Fixed |
+| B-612 | app/return | The Return screen showed a cost of nothing | Fixed |
+| B-613 | domain/selectors | The Space named the streak two ways | Fixed |
+| B-614 | app/market, components/Surfaces | The price and the number were read apart from their unit | Fixed |
+| B-615 | app/gate | The duplicate line said "1 shards" | Fixed |
+| B-616 | memory/journal | The handoff wrote "planned 1 quests" | Fixed |
+| B-617 | ai/planner | The reason for the run said "1 days missed" | Fixed |
+| B-618 | engine/copy | The hero numeral could say "1 squats" | Fixed |
+| B-619 | domain/settings | The goals row spelled its count two ways | Fixed |
+| B-620 | app/awakening, app/settings, app/market | The counts of one and two were spelled in words | Fixed |
+| B-621 | app/return | The screen offered to close a day that was never opened | Fixed |
+| B-622 | engine/world | The usage signals wrote their minutes by hand | Fixed |
+| B-623 | domain/lines | The System's line said "One floor is down." | Fixed |
 
 ---
 
@@ -15275,3 +15290,306 @@ whatever it follows.
 **Verification.** `tests/voice.test.ts` — the scan reads `src/memory` as
 well as the app's own sources, and fails on a number in front of a plural
 noun and on the "noun(s)" form.
+
+## B-609 — The Codex row was a bare number ("3 collected")
+
+**File:** `app/vault.tsx`
+**Status:** Fixed
+
+**Symptom.** The Vault's Codex row read "3 collected". The number had no
+noun, so it read like a tally of something unnamed, and it read like a set
+count — which design.md 15.9 forbids: the set's shape shows how full it is,
+and "7/12" text is only allowed when the number is the point.
+
+**Root cause.** The row was written before the codex had a name for what it
+holds. plan.md 16.9 lists the vocabulary — day, plan, dungeon, floor, quest,
+Gate, key, codex, relic — and the row used none of it.
+
+**Fix.** The row says "3 relics collected", through the house rule, so one
+of them is "1 relic collected".
+
+**Verification.** `tests/numbers.test.ts` — the rule holds for the count,
+and the screen's source is read to keep the number and the noun together.
+
+## B-610 — The quest window re-derived the payout and disagreed with the purse
+
+**File:** `app/quest.tsx`, `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** A quest that was completed before the purse kept its record
+showed the written reward: the roll that had landed was ignored, so a
+critical roll on a 40 xp quest said "40 xp" on the quest window while the
+day's ceremony said "90 xp". The two numbers for one quest came from two
+places.
+
+**Root cause.** The screen kept its own copy of the payment rules — the half
+of a partial, the quarter of the two-minute version — while the engine kept
+the real one. A copy of a rule drifts, and this one had already lost the
+roll.
+
+**Fix.** One function, in the engine: `questPayout(quest, runtime)`. It
+returns the record when the purse kept one and reconstructs the payment
+from the reward the run was worth, the roll and the half payment when it
+did not. The quest window and the day's tally both read it, so they cannot
+print two numbers for one quest.
+
+**Verification.** `tests/numbers.test.ts` — the reconstruction agrees with
+the roll, the two-minute version and the partial, and the day's tally is
+the sum of the same function.
+
+## B-611 — The ceremony said "1 keys"
+
+**File:** `app/complete-day.tsx`
+**Status:** Fixed
+
+**Symptom.** The Complete Day ceremony showed the key count with a fixed
+unit: one key was "1 keys".
+
+**Root cause.** The unit was written as a literal because the count was
+always small enough that the plural looked harmless. It was not harmless
+once it was read: the numeral is the hero of the screen (design.md 15.5).
+
+**Fix.** The unit goes through the house rule, so the numeral and its unit
+agree for every number.
+
+**Verification.** `tests/numbers.test.ts` — the screen's source is read to
+keep the unit with the count, and the rule itself is tested.
+
+## B-612 — The Return screen showed a cost of nothing
+
+**File:** `app/return.tsx`
+**Status:** Fixed
+
+**Symptom.** After a missed day that a shield absorbed, the Return screen
+showed "0 xp lost" and "0 gold lost" in the stakes colour. A numeral of
+zero carries no information (design.md 16.6), and a zero in the stakes
+colour reads like a punishment that happened.
+
+**Root cause.** The two costs were rendered unconditionally, because the
+screen had to show them whenever days were missed. Nothing asked whether
+there was anything to show.
+
+**Fix.** A cost is drawn only when it is a cost. The shield line says that
+the shield held the streak, so the user sees what happened instead of a
+pair of zeroes.
+
+**Verification.** `tests/numbers.test.ts` — the screen's source is read to
+keep the zeroes away, and the rule is tested.
+
+## B-613 — The Space named the streak two ways
+
+**File:** `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** The Space's long-press said "3 days in a row" and the quiet
+extra under the line said "3 in a row". The same fact had two names on one
+screen.
+
+**Root cause.** The caption was written as a figure and a suffix, and the
+suffix left out the noun. The long-press line already had the right form.
+
+**Fix.** The caption goes through the house rule and reads "3 days in a row",
+the same words the long-press uses.
+
+**Verification.** `tests/numbers.test.ts` — the caption is checked for the
+count and for the absence of a streak.
+
+## B-614 — The price and the number were read apart from their unit
+
+**File:** `app/market.tsx`, `src/components/Surfaces.tsx`
+**Status:** Fixed
+
+**Symptom.** The buy sheet's price was a glyph and a figure. A screen
+reader reads neither the glyph nor the unit, so the price was announced as
+"120" — the amount, with nothing saying what it was. Every numeral in the
+app had the same shape: the figure and the unit were two elements, so they
+were read as two things.
+
+**Root cause.** design.md 17 asks for labels that describe state, and the
+numerals were drawn without one. The glyph carries the unit for the eye and
+carries nothing for the ear.
+
+**Fix.** The numeral is one accessible element: "120 gold". The market's
+price is one accessible element too: "120 gold".
+
+**Verification.** `tests/numbers.test.ts` — the market's price and the
+numeral's label are read from the sources.
+
+## B-615 — The duplicate line said "1 shards"
+
+**File:** `app/gate.tsx`
+**Status:** Fixed
+
+**Symptom.** When a pull was a duplicate, the Gate said "Duplicate. 1
+shards." A common duplicate gives five shards and a legendary one gives a
+hundred, but the count is not always more than one.
+
+**Root cause.** The line wrote the number and the noun apart, and the voice
+pass's scan read template literals — a view writes its text the other way
+round, as two pieces of markup, and the scan never saw it.
+
+**Fix.** The line goes through the currency rule, and the scan has a second
+rule now: a number in front of a plural noun in a view is an offence.
+
+**Verification.** `tests/voice.test.ts` — the scan reads the views as well
+as the literals and fails on a number in front of a plural noun.
+
+## B-616 — The handoff wrote "planned 1 quests"
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** The line the planner reads about the last plan said "planned 1
+quests" when the day held one quest. The number and the noun were written
+apart, so the noun was right for one number and wrong for every other.
+
+**Root cause.** The same hand-written plural as the schedule's "1 day(s)",
+in a file the voice pass's scan had not reached.
+
+**Fix.** The line goes through the house rule, and the scan covers the
+memory as well as the screens.
+
+**Verification.** `tests/numbers.test.ts` — the written line is checked for
+the one quest and for the wrong plural.
+
+## B-617 — The reason for the run said "1 days missed"
+
+**File:** `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** The state snapshot the planner always receives said "1 days
+missed" when a single day had been missed. The number reached the model
+that writes the next day.
+
+**Root cause.** The snapshot's numbers were written by hand, and the
+planner's own file was not in the copy scan: its numbers are read by a
+model, not by a person, so they were left alone.
+
+**Fix.** The count goes through the house rule. The scan covers the
+planner's own lines now as well, and the prompts stay out of it: their
+numbers are frozen constants that can never be one.
+
+**Verification.** `tests/planner.test.ts` — the snapshot the planner sends
+carries "1 day missed", and never "1 days missed".
+
+## B-618 — The hero numeral could say "1 squats"
+
+**File:** `src/engine/copy.ts`, `app/today.tsx`, `app/quest.tsx`
+**Status:** Fixed
+
+**Symptom.** The quest's target is the hero numeral of the quest window
+(design.md 15.3): "20 squats", with 20 in `display-xl`. The plan writes the
+unit and the number, so a target of one squat was written as "1 squats" and
+the app drew it exactly as written.
+
+**Root cause.** The plan owns the target, and the app read it as a pair of
+strings. The app knew the number and had no way to put the unit back into
+it.
+
+**Fix.** `targetUnit(value, unit)` puts the unit into the number it is
+written for, from a short table of the units the app knows. A unit the app
+does not know is left exactly as the plan wrote it — a wrong guess about a
+word is worse than a word the user has read before. The prompt tells the
+model the same rule.
+
+**Verification.** `tests/numbers.test.ts` — the unit agrees with the
+number, an unknown unit is left alone, and both screens read the rule.
+
+## B-619 — The goals row spelled its count two ways
+
+**File:** `src/domain/settings.ts`
+**Status:** Fixed
+
+**Symptom.** The Settings row said "One goal" for one goal, "Two goals" for
+two and "3 goals" for three. The same value had two spellings on one
+screen.
+
+**Root cause.** The row was written by hand for the small counts and left
+to a figure for the rest, and the voice pass's scan does not see a word
+for a number.
+
+**Fix.** The count goes through the house rule: "1 goal", "2 goals". The
+numbers the app writes are figures, and the app writes them the same way
+everywhere.
+
+**Verification.** `tests/settings.test.ts` — the row's values are checked
+for one, two and three goals.
+
+## B-620 — The counts of one and two were spelled in words
+
+**File:** `app/awakening.tsx`, `app/settings.tsx`, `app/market.tsx`
+**Status:** Fixed
+
+**Symptom.** The plan-length choice said "One day" and "Two days" in the
+Awakening and in the Settings sheet, and the market's receipts said "One
+shield." and "One collectible added to the Codex." Everything else in the
+app counts in figures.
+
+**Root cause.** These lines were written as prose for a scene that reads
+like a conversation. The scene is not the whole app, and a count that is
+spelled one way in one place and another way in the next is a count the
+user has to read twice.
+
+**Fix.** The counts are figures with a noun that agrees: "1 day", "2 days",
+"1 shield", "1 collectible".
+
+**Verification.** `npm run typecheck` and the copy scan — no count in the
+app's own lines is spelled in words.
+
+## B-621 — The screen offered to close a day that was never opened
+
+**File:** `app/return.tsx`
+**Status:** Fixed
+
+**Symptom.** A user who closed their last day and then was away for a few
+days came back to the Return screen. It said "One day closes." and offered
+the button "Close", which opened the Complete Day window for a day that was
+never opened. The window then had nothing to close.
+
+**Root cause.** The screen decided what to offer from the missed days
+rather than from the days that are open. The days that were missed and the
+day that is open are two different facts, and only the second one says
+whether there is something to close.
+
+**Fix.** The screen reads the open day. When there is one, it offers to
+close it and names its date. When there is not, it offers the next day.
+
+**Verification.** `tests/numbers.test.ts` and `npm run typecheck` — the
+button's label follows the open day, and the fallback line is gone.
+
+## B-622 — The usage signals wrote their minutes by hand
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The signal that the user had been scrolling for a minute said
+"1 minutes of scrolling today". The thresholds are minutes and nothing
+stops a rule from being one.
+
+**Root cause.** The signal's text was written by hand next to the rule that
+fired it, and the copy rules are not applied inside the engine.
+
+**Fix.** The engine's lines go through the house rule as well, so the noun
+agrees with the number whatever the rule's threshold is.
+
+**Verification.** `npm run typecheck` and the copy scan — the engine's
+numbers and their nouns are written by the same rule as the screens'.
+
+## B-623 — The System's line said "One floor is down."
+
+**File:** `src/domain/lines.ts`
+**Status:** Fixed
+
+**Symptom.** The line the System speaks when a quest closes said "One floor
+is down.", while the line for three floors said "3 floors are down." The
+same event had two spellings depending on the count.
+
+**Root cause.** The one-floor case was written as a literal, because one
+seemed too small to need a rule. It was the only line in the module that
+was not written by the rule.
+
+**Fix.** The line is written by the house rule: "1 floor is down." The
+System counts in figures like everything else.
+
+**Verification.** `tests/lines.test.ts` — the line the takeover opens with
+is checked for the one floor.

@@ -59,7 +59,7 @@ export function deriveSystemLine(event: SealedEvent | undefined, facts?: UsageFa
     case 'completion-count':
       return `${countNoun(condition.count, 'floor')} ${verbFor(condition.count)} down.`;
     case 'quest-completed':
-      return 'One floor is down.';
+      return `${countNoun(1, 'floor')} ${verbFor(1)} down.`;
     case 'all-quests-done-by':
       return 'The day is done.';
     case 'streak-at-least':

@@ -515,7 +515,7 @@ export default function SettingsScreen(): React.ReactElement {
       <Sheet visible={planLengthOpen} onClose={() => setPlanLengthOpen(false)} title="Plan length">
         <RadioGroup>
           <SelectableShape
-            title="One day"
+            title="1 day"
             detail="A new plan every night. The System reacts faster."
             selected={state.settings.planLengthDays === 1}
             onPress={() => {
@@ -524,8 +524,8 @@ export default function SettingsScreen(): React.ReactElement {
             }}
           />
           <SelectableShape
-            title="Two days"
-            detail="One plan covers two days. The second day is written ahead."
+            title="2 days"
+            detail="The plan covers 2 days. The second day is written ahead."
             selected={state.settings.planLengthDays === 2}
             onPress={() => {
               actions.updateSettings({ planLengthDays: 2 });

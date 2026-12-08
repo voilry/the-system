@@ -50,8 +50,8 @@ const CLOSE_TIMES = ['20:00', '21:00', '22:00', '23:00'];
 
 /** plan.md 6.2 — one or two days per plan. */
 const PLAN_LENGTHS: Array<{ days: 1 | 2; name: string; detail: string }> = [
-  { days: 1, name: 'One day', detail: 'I rewrite tomorrow every night.' },
-  { days: 2, name: 'Two days', detail: 'One plan covers two days. The second waits for its date.' },
+  { days: 1, name: '1 day', detail: 'I rewrite tomorrow every night.' },
+  { days: 2, name: '2 days', detail: 'The plan covers 2 days. The second waits for its date.' },
 ];
 
 export default function AwakeningScreen(): React.ReactElement {

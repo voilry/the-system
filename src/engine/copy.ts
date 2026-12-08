@@ -130,6 +130,72 @@ export function verbFor(count: number): 'is' | 'are' {
   return count === 1 ? 'is' : 'are';
 }
 
+/**
+ * The countable units the app knows how to write.
+ *
+ * The plan writes the unit of a target; the app knows how many there are.
+ * The unit is put back into the number it is written for, so the hero
+ * numeral on the quest screen never says "1 squats".
+ *
+ * The list is deliberately short. A unit the app does not know is left
+ * exactly as the plan wrote it: a wrong guess about a word is worse than a
+ * word the user has read before.
+ */
+const COUNTABLE_UNITS: Array<[one: string, many: string]> = [
+  ['rep', 'reps'],
+  ['pushup', 'pushups'],
+  ['squat', 'squats'],
+  ['situp', 'situps'],
+  ['lunge', 'lunges'],
+  ['plank', 'planks'],
+  ['burpee', 'burpees'],
+  ['jumping jack', 'jumping jacks'],
+  ['pull-up', 'pull-ups'],
+  ['push-up', 'push-ups'],
+  ['page', 'pages'],
+  ['chapter', 'chapters'],
+  ['problem', 'problems'],
+  ['question', 'questions'],
+  ['episode', 'episodes'],
+  ['round', 'rounds'],
+  ['block', 'blocks'],
+  ['set', 'sets'],
+  ['drill', 'drills'],
+  ['stretch', 'stretches'],
+  ['breath', 'breaths'],
+  ['line', 'lines'],
+  ['word', 'words'],
+  ['glass', 'glasses'],
+  ['sip', 'sips'],
+  ['step', 'steps'],
+  ['minute', 'minutes'],
+  ['hour', 'hours'],
+  ['mile', 'miles'],
+  ['kilometre', 'kilometres'],
+  ['kilometer', 'kilometers'],
+];
+
+const UNIT_FORMS = new Map<string, { one: string; many: string }>();
+for (const [one, many] of COUNTABLE_UNITS) {
+  UNIT_FORMS.set(one, { one, many });
+  UNIT_FORMS.set(many, { one, many });
+}
+
+/**
+ * The unit of a target, in the number it belongs to.
+ *
+ * design.md 15.3 — the target is the hero numeral: "20 squats" with 20 in
+ * `display-xl`. The plan writes the unit and the number; the app knows how
+ * many there are, so the app puts the unit back into the number.
+ *
+ * A unit the app does not know is left exactly as it was written.
+ */
+export function targetUnit(value: number, unit: string): string {
+  const forms = UNIT_FORMS.get(unit.trim().toLowerCase());
+  if (!forms) return unit;
+  return value === 1 ? forms.one : forms.many;
+}
+
 /** How many sentences a piece of copy has. */
 export function sentenceCount(text: string): number {
   const trimmed = text.trim();

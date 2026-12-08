@@ -219,7 +219,13 @@ export function Numeral({
   const color = numeralTone(tone);
 
   return (
-    <View style={[styles.numeralRow, align === 'center' && styles.numeralCenter]}>
+    <View
+      style={[styles.numeralRow, align === 'center' && styles.numeralCenter]}
+      // design.md 17 — the number and its unit are one thing to a screen
+      // reader. Left apart, they are read apart: a figure, then a word.
+      accessible={Boolean(unit)}
+      accessibilityLabel={unit ? `${value} ${unit}` : undefined}
+    >
       {glyph ? <Glyph name={glyph} size={size === 'display-xl' ? sizes.glyphHero : sizes.glyphMedium} color={color} /> : null}
       <Text variant={size} color={color} align={align}>
         {value}

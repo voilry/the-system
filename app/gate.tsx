@@ -292,7 +292,7 @@ export default function GateScreen(): React.ReactElement {
           </View>
           {pull?.duplicate ? (
             <Text variant="caption" color={colors.ink}>
-              Duplicate. {pull.shardsGained} shards.
+              Duplicate. {amountLine(pull.shardsGained, 'shard')}.
             </Text>
           ) : null}
           <Text variant="caption" color={colors.ink}>

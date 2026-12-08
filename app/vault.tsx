@@ -16,6 +16,7 @@ import { Dock, Screen } from '../src/components/Shell';
 import { Numeral, ShapeCard } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { amountLine } from '../src/domain/currency';
+import { countNoun } from '../src/engine/copy';
 import { goToDestination } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
 import { colors, radii, sizes, spacing } from '../src/theme/tokens';
@@ -56,7 +57,7 @@ export default function VaultScreen(): React.ReactElement {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Codex, ${state.codex.length} collected`}
+          accessibilityLabel={`Codex, ${countNoun(state.codex.length, 'relic')} collected`}
           onPress={() => router.push('/codex')}
           style={styles.row}
         >
@@ -64,7 +65,7 @@ export default function VaultScreen(): React.ReactElement {
           <View style={styles.rowText}>
             <Text variant="title">Codex</Text>
             <Text variant="caption" color={colors['text-2']}>
-              {state.codex.length} collected
+              {countNoun(state.codex.length, 'relic')} collected
             </Text>
           </View>
         </Pressable>

@@ -67,7 +67,7 @@ function currencyWord(currency: MarketStockItem['currency']): CurrencyUnit {
 function boughtLine(item: MarketStockItem): string {
   switch (item.type) {
     case 'streak-shield':
-      return 'One shield. The next missed day is absorbed.';
+      return '1 shield. The next missed day is absorbed.';
     case 'quest-reroll':
       return 'The quest is now its two-minute version.';
     case 'rest-day-pass':
@@ -77,7 +77,7 @@ function boughtLine(item: MarketStockItem): string {
     case 'cooldown-lift':
       return 'The cooldown is lifted.';
     case 'shard-exchange':
-      return 'One collectible added to the Codex.';
+      return '1 collectible added to the Codex.';
     case 'access-unlock':
     default:
       // The shelf never offers this one: the code has nothing to deliver.
@@ -238,7 +238,15 @@ export default function MarketScreen(): React.ReactElement {
       <Sheet visible={Boolean(buying)} onClose={() => setBuying(undefined)} title={buying?.name}>
         <Text variant="body-l">{buying?.description}</Text>
         {buying ? <Text variant="caption" color={colors['text-2']}>{effectLine(buying, plan)}</Text> : null}
-        <View style={styles.sheetPrice}>
+        <View
+          style={styles.sheetPrice}
+          // The price is a figure and a glyph, and the glyph says nothing to
+          // a screen reader. The label gives the price its unit back.
+          accessible
+          accessibilityLabel={
+            buying ? amountLine(buying.price, currencyWord(buying.currency)) : undefined
+          }
+        >
           <Glyph
             name={buying?.currency === 'gold' ? 'gold' : buying?.currency === 'keys' ? 'key' : 'shard'}
             size={sizes.glyphSmall}
