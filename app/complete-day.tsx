@@ -126,7 +126,17 @@ export default function CompleteDayScreen(): React.ReactElement {
           ? { ...(mood ? { mood } : {}), ...(note.trim() ? { note: note.trim() } : {}) }
           : undefined;
       const missed = state.missedTally?.dates.length ?? 0;
-      await actions.closeDay(date, debrief);
+      const closed = await actions.closeDay(date, debrief);
+      if (!closed) {
+        // The day was already closed. The worker may have closed it while the
+        // user was away, or the tap landed twice. A ceremony for a day that
+        // is not closing is a ceremony for nothing, so the screen steps
+        // aside and the Space takes over.
+        closingRef.current = false;
+        setClosing(false);
+        goToScreen('/');
+        return;
+      }
       // The next day is the day after the day that was closed. A day closed
       // in the past — the user was away — does not bring yesterday back: the
       // next day is today.

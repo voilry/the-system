@@ -63,7 +63,7 @@ source of release-day failures.
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries `--noUnusedLocals --noUnusedParameters`, so CI and the local machine ask the same question. |
-| Engine | `npm test` | 1320 tests, 70 files, all passing. |
+| Engine | `npm test` | 1333 tests, 71 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. **Not re-run on the current machine** — a Metro bundle is memory-hungry and this box has four gigabytes; the check belongs on GitHub. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
@@ -158,6 +158,13 @@ voice: the number and the noun it says are written by one rule in
 and a scan of the sources fails on a number in front of a plural noun. All
 of it is TypeScript, and the next prebuild produces the same native project
 as the last one.
+
+**Pass 53 did not touch the native project either.** It is the verbs: the
+actions the store offers now answer whether they happened, the rules they
+act on live in one pure module, the user's override bends the day whether
+or not a model is configured, and the close reads the device only after the
+engine agrees to close the day. All of it is TypeScript, and the next
+prebuild produces the same native project as the last one.
 
 ---
 

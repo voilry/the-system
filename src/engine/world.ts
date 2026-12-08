@@ -2052,8 +2052,19 @@ function mergeSealedForDay(
  * that were never taken up come off the table, and the new plan takes their
  * place. The plan becomes `amended` (plan.md 14.2): the day is still the
  * same day, with new content.
+ *
+ * `spendWake` says who asked for the rewrite. A rewrite the model wrote is a
+ * mid-day AI wake (plan.md 6.4) and it costs the day one of its wakes. A
+ * rewrite the engine made on its own — the code scaling the day down around
+ * an override — is not the model speaking, so it costs nothing: the budget
+ * is on the wakes, not on the day changing shape.
  */
-export function amendPlan(state: WorldState, next: Plan, now: number): WorldState {
+export function amendPlan(
+  state: WorldState,
+  next: Plan,
+  now: number,
+  options: { spendWake?: boolean } = {},
+): WorldState {
   const current = activePlan(state);
   if (!current) return state;
 
@@ -2069,8 +2080,9 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
    * for the rewrite. The screen asks for one and the engine decides: a
    * third wake in one day is not a wake, it is the day talking to itself.
    */
+  const spendWake = options.spendWake ?? true;
   const wakes = Math.max(budgetUsed(state).midDayWakes, state.midDayWakes);
-  if (wakes >= DAY_BUDGET_LIMITS.midDayWakes) return state;
+  if (spendWake && wakes >= DAY_BUDGET_LIMITS.midDayWakes) return state;
 
   /**
    * The rewrite gets ids that no other day in the book uses.
@@ -2211,14 +2223,14 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
       rewritten.marketStock.length > 0
         ? mergeShelf(state.marketStock, rewritten.marketStock)
         : state.marketStock,
-    midDayWakes: wakes + 1,
+    midDayWakes: spendWake ? wakes + 1 : state.midDayWakes,
     // The rewrite itself is a spend: the day asked the model to speak again.
     budget: {
       date: current.date,
       used: {
         ...budgetUsed(state),
         questions: shown + keptQueue.length + cards.length,
-        midDayWakes: wakes + 1,
+        midDayWakes: spendWake ? wakes + 1 : budgetUsed(state).midDayWakes,
       },
     },
   };
@@ -2226,7 +2238,7 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
 }
 
 /**
- * Lighten a day around an override, without a model.
+ * The user overrides the rules of the day.
  *
  * plan.md 14.2 — the user overrides the rules of the day and the System has
  * to respect them, with or without a model behind it. The rules that hold
@@ -2237,6 +2249,15 @@ export function amendPlan(state: WorldState, next: Plan, now: number): WorldStat
  * plan.md 6.3b — when the model cannot be reached, code runs a scaled-down
  * version of the day so the world never goes dark. A user who says they are
  * sick and is answered with a full day has not been answered.
+ *
+ * This is the floor, not the whole answer: it runs whether or not a model is
+ * there, and a model that answers may write a better day on top of it. The
+ * day bends the moment the user says so, and the model's rewrite is a
+ * refinement rather than the only way the day could bend.
+ *
+ * The floor is not an AI wake (plan.md 6.4 — "mid-day AI wakes"), so it does
+ * not cost the day one of its wakes. The budget is on the model speaking,
+ * not on the day changing shape.
  *
  * A day that is waiting in the book is replaced by the lighter one. A day
  * that is live keeps what the user has already started and has the rest of
@@ -2261,13 +2282,35 @@ export function lightenDay(
   if (minutes <= cap) return state;
   const lighter = scaleDownPlan(plan, state.profile.mode, override);
   if (state.activePlanDate === date) {
-    return amendPlan(state, lighter, now);
+    return amendPlan(state, lighter, now, { spendWake: false });
   }
   if (plan.state === 'validated') {
     const unique = uniquePlanIds(lighter, bookIds(state.plans, date));
     return { ...state, plans: { ...state.plans, [date]: { ...unique, state: 'validated' } } };
   }
   return state;
+}
+
+/**
+ * The user set an override, and the day answers.
+ *
+ * The override is set and the day bends, in one step and in one place. The
+ * day bends whatever else is true: a model may write a better day on top of
+ * this one, and a model that never answers leaves the user with the lighter
+ * day rather than with the day they said they could not do.
+ *
+ * The override lasts until the day it was set on closes, so the date is the
+ * one the word belongs to.
+ */
+export function applyOverride(
+  state: WorldState,
+  override: UserOverride | undefined,
+  date: string,
+  now: number,
+): WorldState {
+  const withOverride = setOverride(state, override, now);
+  if (!override) return withOverride;
+  return lightenDay(withOverride, date, override, now);
 }
 
 /** Accept an interrupt. The bonus quest joins the day and can be cleared. */

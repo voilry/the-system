@@ -153,7 +153,7 @@ export function journalWorld(
     '',
     `- Complete Day: ${input.settings.completeDayTime}`,
     `- Wake time: ${input.settings.wakeTime}`,
-    `- Plan length: ${input.settings.planLengthDays} day(s)`,
+    `- Plan length: ${countNoun(input.settings.planLengthDays, 'day')}`,
     `- Auto-run: ${input.settings.autoRun ? `on, at ${input.settings.autoRunTime}` : 'off'}`,
     `- Reveal: ${input.settings.revealPlanAt === 'morning' ? 'in the morning' : 'at the close'}`,
     `- Mode: ${input.mode}`,

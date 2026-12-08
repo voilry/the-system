@@ -616,6 +616,12 @@ the history survives context loss.*
 | B-600 | domain/selectors | The System's numbers were written two ways | Fixed |
 | B-601 | domain/selectors | The override gave way to the streak in two of the five states | Fixed |
 | B-602 | domain/selectors | The view carried a state that nothing read | Fixed |
+| B-603 | state/store, engine/world | The override bent the day only when there was no model | Fixed |
+| B-604 | state/store, domain/verbs | The memory filed a second answer the world refused | Fixed |
+| B-605 | state/store, app/complete-day | The close read the device before the engine agreed | Fixed |
+| B-606 | app/quest, state/store | The screen celebrated what the engine refused | Fixed |
+| B-607 | state/store | Two verbs on the app's surface did nothing | Fixed |
+| B-608 | memory/journal | The schedule wrote "1 day(s)" | Fixed |
 
 ---
 
@@ -15112,3 +15118,160 @@ user reads.
 
 **Verification.** `npm run typecheck` — the field was read by nothing but
 the test, and the test now asks the line.
+
+## B-603 — The override bent the day only when there was no model
+
+**File:** `src/state/store.tsx`, `src/engine/world.ts`, `src/domain/verbs.ts`
+**Status:** Fixed
+
+**Symptom.** The user said "Sick" and the day stayed the same size. The code
+scaled the day down itself — but only on the branch where no model was
+configured. With a model in place, the day bent only if the model answered:
+a refused wake budget, a failed call, or an answer that did not fit left the
+user with the full day they had just said they could not do. A rewrite has
+no fallback (plan.md §6.3b), so the promise the engine's own comment made —
+"a user who says they are sick and is answered with a full day has not been
+answered" — was kept only in the one case where it did not matter.
+
+**Root cause.** The code floor and the model's rewrite were two branches of
+one action, and the floor was on the branch that was easier to reach. The
+day's shape depended on whether a model was configured and whether it
+answered, so the user's own word was the least reliable thing in the day.
+
+**Fix.** The floor comes first and always. `applyOverride` in the engine
+sets the override and bends the day in one step, and the store asks the
+model to write a better day on top of it — the rewrite is the model's wake
+and the day's budget is the model's. The floor itself is not an AI wake
+(plan.md §6.4 is about the *mid-day AI wakes*), so it costs the day none of
+its wakes: `amendPlan` takes the choice, and the engine's own scale-down
+does not spend one. The rule is asked in one place, `overrideVerb`, so a
+test can hold it.
+
+**Verification.** `tests/verbs.test.ts` — the day bends; it bends the same
+way with a model and without one; the floor spends no wake while the
+model's rewrite spends one; clearing the override leaves the day alone.
+
+## B-604 — The memory filed a second answer the world refused
+
+**File:** `src/state/store.tsx`, `src/domain/verbs.ts`
+**Status:** Fixed
+
+**Symptom.** The world kept one answer to a card and the memory kept two.
+The engine refuses a second answer to the same card — the card was asked
+once and the answer that counts has been given — but the store filed the
+answer into the memory file on every call, refused or not. The planner
+reads the memory, so the next day was written from a user who had answered
+the same question twice.
+
+**Root cause.** The filing was done from the tap, not from the world. The
+action wrote the memory after the update and never asked whether the world
+had taken the answer.
+
+**Fix.** The answer is filed from the world. `answerVerb` asks the engine,
+reads the answer back out of the world — the engine caps a long answer, and
+the memory has to hold the same words the world holds — and says whether
+the answer was new. The store files only a new one.
+
+**Verification.** `tests/verbs.test.ts` — the first answer is new and the
+second is not; the world holds one answer; and the store files the answer
+only after the freshness guard.
+
+## B-605 — The close read the device before the engine agreed
+
+**File:** `src/state/store.tsx`, `app/complete-day.tsx`, `src/domain/verbs.ts`
+**Status:** Fixed
+
+**Symptom.** The Complete Day button read the usage and the health digest
+before the engine was asked to close the day. A close that could not happen
+— the day was already closed, or it was a day that was never opened — still
+went out to the device and collected what the user had agreed to share, for
+a day that was not closing. And the action answered nothing, so the screen
+ran its whole ceremony — the tally, the rewards, the debrief — for a day
+that had not closed.
+
+**Root cause.** The close is the one action that reads the device, and it
+read before it knew whether there was a close to do. The action's answer
+was the digest's, which nobody read.
+
+**Fix.** `dayCanClose` asks the engine's own rule first: the day has to be
+there, it has to have a plan, and it has to be active. Nothing is read for a
+close that cannot happen. The action answers whether the day closed, and the
+screen steps aside when it did not.
+
+**Verification.** `tests/verbs.test.ts` — an active day can close, a closed
+one cannot, a day that was never opened was missed rather than closed, and
+the engine holds one digest after two closes.
+
+## B-606 — The screen celebrated what the engine refused
+
+**File:** `app/quest.tsx`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The quest screen tapped "Done" and showed "Quest complete" with
+the reward the quest had paid — whether or not the engine had completed it.
+The engine refuses a completion it cannot make (a quest that is no longer
+live, a quest whose plan no longer holds it), and the refusal was read as
+`undefined` and treated as success. The dodge was the same: "Dodged." with
+the price of the dodge, for a dodge that never happened. The accept was the
+same, with a haptic for a quest that was not taken on.
+
+**Root cause.** The verbs answered nothing, so the screen assumed. A screen
+that cannot tell whether the world changed will celebrate a world that did
+not.
+
+**Fix.** The verbs answer. `acceptQuest` and `declineQuest` say whether the
+quest was taken on or put down; `completeQuest` and `partialQuest` already
+answered, and `undefined` now means "the engine refused" rather than
+"something went wrong". The screen shows a moment only when there is
+something to show.
+
+**Verification.** `npm run typecheck` — the quest screen reads the answer
+of every verb it fires, and the store's answers are typed.
+
+## B-607 — Two verbs on the app's surface did nothing
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The store offered `activatePlan` and `setMemory` to every
+screen, and no screen ever called either. `activatePlan` put a plan on the
+stage without any of the guards the rest of the app asks: it would have
+opened a day for a future date, or a plan that was already closed. The
+memory writer was one line away from a screen that broke the memory's
+budgets.
+
+**Root cause.** They were written when the store was the app's only door,
+and the doors they opened were closed one by one — the plan-book staging,
+the plan waits, the memory writers — without the verbs going with them. The
+dead-export audit reads the modules, not the shape of a store's value, so
+nothing held them.
+
+**Fix.** Both are gone. `activatePlan` was the plan book's job and the
+engine's; `setMemory` was the store's own, and the screens have no reason
+to write the memory by hand.
+
+**Verification.** `npm run typecheck` — the store's surface is the one the
+screens use, and every verb on it is called by one of them.
+
+## B-608 — The schedule wrote "1 day(s)"
+
+**File:** `src/memory/journal.ts`, `tests/voice.test.ts`
+**Status:** Fixed
+
+**Symptom.** The schedule the planner reads said "Plan length: 1 day(s)".
+The noun was written so that it could be both, which means it was wrong for
+every number: "one days" when there is one day, and "1 days" when there are
+not. The line reached the model that writes the next day.
+
+**Root cause.** The voice pass fixed the number and the noun in the app's
+own lines and left the memory writer out of the scan, so the one file the
+planner reads most closely was never checked.
+
+**Fix.** The line goes through the house rule, and the scan covers the
+memory as well as the screens. The scan has a second rule now as well: a
+noun written as "noun(s)" is wrong for every number, and it is caught
+whatever it follows.
+
+**Verification.** `tests/voice.test.ts` — the scan reads `src/memory` as
+well as the app's own sources, and fails on a number in front of a plural
+noun and on the "noun(s)" form.

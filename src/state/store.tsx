@@ -38,7 +38,6 @@ import {
   acceptInterrupt,
   activatePlan,
   amendPlan,
-  answerQuestion,
   applyAwakening,
   applySignalGrants,
   applyWeeklyReview,
@@ -59,14 +58,12 @@ import {
   acceptQuest,
   classChangeGate,
   classIdOf,
-  lightenDay,
   skipQuestion,
   spendDayBudget,
   startQuest,
   useTwoMinuteVersion,
   setMode,
   setPersona,
-  setOverride,
   updateProfile,
   updateSettings,
   usageFactsFrom,
@@ -76,9 +73,10 @@ import {
 } from '../engine/world';
 import { buildStarterPlan } from '../engine/starterPlan';
 import { plansForWindow, replaceWaitingPlan, stagePlans } from '../engine/planBook';
-import { answerLabel, findQuestionCard } from '../engine/questions';
+import { answerLabel } from '../engine/questions';
 import { dateKey, daysBetween } from '../engine/timers';
 import { staleOpenDate, planWaits } from '../domain/selectors';
+import { answerVerb, dayCanClose, overrideVerb } from '../domain/verbs';
 import { canRequestPlan, canRequestReplan, planWindow } from '../domain/planning';
 import { hasHealthPermissions, isUsageAccessGranted } from '../native';
 import { journalAnswer, journalCodex, journalDay, journalLore, journalPlan, journalProfile, journalReview, journalTitles, journalWorld } from '../memory/journal';
@@ -133,7 +131,6 @@ export interface StoreValue {
   saveFailed: boolean;
   lastPlanResult?: PlannerResult;
   update: (updater: (state: WorldState) => WorldState) => void;
-  setMemory: (updater: (files: MemoryFile[]) => MemoryFile[]) => void;
   /**
    * Set the provider settings.
    *
@@ -143,7 +140,14 @@ export interface StoreValue {
    */
   setProvider: (settings: ProviderSettings) => Promise<boolean>;
   actions: {
-    acceptQuest: (questId: string) => void;
+    /**
+     * Accept a quest.
+     *
+     * The answer says whether the quest was taken on. A floor the engine
+     * keeps locked and a quest whose deadline has passed are both refused,
+     * and the screen must not answer a tap that changed nothing.
+     */
+    acceptQuest: (questId: string) => boolean;
     startQuest: (questId: string) => void;
     /**
      * Finish a quest. The action answers with what happened to the rank, so
@@ -156,13 +160,27 @@ export interface StoreValue {
      */
     completeQuest: (questId: string, rng?: Rng) => QuestOutcome | undefined;
     partialQuest: (questId: string) => QuestOutcome | undefined;
-    declineQuest: (questId: string) => void;
+    /**
+     * Put a quest down.
+     *
+     * The answer says whether the quest was put down. A dodge that the
+     * engine refused is not a dodge, and the screen must not show the cost
+     * of one that did not happen.
+     */
+    declineQuest: (questId: string) => boolean;
     useTwoMinuteVersion: (questId: string) => void;
     acceptInterrupt: (interruptId: string) => void;
     declineInterrupt: (interruptId: string) => void;
     answerQuestion: (cardId: string, answer: string | string[] | number | Record<string, number>) => void;
     skipQuestion: (cardId: string) => void;
-    closeDay: (date: string, debrief: DebriefInput | undefined) => Promise<void>;
+    /**
+     * Close the day.
+     *
+     * The answer says whether the day closed. A day that was already closed
+     * — the worker closed it, or the tap landed twice — is not closed twice,
+     * and the screen must not run a ceremony for it.
+     */
+    closeDay: (date: string, debrief: DebriefInput | undefined) => Promise<boolean>;
     pullGate: (rng?: Rng) => boolean;
     buyMarketItem: (itemId: string) => MarketPurchaseResult;
     /**
@@ -178,7 +196,6 @@ export interface StoreValue {
     setOverride: (override: WorldState['settings']['override']) => void;
     updateSettings: (patch: Partial<WorldState['settings']>) => void;
     updateProfile: (patch: Partial<WorldState['profile']>) => void;
-    activatePlan: (plan: Plan) => void;
     requestPlan: (date: string, daysMissed?: number) => Promise<void>;
     /** Make sure today has a plan. Falls back to the starter plan. */
     ensureTodayPlan: () => Promise<void>;
@@ -855,7 +872,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
     };
 
     return {
-      acceptQuest: (questId) => update((previous) => acceptQuest(previous, questId, now())),
+      acceptQuest: (questId) => {
+        // The answer is computed from the live world, not from a setState
+        // updater: React may run an updater later, or twice, so a value
+        // captured from one is not dependable.
+        const current = stateRef.current;
+        const next = acceptQuest(current, questId, now());
+        if (next === current) return false;
+        update(() => next);
+        return true;
+      },
       startQuest: (questId) => update((previous) => startQuest(previous, questId, now())),
       completeQuest: (questId, rng) => {
         // The result is computed from the live world, not from a setState
@@ -884,36 +910,54 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           expired: next.questRuntimes[questId]?.state === 'expired',
         };
       },
-      declineQuest: (questId) => update((previous) => declineQuest(previous, questId, now())),
+      declineQuest: (questId) => {
+        const current = stateRef.current;
+        const next = declineQuest(current, questId, now());
+        if (next === current) return false;
+        update(() => next);
+        return true;
+      },
       useTwoMinuteVersion: (questId) => update((previous) => useTwoMinuteVersion(previous, questId, now())),
       acceptInterrupt: (interruptId) => update((previous) => acceptInterrupt(previous, interruptId, now())),
       declineInterrupt: (interruptId) => update((previous) => declineInterrupt(previous, interruptId, now())),
       answerQuestion: (cardId, answer) => {
-        update((previous) => answerQuestion(previous, cardId, answer, now()));
+        // The engine refuses a second answer to the same card: the world
+        // keeps one answer, and the card that was asked is not asked again.
+        // The memory is filed from the world, so a refused answer is not
+        // filed either — the planner reads the memory, and a second line
+        // there says the user answered twice.
+        const verb = answerVerb(stateRef.current, cardId, answer, now());
+        update(() => verb.state);
+        const card = verb.card;
+        if (!verb.fresh || !card || verb.filed === undefined) return;
         // plan.md 7.4 — the answer is filed to the right memory location, so
         // the next plan reads what the user said. The card's hidden reason
         // says where it belongs.
-        const card = findQuestionCard(stateRef.current, cardId);
-        if (!card) return;
-        // The label is read from the filed answer, not from what was typed:
-        // the engine caps a long answer, and the memory has to hold the same
-        // words the world holds.
-        const filed = stateRef.current.questionAnswers.find((entry) => entry.cardId === cardId)?.answer;
-        const label = answerLabel(card, filed ?? answer);
+        const label = answerLabel(card, verb.filed);
         setMemory((files) => journalAnswer(files, card, label, now()));
       },
       skipQuestion: (cardId) => update((previous) => skipQuestion(previous, cardId)),
       closeDay: async (date, debrief) => {
+        // The day has to be there and open before the device is read. A close
+        // that cannot happen must not collect anything: the signals belong to
+        // a day that is closing, and a day that is already closed has had its
+        // signals read on the day it closed.
+        const current = stateRef.current;
+        if (!dayCanClose(current, date)) return false;
         // The shared signals are read at the moment the day closes, and only
         // if the user turned them on. The settings are the live ones: an
         // opt-out that was just tapped must not collect anything.
-        const current = stateRef.current;
         const settings = current.settings;
         const daysMissed = current.missedTally?.dates.length ?? 0;
         const usage = await collectUsageDigest(date, settings.sharedUsage);
         const health = await collectHealthDigest(date, settings.sharedHealth);
+        let closed = false;
         update((previous) => {
           let next = closeDay(previous, date, debrief, now(), { usage, health, daysMissed }).state;
+          // The day is closed, or the engine refused the close. The answer is
+          // what the screen tells the user: a ceremony for a day that was not
+          // closed is a ceremony for nothing.
+          closed = next.days[date]?.state === 'closed';
           // plan.md 14.1 — the shared signals are events with a reason for
           // the run. The health digest was read; the day knows it.
           if (health) {
@@ -926,6 +970,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           }
           return next;
         });
+        return closed;
       },
       pullGate: (rng) => {
         // The result is computed from the live world, not from a setState
@@ -969,19 +1014,28 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       },
       setPersona: (persona) => update((previous) => setPersona(previous, persona)),
       setOverride: (override) => {
-        update((previous) => setOverride(previous, override, now()));
-        if (!override) return;
         const today = dateKey(new Date(now()));
+        // The rule is one rule, and it is asked in one place: the override is
+        // set and the day bends, whether or not a model is there to write it.
+        //
+        // The bend used to run only when there was no model, which left the
+        // day heavy whenever the model was configured but the rewrite did not
+        // land: a refused wake budget, a failed call or an answer that did
+        // not fit. A rewrite has no fallback (plan.md 6.3b), so the user was
+        // answered with a full day after saying they could not do it.
+        const verb = overrideVerb(
+          stateRef.current,
+          override,
+          today,
+          now(),
+          providerReady(providerRef.current),
+        );
+        update(() => verb.state);
+        if (!verb.rewrite) return;
         // plan.md 6.4 — the user reporting illness, travel or a schedule
         // change is a valid reason for a mid-day wake. The System rewrites
-        // the rest of the day around it.
-        if (!providerReady(providerRef.current)) {
-          // Without a model there is no rewrite, but the day still has to
-          // bend: the override is the user's own word, and the code scales
-          // the day down itself (plan.md 6.3b, 14.2).
-          update((previous) => lightenDay(previous, today, override, now()));
-          return;
-        }
+        // the rest of the day around it. This is the model's wake and the
+        // day's budget is the model's.
         void requestReplan(today, `override: ${override}`);
       },
       /**
@@ -1044,7 +1098,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       },
       updateSettings: (patch) => update((previous) => updateSettings(previous, patch)),
       updateProfile: (patch) => update((previous) => updateProfile(previous, patch)),
-      activatePlan: (plan) => update((previous) => activatePlan(previous, plan, now())),
       requestPlan,
       ensureTodayPlan: async () => {
         try {
@@ -1196,8 +1249,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
   }, [ready, provider, state.profile.onboarded, state.profile.distilledAt, actions]);
 
   const value = useMemo<StoreValue>(
-    () => ({ state, memory, ready, provider, planning, saveFailed, lastPlanResult, update, setMemory, setProvider, actions }),
-    [state, memory, ready, provider, planning, saveFailed, lastPlanResult, update, setMemory, setProvider, actions],
+    () => ({ state, memory, ready, provider, planning, saveFailed, lastPlanResult, update, setProvider, actions }),
+    [state, memory, ready, provider, planning, saveFailed, lastPlanResult, update, setProvider, actions],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

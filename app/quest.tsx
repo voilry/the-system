@@ -213,9 +213,13 @@ export default function QuestScreen(): React.ReactElement {
       // The clock ran out: the quest expired instead of being completed, and
       // there is nothing to celebrate.
       if (outcome?.expired) return;
+      // The engine refused: the quest was not completed, so there is nothing
+      // to celebrate and nothing to pay. A moment that shows a reward the
+      // purse never received is a lie the user can check.
+      if (!outcome) return;
       // A rank that moved is a bigger event than the completion itself:
       // design.md 9 gives it a heavy impact and then a success.
-      setRankUp(Boolean(outcome?.rankUp));
+      setRankUp(Boolean(outcome.rankUp));
       setCelebrate(true);
       return;
     }
@@ -223,7 +227,9 @@ export default function QuestScreen(): React.ReactElement {
       actions.startQuest(quest.id);
       return;
     }
-    actions.acceptQuest(quest.id);
+    // The engine refused: the floor is locked or the deadline has passed.
+    // There is no tap to feel for a quest that was not taken on.
+    if (!actions.acceptQuest(quest.id)) return;
     // Accepting a quest is a medium impact.
     haptics.impact('medium');
   };
@@ -234,7 +240,10 @@ export default function QuestScreen(): React.ReactElement {
   const handlePartial = () => {
     const outcome = actions.partialQuest(quest.id);
     if (outcome?.expired) return;
-    setRankUp(Boolean(outcome?.rankUp));
+    // The engine refused: the quest is not half done, so there is nothing to
+    // show and nothing to pay.
+    if (!outcome) return;
+    setRankUp(Boolean(outcome.rankUp));
     setCelebrate(true);
   };
 
@@ -246,7 +255,9 @@ export default function QuestScreen(): React.ReactElement {
    * Standard the dodge is only noted.
    */
   const handleDecline = () => {
-    actions.declineQuest(quest.id);
+    // The engine refused: the quest was not put down, so there is no dodge
+    // to show and no price to put on the screen.
+    if (!actions.declineQuest(quest.id)) return;
     setDodged(true);
   };
 

@@ -240,7 +240,10 @@ const PLURALS = [
 ];
 
 /**
- * The copy the user reads.
+ * The copy the app writes.
+ *
+ * The memory files are in the list: the planner reads them, so a line that
+ * says "1 day(s)" reaches the model that writes the next day.
  *
  * The prompts and the validator's messages are not in the list: they are
  * instructions to the model and diagnostics for the planner, and their
@@ -250,6 +253,7 @@ const COPY_SOURCES = [
   ...walk(join(ROOT, 'app')),
   ...walk(join(ROOT, 'src/domain')),
   ...walk(join(ROOT, 'src/components')),
+  ...walk(join(ROOT, 'src/memory')),
 ];
 
 describe("the app's own numbers", () => {
@@ -268,6 +272,22 @@ describe("the app's own numbers", () => {
         // The helper writes the noun itself, so it is not a second one.
         if (code.includes('countNoun(') || code.includes('pluralWord(')) continue;
         offenders.push(`${relative(ROOT, file)}: \${${code}} ${noun}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('never writes a noun as "noun(s)"', () => {
+    // "1 day(s)" is wrong for every number: it says "one days" when there
+    // is one and "1 days" when there are not. The number and the noun are
+    // written together by `countNoun` instead.
+    const offenders: string[] = [];
+    for (const file of COPY_SOURCES) {
+      const source = withoutComments(readFileSync(file, 'utf8'));
+      for (const { code, after } of interpolations(source)) {
+        const match = after.match(/^\s+([a-z]+)\(s\)/);
+        if (!match) continue;
+        offenders.push(`${relative(ROOT, file)}: \${${code}} ${match[1]}(s)`);
       }
     }
     expect(offenders).toEqual([]);
