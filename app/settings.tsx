@@ -40,7 +40,7 @@ const WAKE_TIMES = ['06:00', '07:00', '08:00', '09:00'];
 const AUTO_RUN_TIMES = ['21:00', '22:00', '23:00', '00:00'];
 
 export default function SettingsScreen(): React.ReactElement {
-  const { state, actions, provider, setProvider, ready, saveFailed } = useStore();
+  const { state, actions, provider, setProvider, saveFailed, loadStatus, providerRead } = useStore();
   const [letterOpen, setLetterOpen] = useState(false);
   const [letter, setLetter] = useState(state.profile.letter);
   const [goalsText, setGoalsText] = useState(state.profile.goals.join('\n'));
@@ -73,10 +73,13 @@ export default function SettingsScreen(): React.ReactElement {
   // setting; this is the truth. A device that refused the registration still
   // says "auto-run is on", and the day never closes on its own.
   const [autoRunLive, setAutoRunLive] = useState(false);
-  // The provider settings live in the secure store and load with the app.
-  // The fields start from the loaded values, not from the defaults: a Save
-  // pressed before the load finished would write an empty key over a real
-  // one, and the key would be gone.
+  /**
+   * The planner settings live in the secure store and load with the app.
+   * The fields start from the loaded values, not from the defaults: a Save
+   * pressed before the load finished would write an empty key over a real
+   * one, and the key would be gone. The Save is dim until the settings are
+   * in, for the same reason.
+   */
   const [providerLoaded, setProviderLoaded] = useState(false);
 
   // What the user has typed. The line under the fields reports this, not the
@@ -85,12 +88,15 @@ export default function SettingsScreen(): React.ReactElement {
   const pendingProvider: ProviderSettings = { ...provider, baseUrl, model, apiKey };
 
   React.useEffect(() => {
-    if (!ready || providerLoaded) return;
+    // The settings are read apart from the world: they live in the
+    // keystore, which is slower, and the app does not wait for them to
+    // open. The fields fill when they arrive.
+    if (!providerRead || providerLoaded) return;
     setApiKey(provider.apiKey);
     setBaseUrl(provider.baseUrl);
     setModel(provider.model);
     setProviderLoaded(true);
-  }, [ready, providerLoaded, provider]);
+  }, [providerRead, providerLoaded, provider]);
 
   // The permissions are granted outside the app. The switches follow them
   // when the app comes back.
@@ -145,6 +151,7 @@ export default function SettingsScreen(): React.ReactElement {
     exactAlarms,
     autoRunLive,
     saveFailed,
+    loadStatus,
     nativeAvailable,
   });
 
@@ -419,8 +426,17 @@ export default function SettingsScreen(): React.ReactElement {
               ? `${pendingProvider.model} writes the day.`
               : 'No model yet. A starter day runs until one is set.'}
           </Text>
+          {!providerLoaded ? (
+            // The settings are still being read. The Save is dim until they
+            // are: saving over the defaults would write an empty key over a
+            // real one.
+            <Text variant="caption" color={colors['text-3']}>
+              The planner settings are still loading.
+            </Text>
+          ) : null}
           <Button
             label="Save"
+            disabled={!providerLoaded}
             onPress={() => {
               void setProvider(pendingProvider).then((ok) => {
                 setProviderNote(

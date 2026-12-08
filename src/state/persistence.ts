@@ -19,6 +19,8 @@ import { STARTER_GATE_POOL } from '../engine/gatePool';
 import { migrateDigests } from '../engine/digest';
 import { repairWorld } from '../engine/invariants';
 import { migratePlan, migratePlans } from '../engine/planBook';
+import type { WorldReadStatus } from '../domain/hydration';
+import { withDeadline } from '../services/deadline';
 import { createWorld, type WorldState } from '../engine/world';
 
 const WORLD_KEY = 'the-system/world/v1';
@@ -31,7 +33,52 @@ export interface PersistedBundle {
   memory: MemoryFile[];
 }
 
-export async function loadWorld(): Promise<PersistedBundle | null> {
+/**
+ * How the read of the world ended.
+ *
+ * The app has to know the difference between "there was nothing to read" and
+ * "there was something and it could not be read": the first is a first run
+ * and the second is a lost history, and the user is told which one it was.
+ *
+ * `timeout` is its own case. The file may be perfectly good — the read
+ * simply did not come back in time — so the app does not write over it.
+ * `corrupt` is the other side of the line: the file was there and it cannot
+ * be understood, so it is replaced rather than kept for ever.
+ */
+export type LoadStatus = Exclude<WorldReadStatus, 'loading'>;
+
+export interface LoadResult {
+  /** The world and the memory, when the device gave them up. */
+  bundle: PersistedBundle | null;
+  /** Why the read ended the way it did. */
+  status: LoadStatus;
+}
+
+/**
+ * How long the device is given to hand the world back.
+ *
+ * The app cannot open on an empty world — the world is the user's history —
+ * but it cannot sit on a black screen for ever either. The deadline is the
+ * answer to both: the app opens with what it has, and says what it does not
+ * have.
+ */
+export const LOAD_DEADLINE_MS = 8000;
+
+/**
+ * Read the world and the memory back.
+ *
+ * The read is bounded, and the answer says why it ended. The caller needs
+ * both: the world to open the app on, and the reason to tell the user when
+ * the world is not there.
+ */
+export async function loadWorld(): Promise<LoadResult> {
+  return withDeadline<LoadResult>(readWorld(), LOAD_DEADLINE_MS, {
+    bundle: null,
+    status: 'timeout',
+  });
+}
+
+async function readWorld(): Promise<LoadResult> {
   let worldRaw: string | null = null;
   let memoryRaw: string | null = null;
   try {
@@ -42,17 +89,20 @@ export async function loadWorld(): Promise<PersistedBundle | null> {
     worldRaw = stored[0];
     memoryRaw = stored[1];
   } catch {
-    return null;
+    // The device would not answer. There may be a world behind it, and the
+    // app says so rather than pretending this was a first run.
+    return { bundle: null, status: 'unreadable' };
   }
-  if (!worldRaw) return null;
+  if (!worldRaw) return { bundle: null, status: 'empty' };
 
   let world: WorldState;
   try {
     world = JSON.parse(worldRaw) as WorldState;
   } catch {
-    // The stored world could not be read. The app starts fresh rather than
-    // ending on a broken screen.
-    return null;
+    // The stored world could not be read. The file is broken, and the app
+    // starts fresh rather than ending on a broken screen. The file can be
+    // replaced: nothing in it can be understood.
+    return { bundle: null, status: 'corrupt' };
   }
 
   // The memory is read on its own. A memory that cannot be read is a lost
@@ -69,11 +119,12 @@ export async function loadWorld(): Promise<PersistedBundle | null> {
   if (memory.length === 0) memory = createMemoryFiles(Date.now());
 
   try {
-    return { world: migrate(world), memory: migrateMemory(memory) };
+    return { bundle: { world: migrate(world), memory: migrateMemory(memory) }, status: 'ok' };
   } catch {
-    // The stored shape is not something this version can repair. The app
-    // starts fresh rather than ending on a broken screen.
-    return null;
+    // The stored shape is not something this version can repair. The file is
+    // broken, and the app starts fresh rather than ending on a broken
+    // screen.
+    return { bundle: null, status: 'corrupt' };
   }
 }
 

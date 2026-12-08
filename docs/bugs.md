@@ -637,6 +637,22 @@ the history survives context loss.*
 | B-621 | app/return | The screen offered to close a day that was never opened | Fixed |
 | B-622 | engine/world | The usage signals wrote their minutes by hand | Fixed |
 | B-623 | domain/lines | The System's line said "One floor is down." | Fixed |
+| B-624 | state/store, app | The screens drew the world the app had not read yet | Fixed |
+| B-625 | app/_layout | The splash was held for the fonts and not for the world | Fixed |
+| B-626 | state/store | A write made before the world was read was lost or destructive | Fixed |
+| B-627 | state/persistence | The read of the world had no deadline | Fixed |
+| B-628 | state/persistence | The app could not tell a first run from a lost history | Fixed |
+| B-629 | state/store | A world the app could not read was written over by the empty world | Fixed |
+| B-630 | state/store | The planner settings held the whole app open | Fixed |
+| B-631 | app/settings | The Save was live before the planner settings were in | Fixed |
+| B-632 | app/index, domain/selectors | The Space said "Nothing scheduled." when it could not see the day | Fixed |
+| B-633 | domain/settings | The storage row said "Saving" when nothing was being saved | Fixed |
+| B-634 | hooks/useAppLifecycle | The day machinery ran against a world the app never read | Fixed |
+| B-635 | app/index | The first run painted the Space before it went to the Awakening | Fixed |
+| B-636 | components/Shell | The dock opened doors to screens that had nothing true to show | Fixed |
+| B-637 | state/store, app/index | The app could not ask the device again | Fixed |
+| B-638 | state/store | The background flush wrote the world over even when the read had failed | Fixed |
+| B-639 | state/store | The planner settings in memory were not the settings on the device | Fixed |
 
 ---
 
@@ -15593,3 +15609,320 @@ System counts in figures like everything else.
 
 **Verification.** `tests/lines.test.ts` — the line the takeover opens with
 is checked for the one floor.
+
+## B-624 — The screens drew the world the app had not read yet
+
+**File:** `src/state/store.tsx`, `app/`
+**Status:** Fixed
+
+**Symptom.** On a cold start every screen but the Space drew against the
+empty world the store starts with: the Space said "Nothing scheduled.", the
+Vault showed an empty shelf, the Codex showed nothing collected, You showed
+level 1 and a zero tally, the Gate showed no keys. A moment later the real
+world arrived and the screens changed under the user's eyes. An action taken
+in that window — a pull from the Gate — was made against the empty world and
+thrown away when the real one landed.
+
+**Root cause.** The store's `ready` flag was read by the Space and the
+Settings screen only. The other screens rendered against `state` as it was,
+and `state` was the empty world until the read came back.
+
+**Fix.** The app is held on the splash until the world has been read, so the
+first thing drawn is the world that is on the device. The read has a
+deadline, so the app cannot sit on the splash for ever.
+
+**Verification.** `tests/hydration.test.ts` — the layout holds the splash
+until the world is there, and the store refuses a write before the world has
+been read.
+
+## B-625 — The splash was held for the fonts and not for the world
+
+**File:** `app/_layout.tsx`
+**Status:** Fixed
+
+**Symptom.** The splash screen was held until the fonts were loaded and was
+let go the moment they were. The world was read at the same time, in the
+background, and the first screen was drawn before it came back.
+
+**Root cause.** The layout knew about the fonts and not about the store.
+The store had a `ready` flag and nobody held the splash on it.
+
+**Fix.** The store tells the layout when the world has been read, and the
+layout holds the splash until both the fonts and the world are there. The
+stack is not drawn before that.
+
+**Verification.** `tests/hydration.test.ts` — the layout's own readiness is
+the fonts and the world together, and the stack is behind it.
+
+## B-626 — A write made before the world was read was lost or destructive
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** An action fired before the read came back was applied to the
+empty world. When the real world landed it replaced everything, so the
+action was lost; and if the app wrote in that window, the empty world was
+written over the user's history.
+
+**Root cause.** `update` wrote whatever world was in memory, and the world
+in memory was the empty one until the read came back.
+
+**Fix.** A write before the world has been read is refused. The actions that
+report success use a commit that answers whether the world was written, so
+an action cannot say it did something it did not do.
+
+**Verification.** `tests/hydration.test.ts` — the store's `update` and
+`commit` both refuse before the world is there.
+
+## B-627 — The read of the world had no deadline
+
+**File:** `src/state/persistence.ts`
+**Status:** Fixed
+
+**Symptom.** A storage implementation that never answered left the app on
+the splash screen for ever. The read was a bare await.
+
+**Root cause.** The promise of the device was trusted. The app has other
+bounded waits — the usage digest, the health summary, the overlay — and the
+read of the world was the one that was not.
+
+**Fix.** The read is bounded by `LOAD_DEADLINE_MS`. When the answer does not
+come back in time, the app opens on what it has and says what it does not
+have.
+
+**Verification.** `tests/hydration.test.ts` and `tests/persistence.test.ts` —
+the read is wrapped in a deadline, and the timeout is a status of its own.
+
+## B-628 — The app could not tell a first run from a lost history
+
+**File:** `src/state/persistence.ts`
+**Status:** Fixed
+
+**Symptom.** Every failure of the read returned the same thing: nothing. A
+first run and a save that could not be read were the same to the app, and
+the app could not tell the user which one it was.
+
+**Root cause.** The read had one failure answer, and every failure looked
+the same from the outside.
+
+**Fix.** The read answers with a status: `ok`, `empty`, `corrupt`,
+`unreadable` or `timeout`. A broken file is a different thing from a device
+that would not answer, and the app can now say which one it was.
+
+**Verification.** `tests/persistence.test.ts` — every way the read can end
+has a test, and the two that matter are apart.
+
+## B-629 — A world the app could not read was written over by the empty world
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** When the read did not come back, the app opened on the empty
+world and then wrote it down. The file on the device may have been perfectly
+good, and the user's history was replaced by a fresh world.
+
+**Root cause.** The save only asked whether the app had finished loading.
+It did not ask whether the world in memory was the user's world.
+
+**Fix.** The save runs only when the world in memory is the user's: it was
+read, or there was nothing to read, or the file was broken and the app
+started fresh on purpose. A world the app could not read is never written
+over.
+
+**Verification.** `tests/hydration.test.ts` — the save is behind the
+readiness flag, and the readiness flag follows the status of the read.
+
+## B-630 — The planner settings held the whole app open
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The world and the planner settings were read in one `all`. The
+settings live in the keystore, which is slower than the ordinary store, and
+the app could not open until the keystore answered.
+
+**Root cause.** The two reads were made as one because they were both
+"settings to load". The world is needed to open the app and the settings
+are not: a phone with no model still runs a starter day.
+
+**Fix.** The two reads are apart. The app waits for the world and the
+settings arrive when they arrive. The store says which one is ready.
+
+**Verification.** `tests/hydration.test.ts` — the reads are not made
+together, and the settings have their own flag.
+
+## B-631 — The Save was live before the planner settings were in
+
+**File:** `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The Settings screen filled its fields from the loaded settings
+in an effect. Until that effect ran, the fields held the defaults — an empty
+endpoint and an empty key — and the Save button was live. A tap in that
+window wrote the defaults over the user's settings and took the key with
+them.
+
+**Root cause.** The fields were guarded and the button was not. The rule was
+"the fields are filled when the settings arrive", and the button did not
+know about the rule.
+
+**Fix.** The Save is dim until the settings are in, and the screen says
+that they are still loading. The rule is the same one the store follows.
+
+**Verification.** `tests/hydration.test.ts` — the settings have their own
+flag and the screen waits for it.
+
+## B-632 — The Space said "Nothing scheduled." when it could not see the day
+
+**File:** `app/index.tsx`, `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** When the app could not read its save, the Space said "Nothing
+scheduled." — a line about a day that was scheduled but not visible. The
+user was told they had no day when they had one.
+
+**Root cause.** The line was written by the selector from the world alone,
+and the world was empty because it had not been read.
+
+**Fix.** The Space takes the status of the read and says what is true: the
+app could not read its save. The rule lives with the other Space rules, so
+the line and the action cannot disagree.
+
+**Verification.** `tests/hydration.test.ts` — the Space's line and its
+action follow the status of the read.
+
+## B-633 — The storage row said "Saving" when nothing was being saved
+
+**File:** `src/domain/settings.ts`
+**Status:** Fixed
+
+**Symptom.** The storage row said "Saving" while the app was running on a
+world it had not read and was writing nothing down.
+
+**Root cause.** The row knew about the last write and not about the world.
+
+**Fix.** The row says "Not saving" when the world is not the user's or when
+the device refused the last write, and it says why underneath.
+
+**Verification.** `tests/hydration.test.ts` and `tests/settings.test.ts` —
+the word on the row follows the state of the world and the write.
+
+## B-634 — The day machinery ran against a world the app never read
+
+**File:** `src/hooks/useAppLifecycle.ts`
+**Status:** Fixed
+
+**Symptom.** With the app on an empty world, the stage marked the days
+before it as missed, recorded an "app opened" signal, asked for the
+notification permission, armed the daily notices and asked for a plan — all
+of it on a world that was not the user's.
+
+**Root cause.** The stage waits for `ready`, and `ready` meant "the read
+ended" rather than "the world is the user's".
+
+**Fix.** `ready` means the world in memory is the user's world. When the
+device would not answer, the stage does nothing at all until the Space asks
+the device again and the world comes back.
+
+**Verification.** `tests/hydration.test.ts` — the readiness flag follows the
+status of the read, and the world is present only for the statuses that
+belong to the user.
+
+## B-635 — The first run painted the Space before it went to the Awakening
+
+**File:** `app/index.tsx`
+**Status:** Fixed
+
+**Symptom.** On the very first launch, the Space was painted for one frame
+— the Core, the line "Nothing scheduled." — and then the effect moved the
+user to the Awakening. The first thing the user ever saw of the app was a
+frame of a screen that was about to be replaced.
+
+**Root cause.** The move to the Awakening was an effect, and an effect runs
+after the first frame.
+
+**Fix.** The move is a redirect, so the Space is never painted on a first
+run. A world the app could not read is not a first run: the app knows
+nothing about the user because it could not read anything, and the
+Awakening would ask the user to say it all again.
+
+**Verification.** `tests/hydration.test.ts` — the Space redirects, and the
+first run is only a first run when the world is there.
+
+## B-636 — The dock opened doors to screens that had nothing true to show
+
+**File:** `src/components/Shell.tsx`
+**Status:** Fixed
+
+**Symptom.** With the app on an empty world, the dock was drawn and led to
+the Vault, the Codex and You — screens showing an empty shelf, nothing
+collected and a level of one. Every one of them was a lie about a history
+the app had not read.
+
+**Root cause.** The dock was drawn by every screen and nothing knew whether
+the world was there.
+
+**Fix.** The dock is not drawn when the world is not the user's. The Space
+is the only screen on show, and it says what is wrong and offers to ask
+again.
+
+**Verification.** `tests/hydration.test.ts` — the dock reads the world's
+readiness and draws nothing without it.
+
+## B-637 — The app could not ask the device again
+
+**File:** `src/state/store.tsx`, `app/index.tsx`
+**Status:** Fixed
+
+**Symptom.** When the device would not answer, the app said so and stopped.
+A phone whose storage was busy for a moment had to be restarted to get its
+day back.
+
+**Root cause.** The read happened once, at the start, and its answer was
+final.
+
+**Fix.** The store can read the world again, and the Space's action asks
+it to. The world that comes back replaces the empty one and the day
+machinery starts.
+
+**Verification.** `tests/hydration.test.ts` — the store can read the world
+again, and the Space's action is the one that does it.
+
+## B-638 — The background flush wrote the world over even when the read had failed
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The flush that writes the world down when the app goes to the
+background wrote whatever was in memory. With the app on an empty world, it
+wrote the empty world over the file that was on the device.
+
+**Root cause.** The flush was behind the same flag as the debounced save,
+and that flag said "the read ended" rather than "the world is the user's".
+
+**Fix.** The flush only exists while the world is the user's. A world the
+app could not read is never written over, on the screen or in the
+background.
+
+**Verification.** `tests/hydration.test.ts` — the flush is behind the same
+readiness flag as the save.
+
+## B-639 — The planner settings in memory were not the settings on the device
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The device refused to save the planner settings. The screen
+said so, but the app kept the new settings in memory and kept talking to
+the new endpoint — and after a restart it was back on the old one. The app
+was doing something the user had been told it was not doing.
+
+**Root cause.** The in-memory settings were updated before the write, and
+nothing put them back when the write failed.
+
+**Fix.** The settings in memory are the settings on the device. A refused
+write puts the old ones back, and the rule is written down where it can be
+asked about.
+
+**Verification.** `tests/settings.test.ts` — the rule is checked for a
+write the device took and a write it refused.

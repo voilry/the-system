@@ -79,6 +79,8 @@ import { dateKey, daysBetween } from '../engine/timers';
 import { staleOpenDate, planWaits } from '../domain/selectors';
 import { answerVerb, dayCanClose, overrideVerb } from '../domain/verbs';
 import { canRequestPlan, canRequestReplan, planWindow } from '../domain/planning';
+import { providerAfterWrite } from '../domain/settings';
+import { worldIsPresent, type WorldReadStatus } from '../domain/hydration';
 import { hasHealthPermissions, isUsageAccessGranted } from '../native';
 import { journalAnswer, journalCodex, journalDay, journalLore, journalPlan, journalProfile, journalReview, journalTitles, journalWorld } from '../memory/journal';
 import { setHapticsEnabled } from '../services/haptics';
@@ -118,8 +120,35 @@ export interface QuestOutcome {
 export interface StoreValue {
   state: WorldState;
   memory: MemoryFile[];
+  /**
+   * Why the read of the world ended the way it did.
+   *
+   * The app opens on the world that is on the device, and this says how the
+   * read went: the world was read, there was nothing to read, the save was
+   * broken, the device would not answer, or the read did not come back in
+   * time. The last two mean the app is running on a world that is not the
+   * user's, and `ready` stays false until one is read.
+   */
+  loadStatus: WorldReadStatus;
+  /**
+   * The world is the app's to work with.
+   *
+   * True when the world in memory is the user's world: it was read, or
+   * there was nothing to read, or the file was broken and the app started
+   * fresh. False when the device would not answer: the app is running on
+   * nothing, and the day machinery waits.
+   */
   ready: boolean;
   provider: ProviderSettings;
+  /**
+   * True when the provider settings have been read.
+   *
+   * They live in the keystore, which is slower than the ordinary store and
+   * is not needed to open the app. The Settings screen waits for this before
+   * it lets the user save: a save pressed over the defaults would write an
+   * empty key over a real one.
+   */
+  providerRead: boolean;
   /** Set while a planning call is in flight. */
   planning: boolean;
   /**
@@ -210,6 +239,15 @@ export interface StoreValue {
     /** Expire quests whose timer ran out. */
     expireOverdue: () => void;
     /**
+     * Read the world back from the device.
+     *
+     * The app opens on the world that is on the device. When the device does
+     * not answer, the app says so and offers the one thing that can be done
+     * about it: ask again. The answer says whether the world came back, so
+     * the screen can keep the line up when it did not.
+     */
+    reloadWorld: () => Promise<boolean>;
+    /**
      * Read the system permissions and turn on the signals the user agreed
      * to share.
      *
@@ -241,11 +279,26 @@ const StoreContext = createContext<StoreValue | null>(null);
  */
 const now = (): number => Date.now();
 
-export function StoreProvider({ children }: { children: React.ReactNode }): React.ReactElement {
+export function StoreProvider({
+  children,
+  onWorldReady,
+}: {
+  children: React.ReactNode;
+  /**
+   * Called when the world has been read, or when the read gave up.
+   *
+   * The app is held on the splash screen until this fires, so the first
+   * thing the user sees is the world that is on the device and not an empty
+   * one that is about to be replaced.
+   */
+  onWorldReady?: () => void;
+}): React.ReactElement {
   const [state, setState] = useState<WorldState>(() => createWorld());
   const [memory, setMemoryState] = useState<MemoryFile[]>(() => createMemoryFiles(Date.now()));
   const [provider, setProviderState] = useState<ProviderSettings>(DEFAULT_PROVIDER);
   const [ready, setReady] = useState(false);
+  const [loadStatus, setLoadStatus] = useState<WorldReadStatus>('loading');
+  const [providerRead, setProviderRead] = useState(false);
   const [planning, setPlanning] = useState(false);
   // True when the device refused the last write. The app keeps running, but
   // the day is not being written down, and the user has to be told.
@@ -265,6 +318,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
   const stateRef = useRef(state);
   const memoryRef = useRef(memory);
   const providerRef = useRef(provider);
+  // The callback the layout waits for. It is read through a ref so a new
+  // function on every render cannot restart the read.
+  const onWorldReadyRef = useRef(onWorldReady);
+  onWorldReadyRef.current = onWorldReady;
   // The planning calls. One at a time, and one per day: a request for a day
   // that is already being written joins that call instead of queueing a
   // second one. The queue is the rule, and it lives outside the view so a
@@ -289,30 +346,63 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
   // back. Copying them here would undo an update that landed between the
   // render and the effect.
 
+  /**
+   * The two reads are apart.
+   *
+   * The world is the user's history and the app cannot open without it: a
+   * screen that renders against an empty world shows "Nothing scheduled." and
+   * a Core in its resting shape, and then the real world arrives and the
+   * screen changes under the user's eyes. An action taken in that window —
+   * a pull from the Gate — is made against the empty world and is thrown
+   * away when the real one lands.
+   *
+   * The provider settings live in the keystore, which is slower than the
+   * ordinary store and is not needed to open the app. They are read beside
+   * the world and arrive when they arrive.
+   */
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [bundle, providerSettings] = await Promise.all([loadWorld(), loadProviderSettings()]);
+      const providerLoad = loadProviderSettings().then((providerSettings) => {
+        if (cancelled) return;
+        providerRef.current = providerSettings;
+        setProviderState(providerSettings);
+        setProviderRead(true);
+      });
+
+      const result = await loadWorld();
       if (cancelled) return;
-      if (bundle) {
+      if (result.bundle) {
         // The mirrors are advanced with the rendered values, so an action
         // fired before the first effect runs still sees the loaded world.
-        stateRef.current = bundle.world;
-        memoryRef.current = bundle.memory;
-        setState(bundle.world);
-        setMemoryState(bundle.memory);
+        stateRef.current = result.bundle.world;
+        memoryRef.current = result.bundle.memory;
+        setState(result.bundle.world);
+        setMemoryState(result.bundle.memory);
       }
-      providerRef.current = providerSettings;
-      setProviderState(providerSettings);
-      hydrated.current = true;
-      setReady(true);
+      setLoadStatus(result.status);
+      // The day machinery runs only when the world in memory is the user's.
+      // A device that would not answer leaves the app on nothing, and the
+      // machinery waits for the Space to ask the device again.
+      hydrated.current = worldIsPresent(result.status);
+      setReady(hydrated.current);
+      // The app is let go: the splash screen goes and the real world is on
+      // the screen behind it.
+      onWorldReadyRef.current?.();
+      void providerLoad;
     })();
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // Persist on change, but only after hydration.
+  // Persist on change, but only after the world has been read.
+  //
+  // A world the app could not read is not written over: the file on the
+  // device may be perfectly good — the device did not answer, or the answer
+  // did not come back in time — and a fresh world written over it would cost
+  // the user their history. The save only runs when `ready`, and `ready`
+  // means the world in memory is the user's.
   useEffect(() => {
     if (!ready) return;
     const handle = setTimeout(() => {
@@ -341,6 +431,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
     if (!ready) return undefined;
     const subscription = AppState.addEventListener('change', (status) => {
       if (status === 'active') return;
+      // The same rule as the save above: a world the app could not read is
+      // not written over. The effect only exists while the world is present.
       void saveWorld(stateRef.current, memoryRef.current).then((ok) => {
         setSaveFailed(!ok);
       });
@@ -355,11 +447,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
    * rendered state, and the mirror is advanced before the render. Two calls
    * in one tick therefore compose, and a caller can read the result of its
    * own action without waiting for a render.
+   *
+   * A write before the world has been read is refused. The world that is in
+   * memory is then the empty one, and the write would be thrown away when
+   * the real world lands — or worse, it would be written over the user's
+   * history. Nothing may be written until the read has ended.
    */
   const update = useCallback((updater: (state: WorldState) => WorldState) => {
+    if (!hydrated.current) return;
     const next = updater(stateRef.current);
     stateRef.current = next;
     setState(next);
+  }, []);
+
+  /**
+   * Put a world that has already been computed.
+   *
+   * The answer says whether the world was written. An action that returns
+   * "done" has to be able to say no: a quest that was not accepted is not
+   * accepted, and a day that was not closed is not closed.
+   */
+  const commit = useCallback((next: WorldState): boolean => {
+    if (!hydrated.current) return false;
+    stateRef.current = next;
+    setState(next);
+    return true;
   }, []);
 
   /**
@@ -414,10 +526,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
     [update],
   );
 
+  /**
+   * Set the provider settings.
+   *
+   * The settings in memory must be the settings on the device. A device that
+   * refused the write keeps the old ones, so the app puts the old ones back:
+   * an app that keeps talking to an endpoint that will not be there after a
+   * restart is worse than an app that says the write failed.
+   */
   const setProvider = useCallback(async (settings: ProviderSettings): Promise<boolean> => {
+    const previous = providerRef.current;
     providerRef.current = settings;
     setProviderState(settings);
-    return saveProviderSettings(settings);
+    const ok = await saveProviderSettings(settings);
+    const kept = providerAfterWrite(previous, settings, ok);
+    providerRef.current = kept;
+    setProviderState(kept);
+    return ok;
   }, []);
 
   // The haptic setting is global: the components are decoupled from the
@@ -880,8 +1005,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         const current = stateRef.current;
         const next = acceptQuest(current, questId, now());
         if (next === current) return false;
-        update(() => next);
-        return true;
+        return commit(next);
       },
       startQuest: (questId) => update((previous) => startQuest(previous, questId, now())),
       completeQuest: (questId, rng) => {
@@ -891,7 +1015,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         const current = stateRef.current;
         const next = completeQuest(current, questId, now(), rng);
         if (next === current) return undefined;
-        update(() => next);
+        if (!commit(next)) return undefined;
         return {
           rank: next.economy.rank,
           // A rank up is a rank higher, not any change: a rank that dropped
@@ -904,7 +1028,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         const current = stateRef.current;
         const next = partialQuest(current, questId, now());
         if (next === current) return undefined;
-        update(() => next);
+        if (!commit(next)) return undefined;
         return {
           rank: next.economy.rank,
           rankUp: rankIndex(next.economy.rank) > rankIndex(current.economy.rank),
@@ -915,8 +1039,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         const current = stateRef.current;
         const next = declineQuest(current, questId, now());
         if (next === current) return false;
-        update(() => next);
-        return true;
+        return commit(next);
       },
       useTwoMinuteVersion: (questId) => update((previous) => useTwoMinuteVersion(previous, questId, now())),
       acceptInterrupt: (interruptId) => update((previous) => acceptInterrupt(previous, interruptId, now())),
@@ -928,7 +1051,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         // filed either — the planner reads the memory, and a second line
         // there says the user answered twice.
         const verb = answerVerb(stateRef.current, cardId, answer, now());
-        update(() => verb.state);
+        if (!commit(verb.state)) return;
         const card = verb.card;
         if (!verb.fresh || !card || verb.filed === undefined) return;
         // plan.md 7.4 — the answer is filed to the right memory location, so
@@ -952,25 +1075,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         const daysMissed = current.missedTally?.dates.length ?? 0;
         const usage = await collectUsageDigest(date, settings.sharedUsage);
         const health = await collectHealthDigest(date, settings.sharedHealth);
-        let closed = false;
-        update((previous) => {
-          let next = closeDay(previous, date, debrief, now(), { usage, health, daysMissed }).state;
-          // The day is closed, or the engine refused the close. The answer is
-          // what the screen tells the user: a ceremony for a day that was not
-          // closed is a ceremony for nothing.
-          closed = next.days[date]?.state === 'closed';
-          // plan.md 14.1 — the shared signals are events with a reason for
-          // the run. The health digest was read; the day knows it.
-          if (health) {
-            next = noteSignal(next, 'health_data_synced', 'the health summary was read', now());
-          }
-          // The user's own words are a message to the System.
-          const note = debrief?.note?.trim();
-          if (note) {
-            next = noteSignal(next, 'user_message', 'the user wrote a note', now());
-          }
-          return next;
-        });
+        // The close is computed against the live world, after the device has
+        // answered: anything that landed while the digests were being read
+        // is part of the day that is closing.
+        let next = closeDay(stateRef.current, date, debrief, now(), { usage, health, daysMissed }).state;
+        // The day is closed, or the engine refused the close. The answer is
+        // what the screen tells the user: a ceremony for a day that was not
+        // closed is a ceremony for nothing.
+        const closed = next.days[date]?.state === 'closed';
+        // plan.md 14.1 — the shared signals are events with a reason for
+        // the run. The health digest was read; the day knows it.
+        if (health) {
+          next = noteSignal(next, 'health_data_synced', 'the health summary was read', now());
+        }
+        // The user's own words are a message to the System.
+        const note = debrief?.note?.trim();
+        if (note) {
+          next = noteSignal(next, 'user_message', 'the user wrote a note', now());
+        }
+        if (!commit(next)) return false;
         return closed;
       },
       pullGate: (rng) => {
@@ -980,7 +1103,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
         const current = stateRef.current;
         const next = pullGate(current, now(), rng);
         if (next === current) return false;
-        update(() => next);
+        if (!commit(next)) return false;
         // plan.md 9.4 and 10.3 — what the user won is written down. The
         // codex is the user's collection and it belongs in the memory the
         // next plan reads, not only in the state the app keeps. The mirror
@@ -990,7 +1113,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       buyMarketItem: (itemId) => {
         const current = stateRef.current;
         const result = buyMarketItem(current, itemId, now());
-        if (result.state !== current) update(() => result.state);
+        if (result.state !== current && !commit(result.state)) {
+          // The world was not written. The answer says so: a purchase that
+          // was not made is not a purchase.
+          return { ok: false, state: current, error: 'The market is closed until the app has read its save.' };
+        }
         // The shard exchange wins an item from the Gate, so the collection
         // grew. It is written down like any other win, by the same mirror.
         return result;
@@ -1010,7 +1137,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           };
         }
         const next = setMode(current, mode, key);
-        if (next !== current) update(() => next);
+        if (next !== current && !commit(next)) {
+          return { ok: false, state: current, error: 'The mode was not changed.' };
+        }
         return { ok: true, state: next };
       },
       setPersona: (persona) => update((previous) => setPersona(previous, persona)),
@@ -1031,7 +1160,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
           now(),
           providerReady(providerRef.current),
         );
-        update(() => verb.state);
+        if (!commit(verb.state)) return;
         if (!verb.rewrite) return;
         // plan.md 6.4 — the user reporting illness, travel or a schedule
         // change is a valid reason for a mid-day wake. The System rewrites
@@ -1150,6 +1279,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
       },
       expireOverdue: () => update((previous) => expireQuests(previous, now())),
       /**
+       * Read the world back from the device.
+       *
+       * The app opens on the world that is on the device. When the device
+       * does not answer, the app says so and the Space offers to ask again.
+       * The answer says whether the world came back: a second failure keeps
+       * the line up, and a success puts the user's day back on the screen.
+       */
+      reloadWorld: async () => {
+        const result = await loadWorld();
+        if (!result.bundle) {
+          // The device did not answer again. The line stays up and the app
+          // keeps waiting; the status keeps saying why.
+          setLoadStatus(result.status);
+          return false;
+        }
+        stateRef.current = result.bundle.world;
+        memoryRef.current = result.bundle.memory;
+        setState(result.bundle.world);
+        setMemoryState(result.bundle.memory);
+        setLoadStatus(result.status);
+        // The world came back, so the day machinery may run and the world
+        // may be written down.
+        hydrated.current = true;
+        setReady(true);
+        return true;
+      },
+      /**
        * Read the system permissions.
        *
        * The permissions live in the system settings, outside the app. The
@@ -1250,8 +1406,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }): Reac
   }, [ready, provider, state.profile.onboarded, state.profile.distilledAt, actions]);
 
   const value = useMemo<StoreValue>(
-    () => ({ state, memory, ready, provider, planning, saveFailed, lastPlanResult, update, setProvider, actions }),
-    [state, memory, ready, provider, planning, saveFailed, lastPlanResult, update, setProvider, actions],
+    () => ({ state, memory, ready, loadStatus, providerRead, provider, planning, saveFailed, lastPlanResult, update, setProvider, actions }),
+    [state, memory, ready, loadStatus, providerRead, provider, planning, saveFailed, lastPlanResult, update, setProvider, actions],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

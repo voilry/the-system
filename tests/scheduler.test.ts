@@ -42,8 +42,8 @@ vi.mock('../src/state/persistence', () => ({
   // written last.
   loadWorld: vi.fn(async () => {
     const last = worker.saved[worker.saved.length - 1];
-    if (last) return { world: last.world, memory: last.memory };
-    return { world: worker.world, memory: worker.memory };
+    if (last) return { bundle: { world: last.world, memory: last.memory }, status: 'ok' };
+    return { bundle: { world: worker.world, memory: worker.memory }, status: 'ok' };
   }),
   loadProviderSettings: vi.fn(async () => ({
     baseUrl: 'https://api.example.com/v1',

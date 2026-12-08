@@ -14,9 +14,16 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { goalsValue, MODE_CHOICES, PERSONA_CHOICES, settingsSummary } from '../src/domain/settings';
+import {
+  goalsValue,
+  MODE_CHOICES,
+  PERSONA_CHOICES,
+  providerAfterWrite,
+  settingsSummary,
+} from '../src/domain/settings';
 import { createWorld } from '../src/engine/world';
 import type { WorldState } from '../src/engine/world';
+import type { ProviderSettings } from '../src/ai/client';
 
 const START = new Date(2026, 0, 1, 7, 0).getTime();
 
@@ -32,6 +39,7 @@ function summary(overrides: Partial<Parameters<typeof settingsSummary>[0]> = {})
     exactAlarms: false,
     autoRunLive: false,
     saveFailed: false,
+    loadStatus: 'ok',
     nativeAvailable: true,
     ...overrides,
   });
@@ -138,5 +146,27 @@ describe('the Settings screen tells the truth', () => {
     expect(refused.storageNote).toBe(
       'The device refused the last write. Nothing is being written down.',
     );
+  });
+});
+
+describe('the planner settings after a write', () => {
+  const previous: ProviderSettings = {
+    baseUrl: 'https://old.example.com/v1',
+    apiKey: 'sk-old',
+    model: 'old-model',
+    maxTokens: 4096,
+    temperature: 0.8,
+  };
+  const next: ProviderSettings = { ...previous, baseUrl: 'https://new.example.com/v1' };
+
+  it('keeps the new ones when the device took them', () => {
+    expect(providerAfterWrite(previous, next, true)).toEqual(next);
+  });
+
+  it('puts the old ones back when the device refused', () => {
+    // The settings in memory must be the settings on the device. An app that
+    // keeps talking to an endpoint that will not be there after a restart is
+    // worse than an app that says the write failed.
+    expect(providerAfterWrite(previous, next, false)).toEqual(previous);
   });
 });

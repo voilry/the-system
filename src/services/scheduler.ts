@@ -48,13 +48,16 @@ try {
     let world: WorldState | undefined;
     let memory: MemoryFile[] | undefined;
     try {
-      const bundle = await loadWorld();
-      if (!bundle) return BackgroundTask.BackgroundTaskResult.Success;
+      const loaded = await loadWorld();
+      // A world that could not be read is not worked on: the worker would
+      // be closing a day in an empty world and writing it over the file the
+      // user still has.
+      if (!loaded.bundle) return BackgroundTask.BackgroundTaskResult.Success;
 
       const now = Date.now();
       const today = dateKey(new Date(now));
-      world = bundle.world;
-      memory = bundle.memory;
+      world = loaded.bundle.world;
+      memory = loaded.bundle.memory;
 
       // The setting is the truth. A device that kept the worker registered
       // after the user turned auto-run off still runs the task for a while,
@@ -154,12 +157,12 @@ try {
          * is in front of the user.
          */
         const fresh = await loadWorld();
-        if (!fresh) return BackgroundTask.BackgroundTaskResult.Success;
-        if (fresh.world.days[openDate]?.state !== 'closed') {
+        if (!fresh.bundle) return BackgroundTask.BackgroundTaskResult.Success;
+        if (fresh.bundle.world.days[openDate]?.state !== 'closed') {
           return BackgroundTask.BackgroundTaskResult.Success;
         }
-        world = fresh.world;
-        memory = fresh.memory;
+        world = fresh.bundle.world;
+        memory = fresh.bundle.memory;
 
         // The world never goes dark. Without a plan, the starter plan runs.
         //

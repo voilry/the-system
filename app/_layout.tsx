@@ -2,14 +2,16 @@
  * THE SYSTEM — the root layout.
  *
  * Fonts load before the first render and the splash screen is held, so there
- * is never a flash of fallback text (docs/design.md 17).
+ * is never a flash of fallback text (docs/design.md 17). The world is read
+ * before the first render too, so there is never a flash of an empty world:
+ * the app opens on the history that is on the device.
  */
 
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ReduceMotion, ReducedMotionConfig } from 'react-native-reanimated';
@@ -55,11 +57,28 @@ export default function RootLayout(): React.ReactElement {
   // held forever, or the app is a black screen with no way out. The app
   // opens with the system sans instead, which is what design.md 5.3 asks
   // for.
-  const ready = loaded || Boolean(error);
+  const fontsReady = loaded || Boolean(error);
 
   // The text in the app has to know whether the web fonts are there. This
   // runs before the first text is drawn.
-  if (ready) markFontsReady(loaded);
+  if (fontsReady) markFontsReady(loaded);
+
+  /**
+   * The world is read before the app opens.
+   *
+   * The world is the user's history, and a screen that renders against an
+   * empty world shows a line and a shape that are about to be replaced: the
+   * Space says "Nothing scheduled." and the Core is in its resting form,
+   * and then the real day arrives under the user's eyes. An action taken in
+   * that window is made against the empty world and is thrown away.
+   *
+   * The two reads run side by side — the world from the ordinary store and
+   * the provider settings from the keystore — and the app waits for the
+   * world. The keystore is slower and is not needed to open the app.
+   */
+  const [worldReady, setWorldReady] = useState(false);
+  const onWorldReady = useCallback(() => setWorldReady(true), []);
+  const ready = fontsReady && worldReady;
 
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();
@@ -68,8 +87,6 @@ export default function RootLayout(): React.ReactElement {
   const onLayout = useCallback(() => {
     if (ready) void SplashScreen.hideAsync();
   }, [ready]);
-
-  if (!ready) return <View style={styles.holder} onLayout={onLayout} />;
 
   return (
     <GestureHandlerRootView
@@ -83,7 +100,7 @@ export default function RootLayout(): React.ReactElement {
       onTouchStart={notifyTouch}
     >
       <SafeAreaProvider>
-        <StoreProvider>
+        <StoreProvider onWorldReady={onWorldReady}>
           {/* The stage runs for the whole life of the app, on every screen. */}
           <Stage />
           {/* Every animation in the app respects the system setting for
@@ -97,30 +114,36 @@ export default function RootLayout(): React.ReactElement {
           */}
           <Background />
           <StatusBar style="light" />
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: 'transparent' },
-              animation: 'fade',
-            }}
-          >
-            <Stack.Screen name="index" />
-            <Stack.Screen name="awakening" options={{ animation: 'slide_from_bottom' }} />
-            <Stack.Screen name="quest" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
-            <Stack.Screen name="interrupt" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
-            <Stack.Screen name="complete-day" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
-            <Stack.Screen name="return" options={{ presentation: 'fullScreenModal' }} />
-            <Stack.Screen name="plan-reveal" options={{ presentation: 'fullScreenModal' }} />
-            <Stack.Screen name="gate" options={{ presentation: 'fullScreenModal' }} />
-            <Stack.Screen name="question" options={{ presentation: 'fullScreenModal' }} />
-            <Stack.Screen name="today" />
-            <Stack.Screen name="vault" />
-            <Stack.Screen name="you" />
-            <Stack.Screen name="codex" options={{ presentation: 'fullScreenModal' }} />
-            <Stack.Screen name="market" options={{ presentation: 'fullScreenModal' }} />
-            <Stack.Screen name="settings" options={{ presentation: 'fullScreenModal' }} />
-            <Stack.Screen name="stat" options={{ presentation: 'fullScreenModal' }} />
-          </Stack>
+          {ready ? (
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: 'transparent' },
+                animation: 'fade',
+              }}
+            >
+              <Stack.Screen name="index" />
+              <Stack.Screen name="awakening" options={{ animation: 'slide_from_bottom' }} />
+              <Stack.Screen name="quest" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
+              <Stack.Screen name="interrupt" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
+              <Stack.Screen name="complete-day" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
+              <Stack.Screen name="return" options={{ presentation: 'fullScreenModal' }} />
+              <Stack.Screen name="plan-reveal" options={{ presentation: 'fullScreenModal' }} />
+              <Stack.Screen name="gate" options={{ presentation: 'fullScreenModal' }} />
+              <Stack.Screen name="question" options={{ presentation: 'fullScreenModal' }} />
+              <Stack.Screen name="today" />
+              <Stack.Screen name="vault" />
+              <Stack.Screen name="you" />
+              <Stack.Screen name="codex" options={{ presentation: 'fullScreenModal' }} />
+              <Stack.Screen name="market" options={{ presentation: 'fullScreenModal' }} />
+              <Stack.Screen name="settings" options={{ presentation: 'fullScreenModal' }} />
+              <Stack.Screen name="stat" options={{ presentation: 'fullScreenModal' }} />
+            </Stack>
+          ) : (
+            // The app is not drawn yet. The splash is over it, and the
+            // holder is the app's own background behind it.
+            <View style={styles.holder} onLayout={onLayout} />
+          )}
         </StoreProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

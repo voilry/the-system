@@ -23,6 +23,7 @@ import Animated, {
 
 import { dockMovesTo } from '../domain/flow';
 import { type DockDestination } from '../domain/routes';
+import { useStore } from '../state/store';
 import { onTouch } from '../services/touch';
 import { fade } from '../theme/transitions';
 import { colors, margins, radii, shadow, sizes, spacing } from '../theme/tokens';
@@ -74,10 +75,15 @@ const DOCK_ITEMS: Array<{ id: DockDestination; glyph: GlyphName; label: string }
   { id: 'you', glyph: 'you', label: 'You' },
 ];
 
-export function Dock({ active, onSelect }: DockProps): React.ReactElement {
+export function Dock({ active, onSelect }: DockProps): React.ReactElement | null {
   const insets = useSafeAreaInsets();
   const opacity = useSharedValue(1);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The dock is the way to the other screens. When the app could not read
+  // the world, the other screens have nothing true to show — an empty shelf,
+  // a level of one, a day that was never planned — and a door to them is a
+  // door to a lie. So the dock is not drawn.
+  const { ready } = useStore();
 
   const wake = () => {
     // The dock is already awake most of the time. Starting a fade that goes
@@ -104,6 +110,8 @@ export function Dock({ active, onSelect }: DockProps): React.ReactElement {
   }, []);
 
   const animatedStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
+
+  if (!ready) return null;
 
   return (
     <Animated.View

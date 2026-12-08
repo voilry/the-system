@@ -21,9 +21,10 @@ import {
   type WorldState,
 } from '../engine/world';
 import { dayShapeLine } from './lines';
+import { missingWorldLine, type WorldReadStatus } from './hydration';
 import type { CoreState } from '../components/core/Core';
 
-export type SpaceAction = 'begin' | 'resume' | 'close' | 'none';
+export type SpaceAction = 'begin' | 'resume' | 'close' | 'reload' | 'none';
 
 export interface SpaceView {
   /** The System line. Ten words or fewer. */
@@ -237,7 +238,25 @@ export function isReadyToClose(state: WorldState, plan: Plan | undefined, now: n
   });
 }
 
-export function spaceView(state: WorldState, now: number): SpaceView {
+/**
+ * The Space.
+ *
+ * The screen has one answer: one line, one Core shape and one action. The
+ * status of the read of the world is part of that answer: a world the app
+ * could not read is not a day with nothing in it, and the Space says so and
+ * offers the one thing that can be done about it.
+ */
+export function spaceView(state: WorldState, now: number, status: WorldReadStatus = 'ok'): SpaceView {
+  const missing = missingWorldLine(status);
+  if (missing) {
+    return {
+      line: missing,
+      coreState: 'idle',
+      action: 'reload',
+      actionLabel: 'Try again',
+    };
+  }
+
   const plan = currentPlan(state, now);
   // One answer for the whole screen: the quest the Space opens. A sealed
   // quest that was revealed counts — an interrupt the user accepted is a

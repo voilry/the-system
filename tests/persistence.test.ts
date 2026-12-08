@@ -18,11 +18,15 @@ const devices = vi.hoisted(() => ({
   secure: new Map<string, string>(),
   secureBroken: false,
   ordinaryBroken: false,
+  ordinaryReadBroken: false,
 }));
 
 vi.mock('@react-native-async-storage/async-storage', () => ({
   default: {
-    getItem: vi.fn(async (key: string) => devices.ordinary.get(key) ?? null),
+    getItem: vi.fn(async (key: string) => {
+      if (devices.ordinaryReadBroken) throw new Error('the storage is not answering');
+      return devices.ordinary.get(key) ?? null;
+    }),
     setItem: vi.fn(async (key: string, value: string) => {
       if (devices.ordinaryBroken) throw new Error('the storage is full');
       devices.ordinary.set(key, value);
@@ -70,6 +74,7 @@ describe('the world on the device', () => {
   beforeEach(() => {
     devices.ordinary.clear();
     devices.ordinaryBroken = false;
+    devices.ordinaryReadBroken = false;
     devices.secure.clear();
     devices.secureBroken = false;
   });
@@ -82,7 +87,7 @@ describe('the world on the device', () => {
     devices.ordinary.set(WORLD_KEY, JSON.stringify(world));
     devices.ordinary.set(MEMORY_KEY, '{ this is not json');
 
-    const bundle = await loadWorld();
+    const { bundle } = await loadWorld();
 
     expect(bundle).not.toBeNull();
     expect(bundle?.world.economy.level).toBe(world.economy.level);
@@ -95,17 +100,47 @@ describe('the world on the device', () => {
     devices.ordinary.set(WORLD_KEY, JSON.stringify(world));
     devices.ordinary.set(MEMORY_KEY, JSON.stringify({ files: [] }));
 
-    const bundle = await loadWorld();
+    const { bundle } = await loadWorld();
 
     expect(bundle).not.toBeNull();
     expect(bundle?.memory.length ?? 0).toBeGreaterThan(0);
   });
 
   it('starts fresh when the world cannot be read', async () => {
+    // The save is there and it cannot be understood. The app starts fresh,
+    // and it says so: a first run and a lost history are two different
+    // things. The file is broken, so it may be replaced.
     devices.ordinary.set(WORLD_KEY, '{ this is not json');
     devices.ordinary.set(MEMORY_KEY, JSON.stringify([]));
 
-    expect(await loadWorld()).toBeNull();
+    expect((await loadWorld()).status).toBe('corrupt');
+  });
+
+  it('keeps the file when the device will not answer', async () => {
+    // The device refused the read. The file on the device may be perfectly
+    // good, so the app must not write over it.
+    devices.ordinaryReadBroken = true;
+
+    expect((await loadWorld()).status).toBe('unreadable');
+  });
+
+  it('says when there was nothing to read', async () => {
+    // A first run is not a lost history, and the row in Settings must not
+    // say the save could not be read on a phone that has never been used.
+    const result = await loadWorld();
+
+    expect(result.status).toBe('empty');
+    expect(result.bundle).toBeNull();
+  });
+
+  it('says when the world was read', async () => {
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
+    devices.ordinary.set(WORLD_KEY, JSON.stringify(world));
+
+    const result = await loadWorld();
+
+    expect(result.status).toBe('ok');
+    expect(result.bundle?.world.economy.level).toBe(world.economy.level);
   });
 
   it('keeps the world when one field of it is broken', async () => {
@@ -118,7 +153,7 @@ describe('the world on the device', () => {
     devices.ordinary.set(WORLD_KEY, JSON.stringify(broken));
     devices.ordinary.set(MEMORY_KEY, JSON.stringify([]));
 
-    const bundle = await loadWorld();
+    const { bundle } = await loadWorld();
 
     expect(bundle).not.toBeNull();
     expect(bundle?.world.economy.gold).toBe(500);
@@ -132,7 +167,7 @@ describe('the world on the device', () => {
     const broken = { ...world, history: 'not a list' } as unknown as typeof world;
     devices.ordinary.set(WORLD_KEY, JSON.stringify(broken));
 
-    const bundle = await loadWorld();
+    const { bundle } = await loadWorld();
 
     expect(bundle).not.toBeNull();
     expect(bundle?.world.history).toEqual([]);
@@ -151,7 +186,7 @@ describe('the world on the device', () => {
     };
     devices.ordinary.set(WORLD_KEY, JSON.stringify(saved));
 
-    const bundle = await loadWorld();
+    const { bundle } = await loadWorld();
 
     expect(bundle?.world.pendingUnlocks).toHaveLength(2);
     expect(bundle?.world.pendingUnlocks?.[1]?.kind).toBe('class');
@@ -165,7 +200,7 @@ describe('the world on the device', () => {
     };
     devices.ordinary.set(WORLD_KEY, JSON.stringify(saved));
 
-    const bundle = await loadWorld();
+    const { bundle } = await loadWorld();
 
     expect(bundle?.world.pendingUnlocks).toHaveLength(1);
     expect(bundle?.world.pendingUnlocks?.[0]?.name).toBe('Dawn Runner');
@@ -179,7 +214,7 @@ describe('the world on the device', () => {
     };
     devices.ordinary.set(WORLD_KEY, JSON.stringify(saved));
 
-    const bundle = await loadWorld();
+    const { bundle } = await loadWorld();
 
     expect(bundle?.world.pendingUnlocks).toHaveLength(1);
     expect(bundle?.world.pendingUnlocks?.[0]?.kind).toBe('title');
@@ -207,7 +242,7 @@ describe('the world on the device', () => {
     };
     devices.ordinary.set(WORLD_KEY, JSON.stringify(saved));
 
-    const bundle = await loadWorld();
+    const { bundle } = await loadWorld();
 
     const effect = bundle?.world.marketStock[0]?.effect as
       | { type: string; dungeonId?: string; chainId?: string }
@@ -231,7 +266,7 @@ describe('the world on the device', () => {
     } as unknown as typeof world;
     devices.ordinary.set(WORLD_KEY, JSON.stringify(broken));
 
-    const bundle = await loadWorld();
+    const { bundle } = await loadWorld();
 
     expect(bundle).not.toBeNull();
     expect(bundle?.world.economy.gold).toBe(0);
@@ -266,7 +301,7 @@ describe('the world on the device', () => {
     ] as unknown as typeof world.history;
     devices.ordinary.set(WORLD_KEY, JSON.stringify(world));
 
-    const bundle = await loadWorld();
+    const { bundle } = await loadWorld();
 
     expect(bundle?.world.history[0]?.focusNeed).toBe('unstated');
     expect(bundle?.world.history[0]?.quests[0]?.needTag).toBe('unstated');
@@ -283,7 +318,7 @@ describe('the world on the device', () => {
       JSON.stringify([{ path: 'user/profile.md', description: 'Who the user is' }]),
     );
 
-    const bundle = await loadWorld();
+    const { bundle } = await loadWorld();
 
     const profile = bundle?.memory.find((file) => file.path === 'user/profile.md');
     expect(profile?.body).toContain('## goals');
@@ -303,7 +338,7 @@ describe('the world on the device', () => {
       ]),
     );
 
-    const bundle = await loadWorld();
+    const { bundle } = await loadWorld();
 
     expect(bundle?.memory.some((file) => file.description === 'No path')).toBe(false);
     expect(bundle?.memory.some((file) => file.path === 'user/profile.md')).toBe(true);

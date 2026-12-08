@@ -6,7 +6,7 @@
  * the screen stays empty.
  */
 
-import { router, useIsFocused } from 'expo-router';
+import { Redirect, router, useIsFocused } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -56,7 +56,7 @@ const REVEAL_WINDOW_MS = 10 * 60_000;
 const CARD_DWELL_MS = 45_000;
 
 export default function SpaceScreen(): React.ReactElement {
-  const { state, actions, ready, update } = useStore();
+  const { state, actions, ready, update, loadStatus } = useStore();
   const { width, fontScale } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const [context, setContext] = useState<string | undefined>(undefined);
@@ -71,26 +71,44 @@ export default function SpaceScreen(): React.ReactElement {
   const contextTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const now = Date.now();
-  const view = useMemo(() => spaceView(state, now), [state, now]);
+  // The Space's line, its shape and its action are one answer, and the status
+  // of the read of the world is part of it: a world the app could not read is
+  // not a day with nothing in it.
+  const view = useMemo(() => spaceView(state, now, loadStatus), [state, now, loadStatus]);
   const plan = useMemo(() => currentPlan(state, now), [state, now]);
+  const line = view.line;
   // The unlock that is waiting for its window. The queue plays one at a time:
   // a night that earned two unlocks plays two moments, one after the other.
   const unlock = state.pendingUnlocks?.[0];
 
-  // First run: the System wakes before it can plan.
+  /**
+   * The first run.
+   *
+   * There is no app before the user has woken up: the Space is the home of a
+   * user the System knows, and a fresh install knows nothing yet. The
+   * Awakening comes first, and the Space only appears once it is done.
+   *
+   * The move is a redirect and not an effect, so the Space is never painted
+   * on a first run. An effect redirects after the first frame, and the frame
+   * says "Nothing scheduled." — a line about a day that does not exist yet,
+   * on the one morning the user has never seen the app.
+   *
+   * A world the app could not read is not a first run. The app knows
+   * nothing about the user because it could not read anything, and the
+   * Awakening would ask the user to say it all again.
+   */
+  const firstRun = ready && firstRunGoesToAwakening(state);
+
   useEffect(() => {
     if (!ready) return;
-    if (firstRunGoesToAwakening(state)) {
-      router.replace('/awakening');
-      return;
-    }
+    if (firstRun) return;
     // The plan is asked for once per day. A second call would be a second
     // model request for the same day.
     const today = dateKey(new Date());
     if (attemptedRef.current === today) return;
     attemptedRef.current = today;
     void actions.ensureTodayPlan();
-  }, [ready, state.profile.onboarded, state.plans, actions]);
+  }, [ready, firstRun, state.profile.onboarded, state.plans, actions]);
 
   // The plan reveal waits for morning, then plays once, when the day opens.
   //
@@ -170,6 +188,11 @@ export default function SpaceScreen(): React.ReactElement {
       router.push('/complete-day');
       return;
     }
+    if (view.action === 'reload') {
+      // The device did not answer the first time. Ask it again.
+      void actions.reloadWorld();
+      return;
+    }
     if (view.questId) {
       router.push({ pathname: '/quest', params: { questId: view.questId } });
       return;
@@ -177,7 +200,7 @@ export default function SpaceScreen(): React.ReactElement {
     if (view.action === 'begin' && plan) {
       goToDestination('today');
     }
-  }, [view.action, view.questId, plan]);
+  }, [view.action, view.questId, plan, actions]);
 
   const swipeUp = useMemo(
     () =>
@@ -206,8 +229,10 @@ export default function SpaceScreen(): React.ReactElement {
     };
   }, []);
 
+  if (firstRun) return <Redirect href="/awakening" />;
+
   return (
-    <Screen>
+    <Screen withDock={ready}>
       <View style={styles.captionSlot}>
         {view.caption ? (
           <Text variant="caption" color={colors['text-3']}>
@@ -218,7 +243,7 @@ export default function SpaceScreen(): React.ReactElement {
 
       <View style={styles.center}>
         <RollingText
-          text={view.line}
+          text={line}
           style={[styles.lineSlot, { height: typeHeight('display-l', 2, fontScale) }]}
         />
 
@@ -232,7 +257,7 @@ export default function SpaceScreen(): React.ReactElement {
               onPress={primary}
               onLongPress={showContext}
               reducedMotion={reducedMotion}
-              accessibilityLabel={`${view.line} ${view.actionLabel || 'Space'}`}
+              accessibilityLabel={`${line} ${view.actionLabel || 'Space'}`}
             />
           </View>
         </GestureDetector>

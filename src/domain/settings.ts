@@ -16,6 +16,8 @@
 
 import { overrideLabel } from '../engine/overrides';
 import { countNoun } from '../engine/copy';
+import { storageNote, storageWord, type WorldReadStatus } from './hydration';
+import type { ProviderSettings } from '../ai/client';
 import type { IntensityMode, PersonaId } from '../engine/types';
 import type { WorldState } from '../engine/world';
 
@@ -52,6 +54,14 @@ export interface SettingsFacts {
   autoRunLive: boolean;
   /** Whether the device refused the last write. */
   saveFailed: boolean;
+  /**
+   * How the read of the world ended.
+   *
+   * The row is about what the app is doing with the user's history, so it
+   * has to say when the history could not be read: a first run and a lost
+   * save are two different things, and the app starts fresh in both.
+   */
+  loadStatus: WorldReadStatus;
   /** Whether the Android bridge is in this build at all. */
   nativeAvailable: boolean;
 }
@@ -142,7 +152,17 @@ export function settingsSummary(facts: SettingsFacts): SettingsSummary {
       ? 'Granted'
       : 'Not granted';
 
-  const storage = facts.saveFailed ? 'Not saving' : 'Saving';
+  /**
+   * What the app is doing with the user's history.
+   *
+   * A write the device refused and a read that did not come back are two
+   * different failures, and the app is not writing anything down in either
+   * of them. A save that could not be understood is the third: the app
+   * started fresh, and the user has to be told that their history was not
+   * there.
+   */
+  const storage = storageWord(facts.loadStatus, facts.saveFailed);
+  const note = storageNote(facts.loadStatus, facts.saveFailed);
 
   return {
     letter,
@@ -157,11 +177,25 @@ export function settingsSummary(facts: SettingsFacts): SettingsSummary {
     batteryExemption,
     overlay,
     storage,
-    ...(facts.saveFailed
-      ? { storageNote: 'The device refused the last write. Nothing is being written down.' }
-      : {}),
+    ...(note ? { storageNote: note } : {}),
     ...(facts.nativeAvailable
       ? {}
       : { bridgeNote: 'This build carries no Android bridge. The signals and the overlay are not in it.' }),
   };
+}
+
+/**
+ * The planner settings the app keeps after a write.
+ *
+ * The settings in memory must be the settings on the device. A device that
+ * refused the write kept the old ones, so the app puts the old ones back: an
+ * app that keeps talking to an endpoint that will not be there after a
+ * restart is worse than an app that says the write failed.
+ */
+export function providerAfterWrite(
+  previous: ProviderSettings,
+  next: ProviderSettings,
+  ok: boolean,
+): ProviderSettings {
+  return ok ? next : previous;
 }

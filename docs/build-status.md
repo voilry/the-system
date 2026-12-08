@@ -63,7 +63,7 @@ source of release-day failures.
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries `--noUnusedLocals --noUnusedParameters`, so CI and the local machine ask the same question. |
-| Engine | `npm test` | 1358 tests, 72 files, all passing. |
+| Engine | `npm test` | 1385 tests, 73 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. **Not re-run on the current machine** — a Metro bundle is memory-hungry and this box has four gigabytes; the check belongs on GitHub. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
@@ -172,6 +172,16 @@ its number, every count in the app is written by one rule with a noun that
 agrees, a cost of nothing is not drawn, and the numeral and the market's
 price are one accessible element each. All of it is TypeScript, and the next
 prebuild produces the same native project as the last one.
+
+**Pass 55 did not touch the native project either.** It is the hydration and
+the states: the app is held on the splash until the world has been read, the
+read of the world is bounded and its outcome is named, a world the app could
+not read is never written over, the day machinery waits for a world that
+belongs to the user, the first run is a redirect, and the Space can ask the
+device again. The one thing it adds at the device's edge is a bounded read
+of the ordinary store, which is the same AsyncStorage the app already uses.
+All of it is TypeScript, and the next prebuild produces the same native
+project as the last one.
 
 ---
 
