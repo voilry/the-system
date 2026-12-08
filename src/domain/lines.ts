@@ -16,9 +16,30 @@
  * for.
  */
 
-import type { ContingencyCondition, Dungeon, SealedEvent } from '../engine/types';
+import type { ContingencyCondition, Dungeon, Plan, SealedEvent } from '../engine/types';
+import { countNoun, verbFor } from '../engine/copy';
 import { clockToMinutes, minutesOfDay } from '../engine/timers';
 import type { UsageFacts } from '../engine/world';
+
+/**
+ * The shape of the day, in one line.
+ *
+ * design.md 11 — the line changes with the state: "Three floors today."
+ * A day is a dungeon or it is a handful of quests, and the line names the
+ * one it is. The count is the day's own floors and quests: a sealed quest
+ * is invisible until it fires (design.md 15.2), so it is never in the
+ * number, and the count is never the number of things that happened to be
+ * on the stage.
+ */
+export function dayShapeLine(plan: Plan): string {
+  const floors = plan.dungeons.flatMap((dungeon) => dungeon.floors).length;
+  const quests = plan.quests.length;
+  if (floors > 0 && quests > 0) {
+    return `${countNoun(floors, 'floor')} and ${countNoun(quests, 'quest')} today.`;
+  }
+  if (floors > 0) return `${countNoun(floors, 'floor')} today.`;
+  return `${countNoun(quests, 'quest')} today.`;
+}
 
 /** The line that opens an interrupt, when the plan did not write one. */
 export function deriveSystemLine(event: SealedEvent | undefined, facts?: UsageFacts): string {
@@ -29,20 +50,20 @@ export function deriveSystemLine(event: SealedEvent | undefined, facts?: UsageFa
     case 'scroll-minutes-after': {
       // The real number, when the phone knows it.
       const minutes = facts?.scrollMinutes ?? condition.minutes;
-      return `You have been scrolling for ${minutes} minutes.`;
+      return `You have been scrolling for ${countNoun(minutes, 'minute')}.`;
     }
     case 'idle-minutes-after': {
       const minutes = facts?.idleMinutes ?? condition.minutes;
-      return `You have been idle for ${minutes} minutes.`;
+      return `You have been idle for ${countNoun(minutes, 'minute')}.`;
     }
     case 'completion-count':
-      return `${condition.count} floors are down.`;
+      return `${countNoun(condition.count, 'floor')} ${verbFor(condition.count)} down.`;
     case 'quest-completed':
       return 'One floor is down.';
     case 'all-quests-done-by':
       return 'The day is done.';
     case 'streak-at-least':
-      return `${condition.days} days in a row.`;
+      return `${countNoun(condition.days, 'day')} in a row.`;
     case 'time-after':
       return `It is past ${condition.time}.`;
     case 'time-before':
@@ -117,17 +138,17 @@ export function dungeonGateLine(
       case 'time-before':
         return `The dungeon opens before ${condition.time}.`;
       case 'streak-at-least':
-        return `The dungeon opens after ${condition.days} days in a row.`;
+        return `The dungeon opens after ${countNoun(condition.days, 'day')} in a row.`;
       case 'completion-count':
-        return `The dungeon opens after ${condition.count} floors are down.`;
+        return `The dungeon opens after ${countNoun(condition.count, 'floor')} ${verbFor(condition.count)} down.`;
       case 'quest-completed':
         return 'The dungeon opens when a quest of the day is cleared.';
       case 'all-quests-done-by':
         return `The dungeon opens when the day is done by ${condition.time}.`;
       case 'scroll-minutes-after':
-        return `The dungeon opens after ${condition.minutes} minutes of scrolling.`;
+        return `The dungeon opens after ${countNoun(condition.minutes, 'minute')} of scrolling.`;
       case 'idle-minutes-after':
-        return `The dungeon opens after ${condition.minutes} minutes of quiet.`;
+        return `The dungeon opens after ${countNoun(condition.minutes, 'minute')} of quiet.`;
       case 'always':
       default:
         return undefined;

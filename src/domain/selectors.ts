@@ -7,6 +7,7 @@
  */
 
 import { DAY_RULES } from '../engine/budgets';
+import { countNoun } from '../engine/copy';
 import { overrideRules } from '../engine/overrides';
 import { isQuestDone, isQuestFailed } from '../engine/stateMachines';
 import { addDaysKey, dateKey, nextDayKey, remainingMinutes } from '../engine/timers';
@@ -19,6 +20,7 @@ import {
   planQuests,
   type WorldState,
 } from '../engine/world';
+import { dayShapeLine } from './lines';
 import type { CoreState } from '../components/core/Core';
 
 export type SpaceAction = 'begin' | 'resume' | 'close' | 'none';
@@ -32,19 +34,6 @@ export interface SpaceView {
   questId?: string;
   /** One quiet extra only: the streak or the day number. */
   caption?: string;
-  /** The plan reveal is waiting for morning. */
-  awaitingReveal: boolean;
-}
-
-function numberWord(value: number): string {
-  if (value <= 0) return 'no';
-  if (value === 1) return 'one';
-  if (value === 2) return 'two';
-  if (value === 3) return 'three';
-  if (value === 4) return 'four';
-  if (value === 5) return 'five';
-  if (value === 6) return 'six';
-  return String(value);
 }
 
 /**
@@ -276,18 +265,22 @@ export function spaceView(state: WorldState, now: number): SpaceView {
   // While an override is on, the System says why it is holding back. The
   // streak gives way to the override: one quiet extra, never two.
   const overrideCaption = state.settings.override ? override.label : undefined;
+  // One rule for the quiet extra, in every state: the override first, the
+  // streak second, and never both. The rule used to live in three of the
+  // five branches, so a running quest showed the streak while an idle one
+  // showed the override.
+  const quiet = overrideCaption ?? caption;
 
   if (running) {
     const runtime = state.questRuntimes[running.id];
     const minutes = runtime ? remainingMinutes(runtime, now, runtime.timerKind ?? running.timer.kind) : 0;
     return {
-      line: minutes > 0 ? `${numberWord(minutes)} minutes left.` : 'Time is up.',
+      line: minutes > 0 ? `${countNoun(minutes, 'minute')} left.` : 'Time is up.',
       coreState: 'quest',
       action: 'resume',
       actionLabel: 'Resume',
       questId: running.id,
-      ...(caption ? { caption } : {}),
-      awaitingReveal,
+      ...(quiet ? { caption: quiet } : {}),
     };
   }
 
@@ -297,8 +290,7 @@ export function spaceView(state: WorldState, now: number): SpaceView {
       coreState: 'close',
       action: 'close',
       actionLabel: 'Close',
-      ...(caption ? { caption } : {}),
-      awaitingReveal,
+      ...(quiet ? { caption: quiet } : {}),
     };
   }
 
@@ -317,8 +309,7 @@ export function spaceView(state: WorldState, now: number): SpaceView {
         coreState: 'close',
         action: 'close',
         actionLabel: 'Close',
-        ...(overrideCaption ? { caption: overrideCaption } : caption ? { caption } : {}),
-        awaitingReveal,
+        ...(quiet ? { caption: quiet } : {}),
       };
     }
   }
@@ -332,23 +323,19 @@ export function spaceView(state: WorldState, now: number): SpaceView {
       action: 'resume',
       actionLabel: 'Start',
       questId: focus.id,
-      ...(overrideCaption ? { caption: overrideCaption } : caption ? { caption } : {}),
-      awaitingReveal,
+      ...(quiet ? { caption: quiet } : {}),
     };
   }
 
   if (plan) {
-    const quests = plan ? dayQuests(state, plan) : [];
-    const floorCount = plan.dungeons[0]?.floors.length ?? quests.length;
     const coreState: CoreState = plan.dayType === 'boss-day' ? 'boss' : plan.dayType === 'rest' ? 'resting' : 'idle';
     return {
-      line: state.settings.override ? override.systemLine : `${numberWord(floorCount)} floors today.`,
+      line: state.settings.override ? override.systemLine : dayShapeLine(plan),
       coreState,
       action: focusState === 'offered' && focus ? 'begin' : 'none',
       actionLabel: 'Begin',
       ...(focusState === 'offered' && focus ? { questId: focus.id } : {}),
-      ...(overrideCaption ? { caption: overrideCaption } : caption ? { caption } : {}),
-      awaitingReveal,
+      ...(quiet ? { caption: quiet } : {}),
     };
   }
 
@@ -358,8 +345,7 @@ export function spaceView(state: WorldState, now: number): SpaceView {
       coreState: 'planning',
       action: 'none',
       actionLabel: '',
-      ...(caption ? { caption } : {}),
-      awaitingReveal,
+      ...(quiet ? { caption: quiet } : {}),
     };
   }
 
@@ -369,8 +355,7 @@ export function spaceView(state: WorldState, now: number): SpaceView {
       coreState: 'idle',
       action: 'none',
       actionLabel: '',
-      ...(caption ? { caption } : {}),
-      awaitingReveal,
+      ...(quiet ? { caption: quiet } : {}),
     };
   }
 
@@ -379,8 +364,7 @@ export function spaceView(state: WorldState, now: number): SpaceView {
     coreState: 'resting',
     action: 'none',
     actionLabel: '',
-    ...(caption ? { caption } : {}),
-    awaitingReveal,
+    ...(quiet ? { caption: quiet } : {}),
   };
 }
 

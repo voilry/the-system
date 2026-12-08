@@ -10,6 +10,8 @@
  * only way plain text can write them.
  */
 
+import { pluralNoun } from '../engine/copy';
+
 export interface CurrencyAmounts {
   xp: number;
   gold: number;
@@ -36,11 +38,12 @@ export function unitOf(currency: 'gold' | 'keys' | 'shards'): CurrencyUnit {
  * The unit with its number of things.
  *
  * "one key" and not "one keys": the plural is the only thing that changes
- * with the number.
+ * with the number. The rule is the app's one rule for a noun and its
+ * number, so the currency and the System's lines cannot disagree.
  */
 export function unitWord(count: number, unit: CurrencyUnit): string {
   if (unit === 'xp' || unit === 'gold') return unit;
-  return count === 1 ? unit : `${unit}s`;
+  return pluralNoun(count, unit);
 }
 
 /** The unit and the number together: "1 key", "4 keys", "20 gold". */

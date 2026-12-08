@@ -28,6 +28,7 @@ import {
   spaceView,
 } from '../src/domain/selectors';
 import { dateKey } from '../src/engine/timers';
+import { countNoun } from '../src/engine/copy';
 import { isQuestLive } from '../src/engine/stateMachines';
 import { clearShownUnlock, markPlanRevealShown } from '../src/engine/world';
 import { goToDestination } from '../src/services/navigation';
@@ -191,7 +192,7 @@ export default function SpaceScreen(): React.ReactElement {
 
   const showContext = useCallback(() => {
     const streak = state.economy.streak;
-    setContext(streak > 0 ? `${streak} days in a row` : 'No streak yet');
+    setContext(streak > 0 ? `${countNoun(streak, 'day')} in a row` : 'No streak yet');
     // One timer at a time. A second long press started a second timer, and
     // the first one took the line away while the user was still reading it.
     if (contextTimer.current) clearTimeout(contextTimer.current);

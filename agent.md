@@ -242,6 +242,7 @@ Every file, with a one-line purpose.
 | `src/domain/routes.ts` | The route behind each dock destination. The dock is the same on every screen, so the mapping lives in one place and not four times over in four screens. |
 | `src/domain/flow.ts` | The rules of the flow between screens: the first run goes to the Awakening, the dock does not move to the screen it is already on, and a tapped notice only opens a screen while the interrupt it points at is still waiting. Pure, so the flow can be held by tests. |
 | `src/domain/settings.ts` | What the Settings screen says about the app: what it has written, the goals it counts, the mode and the persona it is running, the plan it will write and when it will show it, what the worker is doing, the three permissions the device granted, and whether the last write was refused. Pure, so every value the screen shows can be held by a test. |
+| `src/domain/lines.ts` | The System's own lines: the line the takeover opens with, the reason a dungeon is shut, and the shape of the day ("3 floors and 1 quest today."). The numbers and the nouns are written by the house rule in `src/engine/copy.ts`, so a line cannot say one thing with its number and another with its noun. |
 | `src/hooks/useCountUp.ts` | The count-up used by the ceremony numerals. Takes a delay so the rewards line up one after another. |
 | `src/hooks/useAmbientPhase.ts` | The ambient clock: one phase, thirty frames a second, stopped when the user cannot see it and never reset. The background grain and the Core's breathing share it. |
 | `src/hooks/useReducedMotion.ts` | The one reader of the system's reduce-motion setting. The Core, the moment and the background all answer it here. |
@@ -338,6 +339,7 @@ Every file, with a one-line purpose.
 | `tests/conformance.test.ts` | The last sweep: the plan's own state machine — the table the engine now runs — the week the review read, the plan that waits for its date, and the dead-export audit that reads every source and names anything exported that nothing reads. |
 | `tests/settings.test.ts` | What the Settings screen says about the app: what it has written, the goals it counts, the mode and the persona, the plan and the reveal, the worker's line, the three permissions the device granted, the build without the bridge, and the refused write. |
 | `tests/signalsConsent.test.ts` | The consent that follows the device: a grant turns a signal on, a revocation turns it off and drops the facts the app was holding, an opt-out survives a grant, and the world is returned unchanged when nothing moved. |
+| `tests/voice.test.ts` | The System's voice: the number and the noun agree with each other, the day is named in floors and in quests, the interrupt's lines and the shut dungeon's line agree with what they count, and a scan of every source the user reads fails on a number in front of a plural noun. |
 
 ### `scripts/`
 
@@ -896,6 +898,8 @@ Choices the documents did not specify, or where a lean was needed.
 | 428 | A list in one line is counted, not squeezed. | The Goals row joined the goals with commas inside a value that is truncated to one line, so the row claimed to show the goals and showed a fragment. It carries the count now — "None", "One goal", "Two goals" — and the user's own words are in the sheet behind it, one per line, as the sheet says. |
 | 429 | The consent follows the device in both directions. | The Usage Access and Health Connect switches were turned on by the app and never turned off: the permission could be revoked in the system settings and the app went on reading the signal and keeping the numbers. A grant turns the signal on unless the user opted out here; a revocation turns it off and drops the facts. `applySignalGrants` is the one writer of the two flags, and the store calls it with the device's answer on every foreground. |
 | 430 | A refused write says so and stays open. | The Awakening set the mode twice — once through the locked action, which refuses, and once through the profile patch, which does not — so the refusal was thrown away and the world held a mode the user never chose. The mode is set once now, through the locked action, and a refusal keeps the Awakening on the mode scene and says why under the choices, the same way the Settings sheet does. |
+| 431 | The System's numbers are figures, and the noun agrees with them. | The design is two ways on the same line: §11 and §15.6 spell their examples out ("Three floors today.", "Three days missed.") and §16.4 and §15.4 write theirs in figures ("11 minutes left", "47 minutes"). One reading had to be chosen. Figures were chosen because a figure never changes style as the countdown runs, because the app's other numbers are already figures ("1 key", "4 keys", "3 days missed."), and because the two quotes in figures are the ones about the System's own line. The rule lives in `src/engine/copy.ts` and a scan of the sources fails on a number in front of a plural noun. |
+| 432 | The day's line names floors and quests separately. | "Floor" is a word plan.md §24 gives its own meaning: a quest inside a dungeon. A day with no dungeon has quests and not floors, and a sealed quest is invisible until it fires (design.md §15.2), so it is never in the count. `dayShapeLine` names the day as the plan wrote it. |
 
 ---
 
@@ -938,7 +942,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 1303 tests, 69 files, all passing. |
+| Engine | `npm test` | 1320 tests, 70 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
@@ -982,6 +986,51 @@ Choices the documents did not specify, or where a lean was needed.
 | 49 | The pre-ship sweep: design.md §21 read against every screen and every component, and the token law behind it. | **Done.** B-570…B-577. The answer was "the checklist was a document and the measurements had twenty-four homes": a row's height, a glyph's size, a chip's floor, the Core's ratio, the shadow, the disabled alpha and the market's dim were all written where they were used, so a change to one measurement left the others behind; six rows had no touch floor written down; the shadow existed twice and differently; and the focal card — which has a component — was three hand-rolled copies, with the component itself dead code. The measurements now live in one table, the checklist lives in a test, and the focal card lives in one component. |
 | 50 | The conformance pass: the requirement tracker closed out against plan.md and design.md, section by section, and the dead code read out of the whole tree. | **Done.** B-578…B-591. The answer was "the rules were written down and not run": the plan's state machine was a table the engine wrote around, so a closed plan could be put back on the stage; the plan state `reviewed` could never be reached; the mode lock-in, the day's effort, the device wait and the rank order each lived in two places; the quest states were spelled out in eight files; and fourteen exports were read by nothing. The tables are run, the copies are gone, and the dead-export audit is a test. |
 | 51 | The truth pass: what the app says about itself — every row, every status, every value the user can read. | **Done.** B-592…B-597. The answer was "the screen's account of itself was written in the view": the three permission rows were read once, when the screen opened, so the user could grant the overlay in the system settings and come back to a row that still said "Not granted"; the Goals row squeezed the goals into a truncated line; and every value the screen showed was computed inside the markup, where nothing could ask about it. Two lies were behind the rows: the consent for the usage and the health signals outlived the permission it was based on, and the Awakening wrote the mode through two doors at once, so a refused mode change was thrown away. The values live in one pure module, the permissions are read again every time the app is in front of the user, the consent follows the device in both directions, and a refused write stays open and says why. |
+| 52 | The voice pass: the number and the noun the System says, and the shape of the day it names. | **Done.** B-598…B-602. The answer was "the number and the noun were written in the same string": the Space said "one minutes left.", the Return said "1 days missed.", the interrupt said "1 floors are down.", the shut dungeon said "after 1 days in a row.", the reveal said "1 floors", the screen reader heard "1 minutes left", and the journal wrote "+1 keys". The same screen also wrote its numbers two ways — "two floors today." and "11 minutes left." — and a day with no dungeon was called floors while a sealed quest that had just fired was in the count. One rule now writes the number and the noun together, the day's line names floors and quests separately, and a scan of every source the user reads fails on a number in front of a plural noun. |
+
+**Pass 52 is the voice pass.** The last thirteen passes read the contract,
+the claims, the gate, the brain, the bridge, the scope of the rules, the
+core verb, the paths between the screens, the words, the names, the ship
+checklist, the tracker and the app's account of itself. This one read **the
+System's own voice**: every number it says and the noun it puts next to it.
+
+The System says a number and a noun, and the noun has to agree with the
+number. It did not. A quest with one minute left on the clock put "one
+minutes left." on the Space; one missed day put "1 days missed." on the
+Return; a condition that counted one floor put "1 floors are down." in the
+interrupt; the shut dungeon said "The dungeon opens after 1 days in a row.";
+the Plan reveal said "1 floors"; the screen reader heard "Quest in progress,
+1 minutes left"; and the journal wrote "+1 keys" and "used the two-minute
+version 1 time(s)". Every one of those lines says two things at once, and
+both of them are wrong.
+
+The cause was the same in every case: the number and the noun were written
+in the same string, so nothing held them together. One rule now does —
+`countNoun`, `pluralNoun` and `verbFor` in `src/engine/copy.ts`, the module
+that already holds the house style of every string — and a scan of every
+source the user reads fails on the shape of the bug: a number in front of a
+plural noun.
+
+The same screen also wrote its numbers two ways. One helper spelled zero
+through five and wrote digits from six, so the Space said "two floors
+today." and then "11 minutes left.": the same kind of fact in two styles,
+and the style changed while the countdown ran. The design is two ways on
+the same line — §11 and §15.6 spell their examples out, §16.4 and §15.4
+write theirs in figures — so the app picked one and kept it. Figures: a
+figure never changes style, the app's other numbers are already figures,
+and the two quotes in figures are the ones about the System's own line.
+
+And the day's line called every day floors. A day with no dungeon has
+quests and not floors, and a sealed quest that had just fired was in the
+count even though design.md §15.2 says a sealed quest is not shown until it
+fires. `dayShapeLine` names the day as the plan wrote it: "3 floors and 1
+quest today.", "2 floors today.", "1 quest today."
+
+Two smaller truths fell out of the same pass. The Space's one quiet extra
+was the override in three of its five states and the streak in the other
+two, so the rule the comment stated was not in the code; and `SpaceView`
+carried an `awaitingReveal` field that every branch returned and no screen
+ever read.
 
 **Pass 51 is the truth pass.** The last twelve passes read the contract, the
 claims, the gate, the brain, the bridge, the scope of the rules, the core
@@ -1915,7 +1964,10 @@ ranking could show the same option twice.
    what it cannot fit, every value the Settings screen shows lives in one
    pure module that a test holds, the consent for the usage and the health
    signals follows the device in both directions, and a refused mode change
-   in the Awakening keeps the Awakening open and says why.
+   in the Awakening keeps the Awakening open and says why. Pass 52 read the
+   System's voice: the number and the noun it says are written by one rule,
+   the day is named in floors and in quests, and a scan of the sources
+   fails on a number in front of a plural noun.
    What is left is the on-device pass: the drag gestures, the morning flow,
    130% font scale and reduced motion.
 3. **The mid-day rewrite is written but never exercised against a real
@@ -2541,3 +2593,10 @@ ranking could show the same option twice.
 195. A refused mode change is a refusal. Run the Awakening and try to set a
     mode the lock-in forbids: the Awakening must stay on the mode scene and
     say why, and the world must not hold the mode the user did not choose.
+196. The number and the noun agree. Take a quest with one minute left and
+    read the Space: it must say "1 minute left." and not "1 minutes left."
+    Miss one day and read the Return: "1 day missed." Let an interrupt fire
+    on a one-floor condition: "1 floor is down."
+197. The day is named as it is. Open a day with no dungeon and read the
+    Space: it must say how many quests today, not how many floors. Reveal a
+    sealed quest and read it again: the shape of the day must not change.

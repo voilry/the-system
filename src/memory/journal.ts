@@ -14,6 +14,7 @@
  */
 
 import type { LiveBudget } from '../engine/budgets';
+import { countNoun } from '../engine/copy';
 import { answerTopic } from '../engine/questions';
 import type { DayDigest, Plan, Signal } from '../engine/types';
 import {
@@ -76,7 +77,7 @@ function summaryLine(digest: DayDigest): string {
   const parts = [
     `${digest.date} · ${digest.dayType} · ${digest.focus}`,
     `done ${done}, half ${half}, dropped ${missed}`,
-    `+${digest.rewards.xp} xp, +${digest.rewards.gold} gold, +${digest.rewards.keys} keys`,
+    `+${digest.rewards.xp} xp, +${digest.rewards.gold} gold, +${countNoun(digest.rewards.keys, 'key')}`,
   ];
   if (digest.penalties.xp > 0 || digest.penalties.gold > 0) {
     parts.push(`stakes took ${digest.penalties.xp} xp and ${digest.penalties.gold} gold`);
@@ -96,7 +97,9 @@ function patternLines(digest: DayDigest): string {
   }
   const twoMinute = digest.quests.filter((quest) => quest.usedTwoMinute);
   if (twoMinute.length > 0) {
-    lines.push(`- ${digest.date}: used the two-minute version ${twoMinute.length} time(s)`);
+    lines.push(
+      `- ${digest.date}: used the two-minute version ${countNoun(twoMinute.length, 'time')}`,
+    );
   }
   if (digest.label) {
     lines.push(`- ${digest.date}: opened the day and did nothing in it`);

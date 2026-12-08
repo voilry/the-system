@@ -17,6 +17,7 @@ import { Text } from '../src/components/Text';
 import { markMissedDays } from '../src/engine/world';
 import { goToScreen } from '../src/services/navigation';
 import { dateKey, formatDayKey, nextDayKey } from '../src/engine/timers';
+import { countNoun } from '../src/engine/copy';
 import { lastOpenDate } from '../src/domain/selectors';
 import { useStore } from '../src/state/store';
 import { colors, spacing } from '../src/theme/tokens';
@@ -80,7 +81,7 @@ export default function ReturnScreen(): React.ReactElement {
             */}
             <View accessible accessibilityLiveRegion="polite" accessibilityRole="text">
               <Text variant="display-l" align="center">
-                {planning ? 'Planning.' : hasMissed ? `${missedCount} days missed.` : 'The next day.'}
+                {planning ? 'Planning.' : hasMissed ? `${countNoun(missedCount, 'day')} missed.` : 'The next day.'}
               </Text>
             </View>
           </Rise>
@@ -102,7 +103,9 @@ export default function ReturnScreen(): React.ReactElement {
         {ready && tally?.shielded ? (
           // A shield the user bought has to be visible when it works.
           <Text variant="caption" color={colors.sage} align="center">
-            {tally.shielded === 1 ? 'One shield held the streak.' : `${tally.shielded} shields held the streak.`}
+            {tally.shielded === 1
+              ? 'One shield held the streak.'
+              : `${countNoun(tally.shielded, 'shield')} held the streak.`}
           </Text>
         ) : null}
       </View>

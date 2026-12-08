@@ -63,7 +63,7 @@ source of release-day failures.
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries `--noUnusedLocals --noUnusedParameters`, so CI and the local machine ask the same question. |
-| Engine | `npm test` | 1303 tests, 69 files, all passing. |
+| Engine | `npm test` | 1320 tests, 70 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. **Not re-run on the current machine** — a Metro bundle is memory-hungry and this box has four gigabytes; the check belongs on GitHub. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
@@ -151,6 +151,13 @@ the usage and the health signals follows the device in both directions, and
 a refused mode change keeps the Awakening open and says why. The bridge
 is read more often, not differently — the same calls, on a new trigger. The
 next prebuild produces the same native project as the last one.
+
+**Pass 52 did not touch the native project either.** It is the System's
+voice: the number and the noun it says are written by one rule in
+`src/engine/copy.ts`, the day's line names floors and quests separately,
+and a scan of the sources fails on a number in front of a plural noun. All
+of it is TypeScript, and the next prebuild produces the same native project
+as the last one.
 
 ---
 

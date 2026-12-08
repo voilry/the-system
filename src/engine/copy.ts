@@ -99,6 +99,37 @@ export function wordCount(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
 }
 
+/**
+ * The noun in the number it belongs to.
+ *
+ * "minute" for one and "minutes" for the rest. The noun is the only thing
+ * that changes when the number does.
+ */
+export function pluralNoun(count: number, singular: string, plural = `${singular}s`): string {
+  return count === 1 ? singular : plural;
+}
+
+/**
+ * The number and the noun, together.
+ *
+ * Every line the app writes with a number in it goes through this, so the
+ * number and the noun cannot fall apart. "1 minute left." is a line;
+ * "1 minutes left." says two things at once and both are wrong.
+ */
+export function countNoun(count: number, singular: string, plural = `${singular}s`): string {
+  return `${count} ${pluralNoun(count, singular, plural)}`;
+}
+
+/**
+ * The verb that agrees with the number.
+ *
+ * "1 floor is down." and "2 floors are down." A line with the number on one
+ * side of the verb and the noun on the other has to be built from both.
+ */
+export function verbFor(count: number): 'is' | 'are' {
+  return count === 1 ? 'is' : 'are';
+}
+
 /** How many sentences a piece of copy has. */
 export function sentenceCount(text: string): number {
   const trimmed = text.trim();

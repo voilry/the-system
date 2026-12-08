@@ -611,6 +611,11 @@ the history survives context loss.*
 | B-595 | hooks/useSignalSync, hooks/useAppForeground | Two hooks listened for the foreground in two ways | Fixed |
 | B-596 | state/store, engine/world | The consent outlived the permission it was based on | Fixed |
 | B-597 | app/awakening | The Awakening ignored a refused mode change | Fixed |
+| B-598 | domain/selectors, domain/lines, app/return, app/index, app/plan-reveal, app/quest, app/market, memory/journal | The number and the noun disagreed with each other | Fixed |
+| B-599 | domain/selectors, domain/lines | A day with no dungeon was called floors | Fixed |
+| B-600 | domain/selectors | The System's numbers were written two ways | Fixed |
+| B-601 | domain/selectors | The override gave way to the streak in two of the five states | Fixed |
+| B-602 | domain/selectors | The view carried a state that nothing read | Fixed |
 
 ---
 
@@ -14974,3 +14979,136 @@ patch no longer carries the mode at all.
 **Verification.** `tests/settings.test.ts` covers the refusal the Settings
 sheet draws; the Awakening reads the same `ModeChangeResult` the sheet
 reads, so there is one answer to the question and one way to show it.
+
+## B-598 — The number and the noun disagreed with each other
+
+**File:** `src/domain/selectors.ts`, `src/domain/lines.ts`, `app/return.tsx`,
+`app/index.tsx`, `app/plan-reveal.tsx`, `app/quest.tsx`, `app/market.tsx`,
+`src/memory/journal.ts`, `src/engine/copy.ts`
+**Status:** Fixed
+
+**Symptom.** The System said a number and a noun, and the noun did not
+follow the number. A quest with one minute left on the clock put "one
+minutes left." on the Space. One missed day put "1 days missed." on the
+Return. A condition that counted one floor put "1 floors are down." in the
+interrupt, and the shut dungeon said "The dungeon opens after 1 days in a
+row." The Plan reveal said "1 floors", the screen reader heard "Quest in
+progress, 1 minutes left", and the journal wrote "+1 keys" and "used the
+two-minute version 1 time(s)". Every one of those lines says two things at
+once, and both of them are wrong.
+
+**Root cause.** The number and the noun were written in the same string, so
+nothing could hold them together. A line written as `${count} minutes`
+cannot know how many there are, and the moment the number is one the line
+is broken.
+
+**Fix.** One rule, in one place: `countNoun`, `pluralNoun` and `verbFor` in
+`src/engine/copy.ts` — the module that already holds the house style of
+every string. The number and the noun are written together by the rule, so
+they cannot fall apart, and the verb agrees with them too. Every line that
+writes a number now goes through it: the Space, the Return, the interrupt,
+the shut dungeon, the Plan reveal, the quest screen and its screen-reader
+label, the market's shelf, and the journal's own line. The currency's
+plural rule was the same rule written twice, so it now stands on the one.
+
+**Verification.** `tests/voice.test.ts` — sixteen tests over the rules and
+the lines, and a scan that reads every source the user reads and fails on
+the shape of the bug: a number in front of a plural noun. The prompts and
+the validator's messages are not in the scan: their numbers are constants
+that can never be one.
+
+## B-599 — A day with no dungeon was called floors
+
+**File:** `src/domain/selectors.ts`, `src/domain/lines.ts`
+**Status:** Fixed
+
+**Symptom.** The Space said "N floors today." whatever the day held. A day
+with no dungeon at all — only quests outside one — said "one floors today."
+A quest outside a dungeon is a quest, and plan.md §24 gives "floor" its own
+meaning, so the line used the wrong word. Worse, the count came from the
+quests that were *on the stage*: a sealed quest that had just been revealed
+was in the number, and design.md §15.2 says a sealed quest is not shown
+until it fires.
+
+**Root cause.** The line counted the first dungeon's floors and fell back to
+the number of the day's quests, so the same word covered two different
+things and the count came from the live state rather than from the plan.
+
+**Fix.** `dayShapeLine` names the day as it is: the floors the plan wrote
+and the quests it wrote, each in its own number, and only the plan's own
+work. "3 floors and 1 quest today." when the day has both, "2 floors
+today." when it has a dungeon, "1 quest today." when it does not. A sealed
+quest is never in the number, because it is not in the day until it fires.
+
+**Verification.** `tests/voice.test.ts` — the day with a dungeon, the day
+with only quests, the day with both, and the day with a sealed quest that
+was never revealed.
+
+## B-600 — The System's numbers were written two ways
+
+**File:** `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** The Space said "two floors today." and, a minute later, "11
+minutes left." The same screen, the same kind of fact — a count — written
+in two styles, because one helper spelled the numbers from zero to five and
+wrote digits from six. The style of a number changed as the number changed,
+so the countdown switched from words to figures while it was running.
+
+**Root cause.** A helper held a rule that had no reason behind it: spell
+the small ones, write the rest as digits. The design does not ask for that
+either way — §16.4 quotes the System's own line in figures ("11 minutes
+left"), §15.4 quotes it in figures again ("47 minutes"), and §11 and §15.6
+spell theirs out. The design is two ways on the same line, so the app has
+to pick one and keep it.
+
+**Fix.** The app writes figures, everywhere, and the noun agrees with them.
+A figure never changes style as the count runs, the app's other numbers
+are already figures ("1 key", "4 keys", "3 days missed."), and the design's
+two quotes in figures are the ones about the System's own line. The helper
+that spelled the small numbers is gone.
+
+**Verification.** `tests/voice.test.ts` — the Space's line is "2 floors
+today." and "11 minutes left." and "1 minute left.", and the scan fails on
+any line that writes a number in front of a plural noun.
+
+## B-601 — The override gave way to the streak in two of the five states
+
+**File:** `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** The Space's one quiet extra was the override in three of its
+five states and the streak in the other two. A user who set "Sick" and then
+started a quest saw the streak under the Core, while the same user with no
+quest running saw "Sick". The rule was written down — the streak gives way
+to the override — and the rule was not in the code.
+
+**Root cause.** The choice between the two was written into three of the
+five branches and left out of the other two, so the same rule had two
+homes and one of them was empty.
+
+**Fix.** One value, computed once: the override first, the streak second,
+and never both. Every branch draws the same quiet extra.
+
+**Verification.** `tests/selectors.test.ts` — the override holds the caption
+in the running state and in the idle state.
+
+## B-602 — The view carried a state that nothing read
+
+**File:** `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** `SpaceView` carried an `awaitingReveal` field that every
+branch of the view returned and that no screen ever read. The line already
+says that the plan waits for the morning, so the field was a second copy of
+a fact with nothing reading it — a promise about the future, waiting to
+drift from the line beside it.
+
+**Root cause.** It was added to the view model when the rule behind it was
+written, and the screen ended up carrying the state in the line instead.
+
+**Fix.** The field is gone. The line says it, and the line is what the
+user reads.
+
+**Verification.** `npm run typecheck` — the field was read by nothing but
+the test, and the test now asks the line.

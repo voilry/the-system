@@ -20,6 +20,7 @@ import { Text } from '../src/components/Text';
 import { currentPlan, isBossQuest } from '../src/domain/selectors';
 import { dungeonGateLine } from '../src/domain/lines';
 import { replyLine, replyMomentFor } from '../src/domain/replies';
+import { countNoun } from '../src/engine/copy';
 import { questStakesFor, smallerQuestReward } from '../src/engine/economy';
 import { isQuestDone, isQuestFailed, isQuestLive } from '../src/engine/stateMachines';
 import {
@@ -293,7 +294,7 @@ export default function QuestScreen(): React.ReactElement {
             progress={Math.max(0, Math.min(1, progress))}
             accessibilityLabel={
               running
-                ? `Quest in progress, ${remaining} minutes left`
+                ? `Quest in progress, ${countNoun(remaining, 'minute')} left`
                 : done
                   ? `Quest finished, ${title}`
                   : closed
@@ -320,7 +321,9 @@ export default function QuestScreen(): React.ReactElement {
           // plan.md 8 — No Mercy hands the quest back. The line says it
           // plainly, and the stake chip below shows the new price.
           <Text variant="caption" color={colors.ember} align="center">
-            {dodgeCount === 1 ? 'Dodged once. It comes back.' : `Dodged ${dodgeCount} times. It comes back.`}
+            {dodgeCount === 1
+              ? 'Dodged once. It comes back.'
+              : `Dodged ${countNoun(dodgeCount, 'time')}. It comes back.`}
           </Text>
         ) : null}
 

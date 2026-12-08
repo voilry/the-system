@@ -16,6 +16,7 @@ import { Glyph } from '../src/components/Glyph';
 import { Rise } from '../src/components/motion';
 import { Text } from '../src/components/Text';
 import { isLivePlan, revealPlan } from '../src/domain/selectors';
+import { countNoun } from '../src/engine/copy';
 import { markPlanRevealShown } from '../src/engine/world';
 import { goToScreen } from '../src/services/navigation';
 import { useStore } from '../src/state/store';
@@ -62,7 +63,7 @@ export default function PlanRevealScreen(): React.ReactElement {
   const dungeon = plan?.dungeons[0];
   const floors = dungeon?.floors.length ?? 0;
   const quests = plan?.quests.length ?? 0;
-  const countLabel = floors > 0 ? `${floors} floors` : quests > 0 ? `${quests} quests` : 'A quiet day';
+  const countLabel = floors > 0 ? countNoun(floors, 'floor') : quests > 0 ? countNoun(quests, 'quest') : 'A quiet day';
   // The title is the dungeon name when there is one. Without a dungeon the
   // focus takes its place, and the line under it is left empty rather than
   // repeated. The focus is never empty: the plan is validated before it

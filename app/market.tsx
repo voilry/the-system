@@ -18,6 +18,7 @@ import { Notice } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import type { MarketStockItem, Plan } from '../src/engine/types';
 import { amountLine, pluralWord, unitOf, type CurrencyUnit } from '../src/domain/currency';
+import { countNoun } from '../src/engine/copy';
 import { formatDayKey } from '../src/engine/timers';
 import { findQuest, marketItemSupported, marketPurchaseReady } from '../src/engine/world';
 import { leaveScreen } from '../src/services/navigation';
@@ -299,12 +300,16 @@ function effectLine(item: MarketStockItem, plan: Plan | undefined): string {
         ? `Withdraws the quests of ${formatDayKey(date)}. No stakes.`
         : 'Withdraws the unfinished quests. No stakes.';
     }
-    case 'xp-boost':
-      return `Multiplies xp by ${item.effect?.type === 'xp-boost' ? item.effect.multiplier : 1} for ${
-        item.effect?.type === 'xp-boost' ? item.effect.minutes : 0
-      } minutes.`;
-    case 'cooldown-lift':
-      return `Lifts the interrupt cooldown by ${item.effect?.type === 'lift-cooldown' ? item.effect.minutes : 0} minutes.`;
+    case 'xp-boost': {
+      const effect = item.effect?.type === 'xp-boost' ? item.effect : undefined;
+      if (!effect) return 'Multiplies xp for a while.';
+      return `Multiplies xp by ${effect.multiplier} for ${countNoun(effect.minutes, 'minute')}.`;
+    }
+    case 'cooldown-lift': {
+      const effect = item.effect?.type === 'lift-cooldown' ? item.effect : undefined;
+      if (!effect) return 'Lifts the interrupt cooldown.';
+      return `Lifts the interrupt cooldown by ${countNoun(effect.minutes, 'minute')}.`;
+    }
     case 'shard-exchange':
       return 'Trades shards for one rare or better collectible.';
     case 'access-unlock':

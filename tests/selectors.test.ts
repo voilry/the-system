@@ -225,7 +225,7 @@ describe('the space', () => {
   it('counts the floors of the day', () => {
     const state = active();
     const view = spaceView(state, NOW);
-    expect(view.line).toBe('two floors today.');
+    expect(view.line).toBe('2 floors today.');
     expect(view.action).toBe('begin');
   });
 
@@ -308,7 +308,6 @@ describe('the space', () => {
     const early = new Date(2026, 0, 1, 6, 0).getTime();
     const view = spaceView(held, early);
     expect(view.line).toBe('The next plan waits for morning.');
-    expect(view.awaitingReveal).toBe(true);
   });
 
   it('does not wait for the morning when the reveal is at the close', () => {
@@ -319,7 +318,25 @@ describe('the space', () => {
       settings: { ...world.settings, revealPlanAt: 'close' as const, wakeTime: '07:00' },
     };
     const early = new Date(2026, 0, 1, 6, 0).getTime();
-    expect(spaceView(held, early).awaitingReveal).toBe(false);
+    expect(spaceView(held, early).line).not.toBe('The next plan waits for morning.');
+  });
+
+  it('says why it is holding back in every state', () => {
+    // The streak gives way to the override in one quiet extra, never two.
+    // The rule used to live in three of the five branches, so a running
+    // quest showed the streak while an idle one showed the override.
+    const state = setOverride(active(), 'sick', new Date(2026, 0, 1, 7, 0).getTime());
+    const runtimes = {
+      ...state.questRuntimes,
+      f1: {
+        ...state.questRuntimes.f1!,
+        state: 'in-progress' as const,
+        startedAt: NOW - 60_000,
+        expiresAt: NOW + 60 * 60_000,
+      },
+    };
+    expect(spaceView({ ...state, questRuntimes: runtimes }, NOW).caption).toBe('Sick');
+    expect(spaceView(state, NOW).caption).toBe('Sick');
   });
 });
 
