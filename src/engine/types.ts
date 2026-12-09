@@ -25,6 +25,19 @@ export type { Rarity };
  * state; it is a word.
  * ------------------------------------------------------------------ */
 
+/**
+ * The lists the world and the prompt both read.
+ *
+ * plan.md 14.2 — the states, the day types, the overrides and the phases are
+ * one set of words each, and they are written down once. The type is derived
+ * from the list, so a word added to the list is a word the type has, and the
+ * prompt that reads the list cannot fall behind the code that enforces it.
+ */
+export const DAY_TYPES = ['normal', 'boss-day', 'recovery', 'rest', 'catch-up'] as const;
+export const USER_OVERRIDES = ['sick', 'travel', 'exams', 'leave-me-alone'] as const;
+export const WORLD_PHASES = ['awakening', 'calibration', 'growth', 'plateau', 'maintenance'] as const;
+export const INTENSITY_MODES = ['standard', 'hard', 'no-mercy'] as const;
+
 export type DayState = 'planned' | 'active' | 'closed' | 'missed';
 export type QuestState =
   | 'offered'
@@ -46,15 +59,15 @@ export type DungeonState =
   | 'collapsed'
   | 'abandoned';
 export type PlanState = 'drafting' | 'validated' | 'active' | 'amended' | 'closed' | 'reviewed';
-export type DayType = 'normal' | 'boss-day' | 'recovery' | 'rest' | 'catch-up';
-export type UserOverride = 'sick' | 'travel' | 'exams' | 'leave-me-alone';
-export type WorldPhase = 'awakening' | 'calibration' | 'growth' | 'plateau' | 'maintenance';
+export type DayType = (typeof DAY_TYPES)[number];
+export type UserOverride = (typeof USER_OVERRIDES)[number];
+export type WorldPhase = (typeof WORLD_PHASES)[number];
 
 /* ------------------------------------------------------------------ *
  * User-controlled choices
  * ------------------------------------------------------------------ */
 
-export type IntensityMode = 'standard' | 'hard' | 'no-mercy';
+export type IntensityMode = (typeof INTENSITY_MODES)[number];
 export type PersonaId = 'system' | 'sarcastic' | 'cute';
 export type Rank = 'E' | 'D' | 'C' | 'B' | 'A' | 'S';
 

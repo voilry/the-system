@@ -17,7 +17,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { awakeningPrompt, nightlyPlanningPrompt, weeklyReviewPrompt } from '../src/ai/prompts/tasks';
-import { INTERRUPT_RULES, PLAN_LIMITS, SAFETY_FLOOR, STAKE_CEILINGS } from '../src/engine/budgets';
+import {
+  INTERRUPT_RULES,
+  MARKET_BOUNDS,
+  MODE_RULES,
+  PLAN_LIMITS,
+  SAFETY_FLOOR,
+  STAKE_CEILINGS,
+} from '../src/engine/budgets';
 import { CONTINGENCY_EFFECT_TYPES } from '../src/engine/planSchema';
 
 const nightly = nightlyPlanningPrompt({
@@ -28,6 +35,50 @@ const nightly = nightlyPlanningPrompt({
   recentQuestTitles: [],
   maxDailyEffortMinutes: 180,
 });
+
+/** The shape of one quest as the template teaches it. */
+interface TemplateQuest {
+  id: string;
+  floorId?: string;
+  isBoss?: boolean;
+  verification: string;
+}
+
+/** The shape of a card as the template teaches it. */
+interface TemplateCard {
+  options?: unknown[];
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+}
+
+/** The plan the template shows the model. */
+interface TemplatePlan {
+  dungeons: Array<{ floors: TemplateQuest[] }>;
+  quests: TemplateQuest[];
+  sealed: Array<{
+    cooldownMinutes?: number;
+    question?: TemplateCard;
+    quest?: TemplateQuest;
+  }>;
+  questionCards: TemplateCard[];
+}
+
+/**
+ * The JSON the prompt shows the model.
+ *
+ * The template is a shape, and a shape that cannot be parsed is a shape the
+ * model reads as prose. It is read here as JSON so the tests can look at
+ * the fields the engine will read.
+ */
+function templateOf(prompt: string): TemplatePlan {
+  const output = prompt.indexOf('# Output');
+  const start = prompt.indexOf('{', output);
+  const end = prompt.indexOf('\n# ', start);
+  const block = prompt.slice(start, end < 0 ? undefined : end).trim();
+  return JSON.parse(block) as TemplatePlan;
+}
 
 describe('the nightly prompt', () => {
   it('teaches every contingency effect the engine runs', () => {
@@ -158,6 +209,173 @@ describe('the nightly prompt', () => {
     expect(waiting).toContain('Write the whole day for 2026-01-02');
     expect(waiting).toContain('nothing has been started');
   });
+
+  it('teaches the target completion of the mode', () => {
+    // The validator warns when the day's prediction is far from the mode's
+    // target, and the model cannot guess the number it is asked to land on.
+    expect(nightly).toContain(
+      `The mode's target completion for a day is ${MODE_RULES.standard.targetCompletion}`,
+    );
+  });
+
+  it('teaches the rest cadence', () => {
+    // Three full days and the fourth has to be recovery, rest or catch-up.
+    // The prompt used to leave the rule to the safety floor, which names it
+    // but not the number code enforces.
+    expect(nightly).toContain(
+      `At most ${SAFETY_FLOOR.maxConsecutiveNonRestDays} days in a row may be a normal day or a boss day`,
+    );
+  });
+
+  it('teaches the quiet hours an interrupt cannot cross', () => {
+    expect(nightly).toContain(INTERRUPT_RULES.quietHours.start);
+    expect(nightly).toContain(INTERRUPT_RULES.quietHours.end);
+  });
+
+  it('teaches the decline cooldown the code enforces', () => {
+    expect(nightly).toContain(`${INTERRUPT_RULES.declineCooldownMinutes} minutes`);
+  });
+
+  it('teaches the rank rule of the mode', () => {
+    // Standard and Hard never drop a rank. No Mercy does.
+    expect(nightly).toContain('This mode never drops a rank');
+    const mercy = nightlyPlanningPrompt({
+      date: '2026-01-02',
+      mode: 'no-mercy',
+      persona: 'system',
+      daysMissed: 0,
+      recentQuestTitles: [],
+      maxDailyEffortMinutes: 180,
+    });
+    expect(mercy).toContain('This mode can drop a rank');
+  });
+
+  it('teaches that a sealed question is one of the day’s cards', () => {
+    expect(nightly).toContain('A question sealed behind an event is one of the cards');
+  });
+
+  it('teaches that every id in the day is its own', () => {
+    // The quest runtimes, the card queue and the fired rules are all keyed
+    // by id, so two entries that share one id overwrite each other.
+    expect(nightly).toContain('Every id in the day is its own.');
+  });
+
+  it('teaches that a wake trigger waits for its moment', () => {
+    expect(nightly).toContain('Never the always condition');
+  });
+
+  it('teaches that a contingency effect has to fit its sealed content', () => {
+    expect(nightly).toContain('The effect has to fit the content it points at');
+  });
+
+  it('teaches that a target in minutes fits inside the timer', () => {
+    expect(nightly).toContain(
+      'A target in minutes never asks for more minutes than the timer holds.',
+    );
+  });
+
+  it('teaches the bounds of the market effects', () => {
+    // The boost and the lift used to be hardcoded in the validator, so the
+    // prompt could not teach them and the model guessed.
+    expect(nightly).toContain(
+      `An xp boost multiplies xp by at most ${MARKET_BOUNDS.xpBoostMultiplier}`,
+    );
+    expect(nightly).toContain(
+      `A cooldown lift lifts at most ${INTERRUPT_RULES.declineCooldownMinutes} minutes`,
+    );
+  });
+});
+
+describe('the verification methods the prompt offers', () => {
+  it('are self-report alone when the user has shared nothing', () => {
+    // plan.md 16.4 — the user chooses which signals are shared, and the
+    // validator refuses a quest verified by a signal that is not shared.
+    const template = templateOf(nightly);
+    expect(template.quests[0]?.verification).toBe('self-report');
+    expect(nightly).toContain('Usage Access is not shared');
+    expect(nightly).toContain('Health Connect is not shared');
+  });
+
+  it('open when the signals are shared', () => {
+    const shared = nightlyPlanningPrompt({
+      date: '2026-01-02',
+      mode: 'standard',
+      persona: 'system',
+      daysMissed: 0,
+      recentQuestTitles: [],
+      maxDailyEffortMinutes: 180,
+      sharedUsage: true,
+      sharedHealth: true,
+    });
+    const template = templateOf(shared);
+    expect(template.quests[0]?.verification).toBe('self-report | usage-data | health-connect');
+    expect(shared).toContain('Every method is open.');
+  });
+
+  it('open one at a time when one signal is shared', () => {
+    const usage = nightlyPlanningPrompt({
+      date: '2026-01-02',
+      mode: 'standard',
+      persona: 'system',
+      daysMissed: 0,
+      recentQuestTitles: [],
+      maxDailyEffortMinutes: 180,
+      sharedUsage: true,
+    });
+    const template = templateOf(usage);
+    expect(template.quests[0]?.verification).toBe('self-report | usage-data');
+    expect(usage).toContain('Health Connect is not shared');
+  });
+});
+
+describe('the plan template', () => {
+  it('is JSON the model can read', () => {
+    // A shape that cannot be parsed is a shape the model reads as prose.
+    expect(() => templateOf(nightly)).not.toThrow();
+  });
+
+  it('teaches a standalone quest without a floor id', () => {
+    // The template used to teach only the floor, so a standalone quest had
+    // to guess what to leave out. A quest outside a dungeon that carries a
+    // floor id belongs to a dungeon that does not exist.
+    const template = templateOf(nightly);
+    const quest = template.quests[0];
+    expect(quest).toBeDefined();
+    expect(quest?.floorId).toBeUndefined();
+    expect(quest?.isBoss).toBeUndefined();
+    expect(nightly).toContain('A quest outside a dungeon is written like a floor without the floor id');
+  });
+
+  it('teaches the floor shape inside a dungeon', () => {
+    const template = templateOf(nightly);
+    const floors = template.dungeons[0]?.floors ?? [];
+    expect(floors.length).toBeGreaterThanOrEqual(PLAN_LIMITS.minFloors);
+    expect(floors[0]?.floorId).toBe('the dungeon id');
+    // The boss floor is last.
+    expect(floors[floors.length - 1]?.isBoss).toBe(true);
+  });
+
+  it('teaches the decline cooldown the code owns', () => {
+    const template = templateOf(nightly);
+    expect(template.sealed[0]?.cooldownMinutes).toBe(INTERRUPT_RULES.declineCooldownMinutes);
+  });
+
+  it('teaches the bounds of a sealed slider card', () => {
+    // A sealed slider with no min and no max is refused by the validator,
+    // and the template used to leave the fields out of the sealed card.
+    const template = templateOf(nightly);
+    const card = template.sealed[0]?.question;
+    expect(card?.min).toBeDefined();
+    expect(card?.max).toBeDefined();
+    expect(card?.step).toBeDefined();
+    expect(card?.unit).toBeDefined();
+  });
+
+  it('teaches two answers under a card', () => {
+    const template = templateOf(nightly);
+    expect((template.questionCards[0]?.options?.length ?? 0)).toBeGreaterThanOrEqual(2);
+    expect((template.sealed[0]?.question?.options?.length ?? 0)).toBeGreaterThanOrEqual(2);
+  });
 });
 
 describe('the weekly review prompt', () => {
@@ -210,6 +428,20 @@ describe('the weekly review prompt', () => {
     expect(withEvidence).toContain('need physiological');
     expect(withEvidence).toContain('needs physiological');
   });
+
+  it('forbids prose', () => {
+    // The nightly prompt says it, the review did not. A model that answers
+    // with a paragraph gives the parser nothing to read.
+    expect(review).toContain('No prose. No markdown fence.');
+  });
+
+  it('teaches the caps the review answers inside', () => {
+    expect(review).toContain('At most 4 titles and 4 sets.');
+  });
+
+  it('teaches the target the difficulty is tuned toward', () => {
+    expect(review).toContain(`The mode's target completion is ${MODE_RULES.standard.targetCompletion}`);
+  });
 });
 
 describe('the awakening prompt', () => {
@@ -237,5 +469,21 @@ describe('the awakening prompt', () => {
 
   it('gives the model the letter the user wrote', () => {
     expect(awakening).toContain('I want to run again.');
+  });
+
+  it('forbids prose', () => {
+    expect(awakening).toContain('No prose. No markdown fence.');
+  });
+
+  it('teaches the size of a set', () => {
+    // The schema refuses a set outside six to twelve, and the awakening
+    // prompt did not say so.
+    expect(awakening).toContain(
+      `A set\nholds between ${PLAN_LIMITS.minSetSize} and ${PLAN_LIMITS.maxSetSize} entries`,
+    );
+  });
+
+  it('teaches the caps the distillation answers inside', () => {
+    expect(awakening).toContain('At most 4 titles and 4 sets.');
   });
 });

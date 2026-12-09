@@ -19,8 +19,21 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { FROZEN_SYSTEM_PROMPT, SAFETY_FLOOR_PROMPT } from '../src/ai/prompts/frozen';
+import { FROZEN_SYSTEM_PROMPT, SAFETY_FLOOR_PROMPT, systemPromptFor } from '../src/ai/prompts/frozen';
+import { personaPromptSection } from '../src/ai/personas';
 import { SAFETY_FLOOR } from '../src/engine/budgets';
+import {
+  DAY_TRANSITIONS,
+  DUNGEON_TRANSITIONS,
+  PLAN_TRANSITIONS,
+  QUEST_TRANSITIONS,
+} from '../src/engine/stateMachines';
+import {
+  DAY_TYPES,
+  INTENSITY_MODES,
+  USER_OVERRIDES,
+  WORLD_PHASES,
+} from '../src/engine/types';
 import { MemoryTools, TOOL_CONTRACT } from '../src/memory/tools';
 
 describe('the frozen prompt', () => {
@@ -61,6 +74,60 @@ describe('the frozen prompt', () => {
     expect(FROZEN_SYSTEM_PROMPT).toContain(
       'Personas change voice, naming and framing. They never change rules.',
     );
+  });
+});
+
+describe('the world rules in the frozen prompt', () => {
+  it('carries the modes', () => {
+    // plan.md 15 — the frozen prompt carries the modes and the states.
+    expect(FROZEN_SYSTEM_PROMPT).toContain(INTENSITY_MODES.join(', '));
+  });
+
+  it('carries the states the code owns', () => {
+    // The lists are read from the transition tables and the word lists, so
+    // a state the engine gains is a state the prompt names.
+    expect(FROZEN_SYSTEM_PROMPT).toContain(`Day: ${Object.keys(DAY_TRANSITIONS).join(', ')}.`);
+    expect(FROZEN_SYSTEM_PROMPT).toContain(`Quest: ${Object.keys(QUEST_TRANSITIONS).join(', ')}.`);
+    expect(FROZEN_SYSTEM_PROMPT).toContain(
+      `Dungeon: ${Object.keys(DUNGEON_TRANSITIONS).join(', ')}.`,
+    );
+    expect(FROZEN_SYSTEM_PROMPT).toContain(`Plan: ${Object.keys(PLAN_TRANSITIONS).join(', ')}.`);
+    expect(FROZEN_SYSTEM_PROMPT).toContain(`Day type: ${DAY_TYPES.join(', ')}.`);
+    expect(FROZEN_SYSTEM_PROMPT).toContain(`User override: ${USER_OVERRIDES.join(', ')}.`);
+    expect(FROZEN_SYSTEM_PROMPT).toContain(`World phase: ${WORLD_PHASES.join(', ')}.`);
+  });
+
+  it('carries the economy and the screens', () => {
+    // plan.md 15 — the frozen prompt carries the frozen economy and the UI
+    // primitives. Every string the model writes is shown on one of them.
+    expect(FROZEN_SYSTEM_PROMPT).toContain('The economy is frozen');
+    expect(FROZEN_SYSTEM_PROMPT).toContain('The screens the user can be shown:');
+    expect(FROZEN_SYSTEM_PROMPT).toContain('the Space, the home screen');
+  });
+});
+
+describe('the system prompt a call sends', () => {
+  it('is the frozen prompt and the persona guide', () => {
+    const system = systemPromptFor('cute');
+    expect(system.startsWith(FROZEN_SYSTEM_PROMPT)).toBe(true);
+    expect(system).toContain(personaPromptSection('cute'));
+  });
+
+  it('carries the voice, the rules and the examples of the persona', () => {
+    // The three calls used to build the block three ways, so the review
+    // had the voice alone and the awakening had no example to follow.
+    const section = personaPromptSection('sarcastic');
+    expect(section).toContain('# Persona style guide: Sarcastic');
+    expect(section).toContain('Examples of the voice:');
+    expect(section).toContain('- Deadpan. Never jokey. The joke is the flatness.');
+  });
+
+  it('gives every persona the same block', () => {
+    for (const id of ['system', 'sarcastic', 'cute'] as const) {
+      const system = systemPromptFor(id);
+      expect(system).toContain(personaPromptSection(id));
+      expect(system).toContain('States are owned by code');
+    }
   });
 });
 

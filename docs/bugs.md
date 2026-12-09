@@ -662,6 +662,22 @@ the history survives context loss.*
 | B-646 | engine/validator | A contingency could point at something the engine cannot act on | Fixed |
 | B-647 | engine/world | The sealed content of a day that is over fired on the next day | Fixed |
 | B-648 | engine/world | The sealed content that fired was not written down | Fixed |
+| B-649 | ai/prompts | The prompt taught verification methods the user had not shared | Fixed |
+| B-650 | ai/prompts | The plan template taught no standalone quest | Fixed |
+| B-651 | ai/prompts | The plan template taught a dungeon with one floor | Fixed |
+| B-652 | ai/prompts | A sealed slider card had no bounds in the template | Fixed |
+| B-653 | ai/prompts | The decline cooldown was written down twice | Fixed |
+| B-654 | ai/personas | The three calls built the persona block three ways | Fixed |
+| B-655 | ai/prompts | The review and the awakening did not forbid prose | Fixed |
+| B-656 | ai/prompts | The nightly prompt never named the mode's target | Fixed |
+| B-657 | ai/prompts | The rest cadence was named but never numbered | Fixed |
+| B-658 | ai/prompts | The quiet hours were never taught | Fixed |
+| B-659 | ai/prompts | The mode's rank rule was not taught | Fixed |
+| B-660 | engine/budgets | The market effect bounds were hardcoded in the validator | Fixed |
+| B-661 | ai/prompts | Seven rules the validator enforces were never taught | Fixed |
+| B-662 | ai/prompts | The frozen prompt carried no modes, states, economy or screens | Fixed |
+| B-663 | engine/types | The lists the prompt names were written by hand | Fixed |
+| B-664 | ai/prompts | The review and the awakening did not teach the caps they answer inside | Fixed |
 
 ---
 
@@ -16122,3 +16138,323 @@ kind and the reason, and the day's journal files it with the day.
 
 **Verification.** `tests/sealed.test.ts` — the sealed content that fired is
 written down with the day.
+
+## B-649 — The prompt taught verification methods the user had not shared
+
+**File:** `src/ai/prompts/tasks.ts`, `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** A plan that verified a quest with usage data or with Health
+Connect was refused by the validator and the night lost the plan. The two
+signals are off until the device says the permission is there, so this was
+the ordinary case, not the rare one: the prompt offered three verification
+methods and the code accepted one.
+
+**Root cause.** plan.md 16.4 lets the user choose which signals are shared,
+and the validator reads that choice (`sharedUsage`, `sharedHealth`). The
+prompt did not: it named the three methods the schema knows and left the
+model to pick one. The prompt and the validator were reading two different
+worlds.
+
+**Fix.** The prompt takes the two flags and teaches only the methods that
+are open, and says which signal is closed so the model reads it as a fact
+about the user and not as a shape it got wrong. A flag that was not passed
+counts as closed, because that is how the world starts.
+
+**Verification.** `tests/prompts.test.ts` — with nothing shared the template
+offers self-report alone; with both shared it offers all three; with one
+shared it offers two.
+
+## B-650 — The plan template taught no standalone quest
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The template's only quest shape was a floor, and a floor
+carries the id of the dungeon that holds it. A quest outside a dungeon
+written from that shape belongs to a dungeon that does not exist, and the
+validator refuses it: "A quest outside a dungeon carries no floor".
+
+**Root cause.** The template was written as a list of the shapes the plan
+carries, and the shape of a standalone quest was left out. The rules text
+said what a standalone quest must not carry, but the shape the model copies
+taught the opposite.
+
+**Fix.** The template teaches the standalone quest as well, without the
+floor id and without the boss mark, and the rules say the difference in one
+sentence.
+
+**Verification.** `tests/prompts.test.ts` — the template is read as JSON and
+the standalone quest carries neither field.
+
+## B-651 — The plan template taught a dungeon with one floor
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The template's dungeon held one floor. A dungeon needs two to
+five, so a model that copied the shape and kept the count was refused: "A
+dungeon has 2 to 5 floors".
+
+**Root cause.** The shape was written as an example of one entry, and the
+count that makes it legal was left to the bounds line. The example and the
+rule were two different things.
+
+**Fix.** The template shows two floors, the last one marked as the boss, so
+the copy is a dungeon the validator accepts and the boss mark is taught
+where it is used.
+
+**Verification.** `tests/prompts.test.ts` — the template's dungeon holds at
+least the minimum number of floors and the last one is the boss.
+
+## B-652 — A sealed slider card had no bounds in the template
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The sealed event's card shape had no min, no max, no step and
+no unit, while the day's own card had all four. A sealed slider written
+from the template opens a sheet with nothing to drag, and the validator
+refuses it: "A slider needs a min below its max".
+
+**Root cause.** The sealed card was written before the slider grew its
+bounds, and the day's card was updated and the sealed one was not.
+
+**Fix.** The sealed card carries the slider fields, and the rules say a
+slider needs a min below its max, a step and a unit.
+
+**Verification.** `tests/prompts.test.ts` — the sealed card in the template
+carries the bounds.
+
+## B-653 — The decline cooldown was written down twice
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The template carried `cooldownMinutes: 240` as a literal while
+`INTERRUPT_RULES.declineCooldownMinutes` owns the number. The two could
+drift, and the prompt would teach a cooldown the engine does not keep.
+
+**Root cause.** The literal was written when the rule was first taught and
+never pointed at the rule.
+
+**Fix.** The template reads the number from the rule that owns it, and the
+bounds line teaches the same number.
+
+**Verification.** `tests/prompts.test.ts` — the cooldown in the template is
+the one the code enforces.
+
+## B-654 — The three calls built the persona block three ways
+
+**File:** `src/ai/personas.ts`, `src/ai/prompts/frozen.ts`, `src/ai/planner.ts`, `src/ai/awakening.ts`
+**Status:** Fixed
+
+**Symptom.** The planner sent the voice, the rules and the examples of the
+persona. The awakening sent the voice and the rules. The weekly review sent
+the voice alone. So the review wrote patterns without the rules that keep a
+persona from attacking the person, and the awakening had never seen an
+example of the voice it was writing in.
+
+**Root cause.** Three call sites, three inline assemblies of the same block.
+plan.md 15 says the frozen prompt carries the persona style guides, and the
+guides were being carried three different ways.
+
+**Fix.** One builder writes the block and one function puts it behind the
+frozen prompt. Every call goes through them. The persona guide stays outside
+the frozen block because the persona can change, and the frozen block has
+to stay the same on every call for the provider to cache it.
+
+**Verification.** `tests/frozenPrompt.test.ts` — the block carries the
+voice, the rules and the examples, and every persona gets the same one.
+
+## B-655 — The review and the awakening did not forbid prose
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The nightly prompt says "No prose. No markdown fence." The
+review and the awakening did not, and a model that answered either one
+with a paragraph gave the parser nothing to read: the call failed, and for
+the awakening that meant the letter was never distilled.
+
+**Root cause.** The rule was written into the one prompt that mattered most
+and never copied to the other two.
+
+**Fix.** Both say it, in the same words as the nightly prompt.
+
+**Verification.** `tests/prompts.test.ts` — the review and the awakening
+forbid prose.
+
+## B-656 — The nightly prompt never named the mode's target
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The validator warns when the day's prediction is more than
+0.3 away from the mode's target, and the model was never told what the
+target is. It was asked to calibrate to a number it could not see.
+
+**Root cause.** The target lives in `MODE_RULES`, and the prompt read the
+mode's name but not the mode's rule.
+
+**Fix.** The prompt states the target, and the review states it too, since
+the review is what retunes the difficulty toward it.
+
+**Verification.** `tests/prompts.test.ts` — the nightly prompt and the
+review both name the target of the mode.
+
+## B-657 — The rest cadence was named but never numbered
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** After three days that are not a rest, the validator refuses a
+normal day and a boss day. The prompt named the safety floor, which says
+that a rest cadence is enforced, but never said how many days the cadence
+runs or which day types satisfy it.
+
+**Root cause.** The safety floor is a sentence in the frozen prompt and the
+number lives in `SAFETY_FLOOR`. The sentence was read as the rule.
+
+**Fix.** The prompt teaches the number and the three day types that
+satisfy it, read from the same constant the validator reads.
+
+**Verification.** `tests/prompts.test.ts` — the prompt names the cadence and
+the day types that satisfy it.
+
+## B-658 — The quiet hours were never taught
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** An interrupt whose window opened inside the quiet hours never
+spoke. The model wrote it, the validator accepted it, and the night lost an
+interrupt that could never arrive.
+
+**Root cause.** The quiet hours live in `INTERRUPT_RULES` and the engine
+reads them on every path that fires an interrupt. The prompt read the
+interrupt's size and never its hours.
+
+**Fix.** The prompt names the quiet hours and says where the window of an
+interrupt has to sit.
+
+**Verification.** `tests/prompts.test.ts` — the prompt names both ends of
+the quiet hours.
+
+## B-659 — The mode's rank rule was not taught
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** `stakes.rankStep` is an error in a mode that never drops a
+rank. The template carried the field and never said when it may be true, so
+a model that wrote a rank stake in Standard mode had the plan refused.
+
+**Root cause.** The rule belongs to the mode, and the prompt named the mode
+without its rules.
+
+**Fix.** The prompt says which mode may drop a rank, read from
+`MODE_RULES`.
+
+**Verification.** `tests/prompts.test.ts` — Standard says the mode never
+drops a rank and No Mercy says it can.
+
+## B-660 — The market effect bounds were hardcoded in the validator
+
+**File:** `src/engine/budgets.ts`, `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The xp boost's ceiling (1.5x for 60 minutes) and the cooldown
+lift's ceiling were literals inside the validator. The prompt could not
+teach them, so the model had to guess the strongest boost the market may
+sell.
+
+**Root cause.** A rule that only the validator knows is a rule the prompt
+cannot carry, and the two homes for a number are how they drift apart.
+
+**Fix.** The bounds live in `MARKET_BOUNDS` beside the other frozen
+numbers, and the validator and the prompt read the same place.
+
+**Verification.** `tests/prompts.test.ts` — the prompt teaches the boost
+and the lift bounds the validator enforces.
+
+## B-661 — Seven rules the validator enforces were never taught
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The prompt was silent about seven rules the validator refuses
+a plan over: every id in the day has to be its own; a wake trigger has to
+carry a condition that can wait; a contingency effect has to fit the sealed
+content it points at; a target in minutes has to fit inside its timer; a
+window has to open and shut at different times; a question sealed behind an
+event is one of the day's cards; and the day carries one dungeon and at
+most four quests outside it.
+
+**Root cause.** The prompt was written from plan.md and the validator grew
+afterwards. Every rule that was added to the code alone was a rule the
+model could break without knowing it had broken it.
+
+**Fix.** Each rule is taught in the prompt, next to the rule it belongs to.
+
+**Verification.** `tests/prompts.test.ts` — one test per rule.
+
+## B-662 — The frozen prompt carried no modes, states, economy or screens
+
+**File:** `src/ai/prompts/frozen.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md 15 says the frozen prompt carries the frozen economy,
+the UI primitives, the modes and the states. It carried the day's script
+and one line about the states. The model was asked to write for screens it
+had never heard of and to calibrate to a mode whose rules it could not
+read.
+
+**Root cause.** The frozen prompt was written from the plan's structure and
+not from its section 15, which names six things the prompt has to carry.
+
+**Fix.** The prompt names the economy, the screens, the modes and the
+states. The state lists are read from the transition tables and the word
+lists the code owns, so a state the engine gains is a state the prompt
+names.
+
+**Verification.** `tests/frozenPrompt.test.ts` — the prompt carries the
+modes, every state list and the screens.
+
+## B-663 — The lists the prompt names were written by hand
+
+**File:** `src/engine/types.ts`
+**Status:** Fixed
+
+**Symptom.** The day types, the overrides, the phases and the modes were
+unions written out in `types.ts` and nowhere else, so the prompt could not
+read them and a list that grew in one place did not grow in the other.
+
+**Root cause.** The types were written as unions because that is how a type
+is written. A prompt that has to name the words needs the words.
+
+**Fix.** The lists are written once as values and the types are derived
+from them, so the list and the type cannot disagree.
+
+**Verification.** `tests/frozenPrompt.test.ts` — the prompt's state lists
+are the code's own; the typecheck holds the derived types.
+
+## B-664 — The review and the awakening did not teach the caps they answer inside
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The review and the awakening answer inside caps the schema
+enforces: at most four titles and four sets, and a set that holds six to
+twelve entries. The review taught the size of a set and nothing else; the
+awakening taught nothing at all, so a distillation that proposed a set of
+three entries was refused whole and the letter was never read.
+
+**Root cause.** The schemas grew their caps and the prompts were not read
+against them.
+
+**Fix.** Both prompts teach the size of a set and the caps, and the
+awakening says that a weight and a confidence run from 0 to 1.
+
+**Verification.** `tests/prompts.test.ts` — the review and the awakening
+name the caps and the set size.

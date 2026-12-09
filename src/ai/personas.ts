@@ -71,3 +71,28 @@ export const PERSONA_IDS: readonly PersonaId[] = ['system', 'sarcastic', 'cute']
 export function personaGuide(id: PersonaId): PersonaGuide {
   return PERSONA_GUIDES[id];
 }
+
+/**
+ * The persona block that goes into the system prompt.
+ *
+ * plan.md 15 — the frozen prompt carries the persona style guides. The guide
+ * is written once here, and every call that speaks to the model uses this
+ * one block: the planner, the weekly review and the awakening.
+ *
+ * The three used to assemble it three ways. The planner had the voice, the
+ * rules and the examples; the awakening had the voice and the rules; the
+ * review had the voice alone. So the review wrote patterns in a voice it had
+ * been given the tone of but not the rules of, and the awakening had never
+ * seen an example of the voice it was writing in. One block, three calls.
+ */
+export function personaPromptSection(id: PersonaId): string {
+  const guide = personaGuide(id);
+  return [
+    `# Persona style guide: ${guide.name}`,
+    guide.voice,
+    ...guide.rules.map((rule) => `- ${rule}`),
+    '',
+    'Examples of the voice:',
+    ...guide.examples.map((example) => `- ${example}`),
+  ].join('\n');
+}

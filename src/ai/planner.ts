@@ -25,8 +25,7 @@ import type { MemoryFile } from '../memory/files';
 import { recentAnswers } from '../engine/questions';
 import { AIError, completePlan, extractJson, type CompletionResult, type ProviderSettings } from './client';
 import { isTransientStatus } from './providerCompat';
-import { personaGuide } from './personas';
-import { FROZEN_SYSTEM_PROMPT } from './prompts/frozen';
+import { systemPromptFor } from './prompts/frozen';
 import { nightlyPlanningPrompt, weeklyReviewPrompt } from './prompts/tasks';
 
 export const MAX_PLAN_RETRIES = 2;
@@ -584,7 +583,9 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
    */
   const override = input.override;
   const context = buildValidationContext(state, input.digest, override);
-  const guide = personaGuide(state.profile.persona);
+  // plan.md 15 — every call starts from the frozen prompt and the persona
+  // guide, assembled in one place so the three calls cannot drift apart.
+  const system = systemPromptFor(state.profile.persona);
   // plan.md 6.2 — one or two days per plan.
   const dates = input.dates && input.dates.length > 0 ? input.dates : [date];
 
@@ -642,18 +643,11 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     phase: state.profile.worldPhase,
     // plan.md 7.2 — the dungeon is ranked where the user stands.
     userRank: state.economy.rank,
+    // plan.md 16.4 — the signals the user shares decide which verification
+    // methods the day may use.
+    sharedUsage: state.settings.sharedUsage,
+    sharedHealth: state.settings.sharedHealth,
   });
-
-  const system = [
-    FROZEN_SYSTEM_PROMPT,
-    '',
-    `# Persona style guide: ${guide.name}`,
-    guide.voice,
-    ...guide.rules.map((rule) => `- ${rule}`),
-    '',
-    'Examples of the voice:',
-    ...guide.examples.map((example) => `- ${example}`),
-  ].join('\n');
 
   const user = buildPlanningUserPrompt({
     map,
@@ -930,8 +924,7 @@ export async function runWeeklyReview(input: {
   memory?: Array<{ path: string; body: string }>;
   signal?: AbortSignal;
 }): Promise<WeeklyReviewResult> {
-  const guide = personaGuide(input.state.profile.persona);
-  const system = [FROZEN_SYSTEM_PROMPT, `# Persona style guide: ${guide.name}`, guide.voice].join('\n');
+  const system = systemPromptFor(input.state.profile.persona);
   // The digests of the days under review. The review is meant to look at
   // which quest types and timings worked, so it has to see them.
   const digests = input.state.history.slice(-7);

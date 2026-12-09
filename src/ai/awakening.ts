@@ -18,8 +18,7 @@ import type { AwakeningOutput } from '../engine/types';
 import { AwakeningSchema } from '../engine/reviewSchema';
 import type { WorldState } from '../engine/world';
 import { completePlan, extractJson, type CompletionResult, type ProviderSettings } from './client';
-import { personaGuide } from './personas';
-import { FROZEN_SYSTEM_PROMPT } from './prompts/frozen';
+import { systemPromptFor } from './prompts/frozen';
 import { awakeningPrompt } from './prompts/tasks';
 
 export interface AwakeningResult {
@@ -47,15 +46,10 @@ export async function runAwakening(input: {
   signal?: AbortSignal;
 }): Promise<AwakeningResult> {
   const { state, settings } = input;
-  const guide = personaGuide(state.profile.persona);
 
-  const system = [
-    FROZEN_SYSTEM_PROMPT,
-    '',
-    `# Persona style guide: ${guide.name}`,
-    guide.voice,
-    ...guide.rules.map((rule) => `- ${rule}`),
-  ].join('\n');
+  // plan.md 15 — every call starts from the frozen prompt and the persona
+  // guide, assembled in one place so the three calls cannot drift apart.
+  const system = systemPromptFor(state.profile.persona);
 
   const user = awakeningPrompt({
     persona: state.profile.persona,

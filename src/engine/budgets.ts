@@ -238,6 +238,21 @@ export const PRICE_BOUNDS = {
   max: 2000,
 } as const;
 
+/**
+ * What a market item may promise (plan.md 9.5).
+ *
+ * A boost has to multiply xp and it has to last, and it may not be so strong
+ * that the day is bought instead of done. The numbers live here so the
+ * prompt that teaches them and the validator that enforces them cannot
+ * disagree.
+ */
+export const MARKET_BOUNDS = {
+  /** The strongest xp boost the market may sell. */
+  xpBoostMultiplier: 1.5,
+  /** The longest an xp boost may last. */
+  xpBoostMinutes: 60,
+} as const;
+
 /** Shards are the sink for duplicates. */
 export const SHARDS_PER_DUPLICATE = {
   common: 5,

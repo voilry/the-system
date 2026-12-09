@@ -16,9 +16,11 @@ import {
   REWARD_CEILINGS,
   STAKE_CEILINGS,
   DAILY_REWARD_MULTIPLIER,
+  MARKET_BOUNDS,
   PRICE_BOUNDS,
   SAFETY_FLOOR,
   INTERRUPT_RULES,
+  MODE_RULES,
   CLASS_CHANGE_RULES,
 } from '../../engine/budgets';
 import { effortCapMinutes, overrideRules } from '../../engine/overrides';
@@ -99,6 +101,17 @@ export function nightlyPlanningPrompt(options: {
    * the day that goes with it.
    */
   phase?: WorldPhase;
+  /**
+   * plan.md 16.4 — the signals the user shares.
+   *
+   * The verification method of a quest is a promise code has to keep: a
+   * quest verified by usage data cannot be written when Usage Access is not
+   * shared, and the validator refuses it. The prompt teaches the methods
+   * the day may use, so the model does not spend a night on a plan that is
+   * refused before it is read.
+   */
+  sharedUsage?: boolean;
+  sharedHealth?: boolean;
 }): string {
   const ceilings = REWARD_CEILINGS[options.mode];
   const stakes = STAKE_CEILINGS[options.mode];
@@ -130,6 +143,16 @@ export function nightlyPlanningPrompt(options: {
   const dates = options.dates && options.dates.length > 0 ? options.dates : [options.date];
   const multi = dates.length > 1;
   /**
+   * The verification methods the day may use.
+   *
+   * The method is a promise code has to keep: a quest verified by usage data
+   * needs Usage Access, and a quest verified by Health Connect needs Health
+   * Connect. When the user has not shared the signal, the validator refuses
+   * the quest and the night loses a plan. The prompt teaches the methods
+   * that are open, so the model writes a day the world can run.
+   */
+  const verification = verificationMethods(options);
+  /**
    * The effort cap of every day in the window.
    *
    * The cap belongs to code, so the prompt teaches the number code will
@@ -153,9 +176,9 @@ export function nightlyPlanningPrompt(options: {
       : `Write tomorrow's plan for ${options.date}.`;
   const outputShape = multi
     ? `One JSON object with a "plans" array, one plan per date, in the order ${dates.join(', ')}.\nNo prose. No markdown fence.\n\n{\n  "plans": [\n${dates
-        .map((date) => indent(planTemplate(date), 4))
+        .map((date) => indent(planTemplate(date, verification), 4))
         .join(',\n')}\n  ]\n}`
-    : `One JSON object matching the plan schema. No prose. No markdown fence.\n\n${planTemplate(options.date)}`;
+    : `One JSON object matching the plan schema. No prose. No markdown fence.\n\n${planTemplate(options.date, verification)}`;
   return `${heading}
 
 # Context
@@ -163,6 +186,7 @@ export function nightlyPlanningPrompt(options: {
 Intensity mode: ${options.mode}.
 Persona: ${options.persona}.
 Days missed: ${options.daysMissed}.
+The mode's target completion for a day is ${MODE_RULES[options.mode].targetCompletion}. Write the day to land on that number, not above it and not below it.
 ${options.focusNeed ? `Focus need to lean into: ${options.focusNeed}.` : ''}
 ${overrideLine ? `${overrideLine}` : ''}
 ${options.recentQuestTitles.length > 0 ? `Recent quest titles. Do not repeat them: ${options.recentQuestTitles.slice(-12).join(' | ')}` : ''}
@@ -177,9 +201,10 @@ ${outputShape}
 
 # Bounds code will enforce
 
-- One active dungeon. ${PLAN_LIMITS.minFloors} to ${PLAN_LIMITS.maxFloors} floors. The boss floor is last.
+- One active dungeon. ${PLAN_LIMITS.minFloors} to ${PLAN_LIMITS.maxFloors} floors. The boss floor is last. The day carries one dungeon, and at most ${PLAN_LIMITS.maxStandaloneQuests} quests sit outside it.
+- Every id in the day is its own. A quest, a sealed event, a card, a contingency rule, a wake trigger and a gate entry never share an id with anything else.
 - Every floor carries the id of the dungeon that holds it. A quest outside a dungeon carries no floor id, and neither does a sealed quest.
-- The dungeon opens in its window and shuts at the end of it. The window has to cover every deadline inside it: a floor due at 21:00 cannot live in a dungeon that shuts at noon.
+- The dungeon opens in its window and shuts at the end of it. The window has to cover every deadline inside it: a floor due at 21:00 cannot live in a dungeon that shuts at noon. A window opens and shuts at different times.
 - The dungeon may carry an entry condition. It is a condition code can evaluate, written in the same vocabulary as the sealed conditions below, and the dungeon stays shut until it holds. Do not write a condition that waits for a floor of the dungeon itself: the dungeon would wait for its own door.
 - The dungeon's reward is paid when the dungeon is cleared, on top of the reward of each floor. It is at most xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys}, and it counts against the daily budget.
 ${options.userRank ? `- The dungeon is ranked where the user stands. The user is ${options.userRank}. The dungeon may be one rank above that and no more.` : ''}
@@ -187,25 +212,33 @@ ${options.userRank ? `- The dungeon is ranked where the user stands. The user is
 ${effortLines.join('\n')}
 - A sealed quest joins the day when its window opens, so its minutes are part of the total.
 - Timer minutes between ${TIMER_BOUNDS['start-within'].min} and ${TIMER_BOUNDS['start-within'].max} for start-within, ${TIMER_BOUNDS['finish-by'].min} and ${TIMER_BOUNDS['finish-by'].max} for finish-by. A finish-by quest also carries a deadline clock time.
+- A target in minutes never asks for more minutes than the timer holds.
 - No quest of the day runs longer than ${SAFETY_FLOOR.maxSingleQuestMinutes} minutes, and at most ${SAFETY_FLOOR.maxHighIntensityQuestsPerDay} quests a day may be 45 minutes or longer. A hidden quest is a quest like any other: the same bounds apply to it.
 - The safety floor reaches every quest the day carries, sealed ones included: no starvation or dehydration targets, and no training load while an injury is reported.
+- At most ${SAFETY_FLOOR.maxConsecutiveNonRestDays} days in a row may be a normal day or a boss day. After that the day type is recovery, rest or catch-up.
 - An interrupt is small and immediate: at most ${INTERRUPT_RULES.maxQuestMinutes} minutes and ${INTERRUPT_RULES.maxQuestTargetValue} repetitions.
+- An interrupt never fires between ${INTERRUPT_RULES.quietHours.start} and ${INTERRUPT_RULES.quietHours.end}. Put its window outside those hours or it never speaks.
+- A declined interrupt is not asked again for ${INTERRUPT_RULES.declineCooldownMinutes} minutes. That is the cooldown the sealed event carries.
 - Per quest reward at most xp ${ceilings.xp}, gold ${ceilings.gold}, keys ${ceilings.keys}.
 - Per quest stake at most xp ${stakes.xp}, gold ${stakes.gold}, keys ${stakes.keys}. The stake is what the user loses for dodging it, so it never sits above the reward it is measured against.
+${MODE_RULES[options.mode].rankCanDrop ? '- This mode can drop a rank. A stake that drops one carries rankStep true.' : '- This mode never drops a rank. The rankStep field of a stake is false.'}
 - The whole day pays at most xp ${dailyCeiling.xp}, gold ${dailyCeiling.gold}, keys ${dailyCeiling.keys}, sealed quests and the dungeon reward included.
-- At most ${PLAN_LIMITS.maxInterruptEventsPerDay} interrupts and ${PLAN_LIMITS.maxQuestionCardsPerDay} question cards a day.
+- At most ${PLAN_LIMITS.maxInterruptEventsPerDay} interrupts and ${PLAN_LIMITS.maxQuestionCardsPerDay} question cards a day. A question sealed behind an event is one of the cards.
 - Every quest needs a measurable target, a timer inside the bounds, a verification method, a cue, a two-minute version, an identity vote and a need tag.
+- The verification method of a quest is one of ${verification.join(' | ')}. ${verificationNote(options)}
 - Every quest needs a set of reply lines in the replyLines map, keyed by the quest id. A quest sealed behind an event needs them there too.
 - A sealed event that carries a quest carries a whole quest object: target, timer, reward, stakes, cue, two-minute version, identity vote and need tag. Its id is its own, and its reply lines sit in the replyLines map under that id.
-- A sealed event that carries a question carries a whole card object: type, prompt, options, bounds, unit and the hidden reason. A choice or a ranking card needs at least two options and at most ${PLAN_LIMITS.maxQuestionOptions}, a slider needs a min below its max, and the card is shown on the same sheet as any other card.
+- A sealed event that carries a question carries a whole card object: type, prompt, options, bounds, unit and the hidden reason. A choice or a ranking card needs at least two options and at most ${PLAN_LIMITS.maxQuestionOptions}, a slider needs a min below its max, a step and a unit, and the card is shown on the same sheet as any other card.
 - An interrupt carries a system line: one or two short sentences with a fact in them ("You have been scrolling for 47 minutes."). No filler, no announcement that the System noticed something.
 - An interrupt that waits on the user's usage does not write the number itself. Code writes the real minutes into the line, so the line says what happened, not what you hoped would happen.
 - The day prediction must match the average of the quest predictions.
 - The Gate pool holds six to twelve collectibles in themed sets. The id prefix names the set. The rarity is one of common, rare, epic, legendary. Code owns the odds and the pity counter.
 - The market sells what code can deliver. The effect belongs to the type: a streak shield carries { "type": "shield-missed-day" }, a quest reroll carries { "type": "reroll-quest", "questId": "the id of a quest in this day" }, a rest-day pass carries { "type": "rest-day", "date": "this day's date" }, an xp boost carries { "type": "xp-boost", "multiplier": 1.25, "minutes": 30 }, a cooldown lift carries { "type": "lift-cooldown", "minutes": 60 }, and a shard exchange carries no effect field at all.
+- An xp boost multiplies xp by at most ${MARKET_BOUNDS.xpBoostMultiplier} and lasts at most ${MARKET_BOUNDS.xpBoostMinutes} minutes, and it has to multiply something. A cooldown lift lifts at most ${INTERRUPT_RULES.declineCooldownMinutes} minutes, and it has to lift something.
 - A market item costs between ${PRICE_BOUNDS.min} and ${PRICE_BOUNDS.max} of its currency. A shard item is not free: shards are the sink for duplicates, so a free item breaks the economy.
 - Every market item is one purchase. Once the user has bought it, it is gone, so do not stock the same effect twice under different names. A cooldown lift is worth nothing while nothing is cooling down, and a shard exchange is worth nothing while the Gate holds nothing rare.
 - Do not sell an access unlock. The code cannot deliver a dungeon yet, so the item is never shown and can never be bought. Do not spend a name on it.
+- A wake trigger carries a condition that can wait for its moment. Never the always condition: a trigger that is true at once rewrites the day before it has begun.
 - The decision line is one sentence on why this day is shaped this way. It goes into the decision log and the weekly review reads it.
 
 # Rules for the content
@@ -214,6 +247,8 @@ Ground every quest in the user's real life and the evidence in the digest.
 Use the persona's voice for every string. Keep titles to four words or fewer.
 A quest's target unit agrees with its number: "squats" for twenty, "squat"
 for one.
+A quest outside a dungeon is written like a floor without the floor id and
+without the boss mark. A floor carries both.
 Do not reuse a recent quest. One dungeon carries the day. Make the boss floor
 the hardest and most meaningful thing on the list.
 ${options.rewrite ? (options.rewriteWholeDay ? wholeDayRewriteRules() : rewriteRules()) : ''}
@@ -248,7 +283,10 @@ effects, and the refId is the id of the sealed event the effect acts on:
 - { "type": "fire-question", "refId": "sealed id" } — the card is put in
   front of the user at that moment.
 There is no other effect. A rule with anything else is a rule that never
-fires, and the day loses it.`;
+fires, and the day loses it.
+The effect has to fit the content it points at: a rule that makes the System
+speak points at an interrupt, and a rule that puts a card in front points at
+a card.`;
 }
 
 /**
@@ -266,10 +304,50 @@ function wholeDayRewriteRules(): string {
 }
 
 /**
+ * The verification methods the day may use.
+ *
+ * plan.md 16.4 — the user chooses which signals are shared, and a quest
+ * verified by a signal the user did not share is refused by the validator
+ * before the day is read. Self-report is always open: it asks the user.
+ *
+ * A flag that was not passed is a flag that was not shared. The world keeps
+ * both flags off until the device says the permission is there, so the
+ * prompt starts closed.
+ */
+function verificationMethods(options: { sharedUsage?: boolean; sharedHealth?: boolean }): string[] {
+  const methods = ['self-report'];
+  if (options.sharedUsage) methods.push('usage-data');
+  if (options.sharedHealth) methods.push('health-connect');
+  return methods;
+}
+
+/**
+ * Why the list of methods is short.
+ *
+ * The model has to know that a missing method is a permission the user did
+ * not give and not a shape it got wrong: a closed method is a fact about
+ * the user, and a fact can be told.
+ */
+function verificationNote(options: { sharedUsage?: boolean; sharedHealth?: boolean }): string {
+  const closed: string[] = [];
+  if (!options.sharedUsage) closed.push('Usage Access is not shared');
+  if (!options.sharedHealth) closed.push('Health Connect is not shared');
+  if (closed.length === 0) return 'Every method is open.';
+  return `${closed.join(' and ')}, so a quest is verified by self-report only.`;
+}
+
+/**
  * The shape of one day. It is the same for every date, so it lives in one
  * place and the two-day answer is the same text twice.
+ *
+ * The quest shape appears twice: once inside a dungeon, where it carries a
+ * floor id and the boss mark, and once outside, where it carries neither.
+ * The template used to teach only the floor, so a model that wrote a
+ * standalone quest had to guess what to leave out — and a standalone quest
+ * that carries a floor id belongs to a dungeon that does not exist.
  */
-function planTemplate(date: string): string {
+function planTemplate(date: string, verification: string[]): string {
+  const method = verification.join(' | ');
   return `{
   "id": "string",
   "date": "${date}",
@@ -302,15 +380,56 @@ function planTemplate(date: string): string {
           },
           "identityVote": "the vote this action casts for who the user is becoming",
           "needTag": "which area of life this serves",
-          "verification": "self-report | usage-data | health-connect",
+          "verification": "${method}",
           "predictedCompletion": 0.0,
           "floorId": "the dungeon id",
           "isBoss": false
+        },
+        {
+          "id": "string",
+          "title": "the boss floor. four words or fewer",
+          "objective": "one or two sentences, cold and concrete",
+          "target": { "value": 0, "unit": "string" },
+          "timer": { "kind": "start-within | finish-by", "minutes": 0, "deadline": "HH:mm for finish-by" },
+          "reward": { "xp": 0, "gold": 0, "keys": 0 },
+          "stakes": { "xp": 0, "gold": 0, "keys": 0, "rankStep": false },
+          "cue": "the trigger that makes it obvious",
+          "twoMinute": {
+            "title": "four words or fewer",
+            "objective": "one sentence",
+            "target": { "value": 0, "unit": "string" }
+          },
+          "identityVote": "the vote this action casts for who the user is becoming",
+          "needTag": "which area of life this serves",
+          "verification": "${method}",
+          "predictedCompletion": 0.0,
+          "floorId": "the dungeon id",
+          "isBoss": true
         }
       ]
     }
   ],
-  "quests": [],
+  "quests": [
+    {
+      "id": "string",
+      "title": "four words or fewer",
+      "objective": "one or two sentences, cold and concrete",
+      "target": { "value": 0, "unit": "string" },
+      "timer": { "kind": "start-within | finish-by", "minutes": 0, "deadline": "HH:mm for finish-by" },
+      "reward": { "xp": 0, "gold": 0, "keys": 0 },
+      "stakes": { "xp": 0, "gold": 0, "keys": 0, "rankStep": false },
+      "cue": "the trigger that makes it obvious",
+      "twoMinute": {
+        "title": "four words or fewer",
+        "objective": "one sentence",
+        "target": { "value": 0, "unit": "string" }
+      },
+      "identityVote": "the vote this action casts for who the user is becoming",
+      "needTag": "which area of life this serves",
+      "verification": "${method}",
+      "predictedCompletion": 0.0
+    }
+  ],
   "sealed": [
     {
       "id": "string",
@@ -333,17 +452,21 @@ function planTemplate(date: string): string {
         },
         "identityVote": "the vote this action casts for who the user is becoming",
         "needTag": "which area of life this serves",
-        "verification": "self-report | usage-data | health-connect",
+        "verification": "${method}",
         "predictedCompletion": 0.0
       },
       "question": {
         "id": "string",
         "type": "single-choice | multi-select | slider | ranking | short-text",
         "prompt": "one question",
-        "options": [{ "id": "string", "label": "string" }],
+        "options": [{ "id": "string", "label": "string" }, { "id": "string", "label": "string" }],
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "unit": "string",
         "reason": "learning: what this answer teaches"
       },
-      "cooldownMinutes": 240,
+      "cooldownMinutes": ${INTERRUPT_RULES.declineCooldownMinutes},
       "systemLine": "one or two short sentences, for an interrupt, with a fact in them"
     }
   ],
@@ -355,7 +478,7 @@ function planTemplate(date: string): string {
       "id": "string",
       "type": "single-choice | multi-select | slider | ranking | short-text",
       "prompt": "one question",
-      "options": [{ "id": "string", "label": "string" }],
+      "options": [{ "id": "string", "label": "string" }, { "id": "string", "label": "string" }],
       "min": 0,
       "max": 100,
       "step": 1,
@@ -502,10 +625,11 @@ export function weeklyReviewPrompt(options: {
   return `Run the weekly review.
 
 Intensity mode: ${options.mode}. Persona: ${options.persona}. Days since the last review: ${options.daysSinceReview}.
+The mode's target completion is ${MODE_RULES[options.mode].targetCompletion}. Retune the difficulty toward it.
 ${options.calibration ? `\n# How far off you were\n\n${options.calibration}\n` : ''}${evidence.length > 0 ? `\n${evidence.join('\n')}\n` : ''}${memory.length > 0 ? `\n${memory.join('\n')}\n` : ''}
 Rewrite patterns, compact memory, merge near-duplicate observations, check the balance of needs, review which quest types and timings worked, retune how much of the mode's ceiling to use, and decide whether to unlock a new stat, title, set or class.
 
-Output one JSON object:
+Output one JSON object. No prose. No markdown fence.
 
 {
   "summary": "two or three sentences about the week",
@@ -513,12 +637,14 @@ Output one JSON object:
   "needsMap": [{ "id": "string", "name": "string", "weight": 0, "confidence": 0, "evidence": ["string"] }],
   "stats": [{ "id": "string", "name": "string", "value": 0, "evidence": "what real evidence moves it", "delta": 0, "history": [] }],
   "titles": [{ "id": "string", "name": "string", "description": "string" }],
-  "sets": [{ "id": "string", "name": "string", "theme": "string", "size": 6, "completionReward": "the line the title of the finished set carries" }],
+  "sets": [{ "id": "string", "name": "string", "theme": "string", "size": ${PLAN_LIMITS.minSetSize}, "completionReward": "the line the title of the finished set carries" }],
   "class": { "id": "string", "name": "string", "description": "string" },
   "handoff": "one or two lines for notes to self"
 }
 
-Rules: every stat declares the evidence that moves it. At most one new stat. A new set is between 6 and 12 entries. A set that already exists keeps the name and the size it was given, and the size only grows. A class change is a gated act: ${CLASS_CHANGE_RULES.cooldownDays} days have to pass between two classes, and ${CLASS_CHANGE_RULES.evidenceQuests} cleared quests have to stand behind the new one. Propose one only when the week earned it. The voice follows the persona. Ground every pattern in the evidence above.
+Rules: every stat declares the evidence that moves it. At most one new stat. A new set is between ${PLAN_LIMITS.minSetSize} and ${PLAN_LIMITS.maxSetSize} entries. A set that already exists keeps the name and the size it was given, and the size only grows. A class change is a gated act: ${CLASS_CHANGE_RULES.cooldownDays} days have to pass between two classes, and ${CLASS_CHANGE_RULES.evidenceQuests} cleared quests have to stand behind the new one. Propose one only when the week earned it. The voice follows the persona. Ground every pattern in the evidence above.
+
+At most 4 titles and 4 sets. A weight and a confidence run from 0 to 1.
 
 A finished set grants a title, and the title is named after the set: the completionReward is the line that title carries, one sentence about what finishing the set means for the user. It is not a description of the reward — code hands out the title itself.`;
 }
@@ -548,7 +674,7 @@ Their baseline: ${options.baseline || 'unstated'}
 Their schedule: ${options.schedule || 'unstated'}
 What has failed before: ${options.failures || 'unstated'}
 
-Output one JSON object:
+Output one JSON object. No prose. No markdown fence.
 
 {
   "profile": {
@@ -571,6 +697,9 @@ Output one JSON object:
 Rules: start with ${PLAN_LIMITS.initialStats} stats. Each stat declares the evidence that moves
 it. Confidence starts low. Do not invent lore the letter does not support. The
 first plans must work with almost no data.
+A weight and a confidence run from 0 to 1. At most 4 titles and 4 sets. A set
+holds between ${PLAN_LIMITS.minSetSize} and ${PLAN_LIMITS.maxSetSize} entries and carries
+the line its finished title will say.
 
 The profile lines are read every night. Baseline is where the user starts,
 schedule is when the day can happen, constraints are what the user cannot do,

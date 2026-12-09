@@ -13,6 +13,7 @@
 import {
   DAILY_REWARD_MULTIPLIER,
   INTERRUPT_RULES,
+  MARKET_BOUNDS,
   MODE_RULES,
   PLAN_LIMITS,
   PRICE_BOUNDS,
@@ -1175,10 +1176,13 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
       });
     }
     if (item.effect?.type === 'xp-boost') {
-      if (item.effect.multiplier > 1.5 || item.effect.minutes > 60) {
+      if (
+        item.effect.multiplier > MARKET_BOUNDS.xpBoostMultiplier ||
+        item.effect.minutes > MARKET_BOUNDS.xpBoostMinutes
+      ) {
         issues.push({
           path: `marketStock.${item.id}.effect`,
-          message: 'An xp boost may not exceed 1.5x for 60 minutes',
+          message: `An xp boost may not exceed ${MARKET_BOUNDS.xpBoostMultiplier}x for ${MARKET_BOUNDS.xpBoostMinutes} minutes`,
           severity: 'error',
         });
       }

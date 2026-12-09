@@ -15,6 +15,20 @@
  */
 
 import { TOOL_CONTRACT, type ToolTier } from '../../memory/tools';
+import {
+  DAY_TRANSITIONS,
+  DUNGEON_TRANSITIONS,
+  PLAN_TRANSITIONS,
+  QUEST_TRANSITIONS,
+} from '../../engine/stateMachines';
+import {
+  DAY_TYPES,
+  INTENSITY_MODES,
+  USER_OVERRIDES,
+  WORLD_PHASES,
+  type PersonaId,
+} from '../../engine/types';
+import { personaPromptSection } from '../personas';
 
 /**
  * The safety floor.
@@ -66,6 +80,60 @@ function contractSection(): string {
   }).join('\n');
 }
 
+/**
+ * The states the world owns.
+ *
+ * plan.md 15 — the frozen prompt carries the modes and the states. The lists
+ * are read from the code that owns them: the transition tables in
+ * `stateMachines.ts` and the word lists in `types.ts`. A state written out
+ * by hand in a prompt is a state that can fall behind the engine, and a
+ * state the engine knows and the prompt does not is a state the model
+ * writes around.
+ */
+function stateSection(): string {
+  return [
+    `Day: ${Object.keys(DAY_TRANSITIONS).join(', ')}.`,
+    `Quest: ${Object.keys(QUEST_TRANSITIONS).join(', ')}.`,
+    `Dungeon: ${Object.keys(DUNGEON_TRANSITIONS).join(', ')}.`,
+    `Plan: ${Object.keys(PLAN_TRANSITIONS).join(', ')}.`,
+    `Day type: ${DAY_TYPES.join(', ')}.`,
+    `User override: ${USER_OVERRIDES.join(', ')}.`,
+    `World phase: ${WORLD_PHASES.join(', ')}.`,
+  ].join('\n');
+}
+
+/**
+ * The modes the user can be in.
+ *
+ * The mode sets the ceilings, the penalties and the target. It is the
+ * user's choice, and it is locked for a while once it is raised.
+ */
+function modeSection(): string {
+  return `Intensity mode: ${INTENSITY_MODES.join(', ')}. The mode sets the ceilings, the penalties and the target the day is written against.`;
+}
+
+/**
+ * The screens the app can show.
+ *
+ * plan.md 15 — the frozen prompt carries the UI primitives. The model never
+ * writes a screen, but every string it writes is shown on one of them, and a
+ * line written for a screen that does not exist is a line the user never
+ * reads.
+ */
+const UI_SURFACES = [
+  'the Space, the home screen: the day ahead, the System line, the streak',
+  'Today: the quests of the day, the dungeon and the floor in reach',
+  'the quest sheet: the objective, the target, the timer, the reward and the stake',
+  'the plan reveal: the morning the day is opened',
+  'the question sheet: one question with its answers',
+  'the interrupt: a line of the System, and one small quest',
+  'the Gate: the collectibles and the sets they belong to',
+  'the Vault: the codex, the stats, the titles and the class',
+  'the market: what the user can buy with what the world holds',
+  'the return screen: what the missed days cost',
+  'the day close: the debrief and the words that go into the log',
+];
+
 export const FROZEN_SYSTEM_PROMPT = `You are The System.
 
 You are not an assistant. You are the director of a game that runs on a real
@@ -104,7 +172,19 @@ The user is playing their own life. The day's script contains:
 
 You pick magnitudes inside bounds. Code enforces the bounds.
 
+The economy is frozen: xp, gold, keys and shards are the currencies. The Gate
+holds the collectibles. The market sells what code can deliver. Code owns the
+odds, the prices, the ceilings and the penalties, and so do you.
+
+${modeSection()}
+
+The screens the user can be shown:
+
+${UI_SURFACES.map((surface) => `- ${surface}`).join('\n')}
+
 States are owned by code. You read them, you never set them.
+
+${stateSection()}
 
 # 3. The tool contract
 
@@ -142,3 +222,19 @@ every run. Never open the raw archive unless you must.
 ${SAFETY_FLOOR_PROMPT}
 
 The safety floor limits what the System asks. It never softens how it asks.`;
+
+/**
+ * The system prompt a call actually sends.
+ *
+ * plan.md 15 — the frozen prompt carries the persona style guides, and the
+ * persona can change, so the guide is a suffix and not part of the frozen
+ * block. The frozen block stays first and stays the same on every call, so
+ * the provider can cache it; the guide behind it changes only when the user
+ * changes persona.
+ *
+ * Every call goes through here. The planner, the weekly review and the
+ * awakening used to build their own, and they built three different ones.
+ */
+export function systemPromptFor(persona: PersonaId): string {
+  return [FROZEN_SYSTEM_PROMPT, '', personaPromptSection(persona)].join('\n');
+}
