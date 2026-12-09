@@ -41,8 +41,19 @@ export function dayShapeLine(plan: Plan): string {
   return `${countNoun(quests, 'quest')} today.`;
 }
 
-/** The line that opens an interrupt, when the plan did not write one. */
-export function deriveSystemLine(event: SealedEvent | undefined, facts?: UsageFacts): string {
+/**
+ * The line that opens an interrupt, when the plan did not write one.
+ *
+ * The line names what actually happened. A completion is called a floor when
+ * the day holds nothing but floors, and a quest otherwise: the day's own
+ * quests sit beside the floors of its dungeon, and a line that calls a
+ * standalone quest a floor is a line that is wrong.
+ */
+export function deriveSystemLine(
+  event: SealedEvent | undefined,
+  facts?: UsageFacts,
+  plan?: Plan,
+): string {
   const condition = event?.condition;
   if (!condition) return 'This is the moment.';
 
@@ -57,9 +68,13 @@ export function deriveSystemLine(event: SealedEvent | undefined, facts?: UsageFa
       return `You have been idle for ${countNoun(minutes, 'minute')}.`;
     }
     case 'completion-count':
-      return `${countNoun(condition.count, 'floor')} ${verbFor(condition.count)} down.`;
+      return dayIsAllFloors(plan)
+        ? `${countNoun(condition.count, 'floor')} ${verbFor(condition.count)} down.`
+        : `${countNoun(condition.count, 'quest')} ${verbFor(condition.count)} done.`;
     case 'quest-completed':
-      return `${countNoun(1, 'floor')} ${verbFor(1)} down.`;
+      return questIsFloor(plan, condition.questId)
+        ? `${countNoun(1, 'floor')} ${verbFor(1)} down.`
+        : `${countNoun(1, 'quest')} ${verbFor(1)} done.`;
     case 'all-quests-done-by':
       return 'The day is done.';
     case 'streak-at-least':
@@ -72,6 +87,37 @@ export function deriveSystemLine(event: SealedEvent | undefined, facts?: UsageFa
     default:
       return 'This is the moment.';
   }
+}
+
+/**
+ * Is the quest the condition names a floor of a dungeon?
+ *
+ * The plan knows: a floor carries the id of the dungeon it belongs to.
+ */
+function questIsFloor(plan: Plan | undefined, questId: string): boolean {
+  if (!plan) return false;
+  const quest = planQuestsOf(plan).find((entry) => entry.id === questId);
+  return quest?.floorId !== undefined;
+}
+
+/**
+ * Is the day nothing but a dungeon?
+ *
+ * A day that is a dungeon and a handful of quests is both, and a completion
+ * in it may be either. The line then says "quest", which is true either way.
+ */
+function dayIsAllFloors(plan: Plan | undefined): boolean {
+  if (!plan) return false;
+  return plan.quests.length === 0 && plan.dungeons.some((dungeon) => dungeon.floors.length > 0);
+}
+
+/** Every quest the plan names, visible or sealed. */
+function planQuestsOf(plan: Plan): Array<{ id: string; floorId?: string }> {
+  return [
+    ...plan.dungeons.flatMap((dungeon) => dungeon.floors),
+    ...plan.quests,
+    ...plan.sealed.flatMap((event) => (event.quest ? [event.quest] : [])),
+  ];
 }
 
 /**
@@ -89,16 +135,23 @@ function isUsageCondition(condition: ContingencyCondition | undefined): boolean 
  * usage and the phone knows the real number: then the number is the fact
  * and the line is written from it.
  *
+ * The plan is read so the line can name what was done: a floor of the day's
+ * dungeon and a standalone quest are not the same thing.
+ *
  * The line is trimmed and capped so a long line does not break the
  * takeover.
  */
-export function systemLineFor(event: SealedEvent | undefined, facts?: UsageFacts): string {
+export function systemLineFor(
+  event: SealedEvent | undefined,
+  facts?: UsageFacts,
+  plan?: Plan,
+): string {
   if (isUsageCondition(event?.condition) && facts) {
-    return deriveSystemLine(event, facts);
+    return deriveSystemLine(event, facts, plan);
   }
   const authored = event?.systemLine?.trim();
   if (authored) return authored.length > 160 ? `${authored.slice(0, 157)}…` : authored;
-  return deriveSystemLine(event, facts);
+  return deriveSystemLine(event, facts, plan);
 }
 
 /** The condition, in one word, for the event log. */
@@ -140,7 +193,7 @@ export function dungeonGateLine(
       case 'streak-at-least':
         return `The dungeon opens after ${countNoun(condition.days, 'day')} in a row.`;
       case 'completion-count':
-        return `The dungeon opens after ${countNoun(condition.count, 'floor')} ${verbFor(condition.count)} down.`;
+        return `The dungeon opens once ${countNoun(condition.count, 'floor')} ${verbFor(condition.count)} down.`;
       case 'quest-completed':
         return 'The dungeon opens when a quest of the day is cleared.';
       case 'all-quests-done-by':

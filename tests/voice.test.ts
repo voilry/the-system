@@ -106,12 +106,23 @@ describe("the System's line in an interrupt", () => {
   });
 
   it('agrees with the floor it counts', () => {
-    expect(deriveSystemLine(event({ type: 'completion-count', count: 1, before: '21:00' }))).toBe(
-      '1 floor is down.',
-    );
-    expect(deriveSystemLine(event({ type: 'completion-count', count: 3, before: '21:00' }))).toBe(
-      '3 floors are down.',
-    );
+    // The day is a dungeon and nothing else, so a completion is a floor.
+    const plan = validPlan();
+    expect(
+      deriveSystemLine(event({ type: 'completion-count', count: 1, before: '21:00' }), undefined, plan),
+    ).toBe('1 floor is down.');
+    expect(
+      deriveSystemLine(event({ type: 'completion-count', count: 3, before: '21:00' }), undefined, plan),
+    ).toBe('3 floors are down.');
+  });
+
+  it('says quest when the day holds one', () => {
+    // A day with a quest of its own holds both kinds, and a completion may
+    // be either. The line says quest, which is true either way.
+    const mixed = validPlan({ quests: [validPlan().dungeons[0]!.floors[0]!] });
+    expect(
+      deriveSystemLine(event({ type: 'completion-count', count: 1, before: '21:00' }), undefined, mixed),
+    ).toBe('1 quest is done.');
   });
 
   it('agrees with the day it counts', () => {
@@ -152,7 +163,7 @@ describe("the System's line on a shut dungeon", () => {
       'condition',
       NOW,
     );
-    expect(line).toBe('The dungeon opens after 1 floor is down.');
+    expect(line).toBe('The dungeon opens once 1 floor is down.');
   });
 
   it('agrees with the minutes it waits for', () => {

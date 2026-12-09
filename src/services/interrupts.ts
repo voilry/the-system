@@ -67,8 +67,9 @@ export function buildDelivery(
     stakes: currencyLine(quest?.stakes),
     // design.md 15.4 — the line carries a fact. The plan writes it; code
     // derives it from the condition when the plan did not, and code owns the
-    // number when the condition is about the user's usage.
-    systemLine: systemLineFor(event, facts),
+    // number when the condition is about the user's usage. The plan is read
+    // too, so the line can name a floor as a floor and a quest as a quest.
+    systemLine: systemLineFor(event, facts, plan),
     questLine: quest?.objective ?? lines?.onTime ?? 'A moment.',
   };
 }

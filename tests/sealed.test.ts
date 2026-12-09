@@ -25,6 +25,7 @@ import {
   declineInterrupt,
   dayQuests,
   evaluateSealedEvents,
+  expireQuests,
   findQuest,
   noteUsage,
   startQuest,
@@ -179,7 +180,8 @@ describe('the System line of an interrupt', () => {
       window: { start: '13:00', end: '14:00' },
       condition: { type: 'completion-count' as const, count: 3, before: '18:00' },
     };
-    expect(deriveSystemLine(event)).toBe('3 floors are down.');
+    // The day is a dungeon and nothing else, so a completion is a floor.
+    expect(deriveSystemLine(event, undefined, validPlan())).toBe('3 floors are down.');
   });
 
   it('uses the line the plan wrote', () => {
@@ -355,8 +357,7 @@ describe('an interrupt that waits on the usage', () => {
 });
 
 describe('the rewrite of a day', () => {
-  it('keeps the sealed content the day already has', () => {
-    let state = start();
+  it('keeps the sealed content the day already has', () => {    let state = start();
     state = evaluateSealedEvents(state, {
       now: AT(13, 30),
       scrollMinutes: 0,
@@ -434,5 +435,230 @@ describe('the rewrite of a day', () => {
     expect(state.questRuntimes.iq1?.state).toBe('accepted');
     const plan = state.plans['2026-01-01'];
     expect(dayQuests(state, plan!)).toHaveLength(3);
+  });
+
+  it('keeps a card the Space was about to ask', () => {
+    // The day put a card in the queue and the rewrite came. The user is
+    // going to see that card, so the rewrite does not take it away — and the
+    // plan keeps it, or the question screen opens on nothing.
+    const plan = validPlan({
+      questionCards: [
+        {
+          id: 'c-focus',
+          type: 'single-choice',
+          prompt: 'What is the day for?',
+          options: [
+            { id: 'work', label: 'Work' },
+            { id: 'rest', label: 'Rest' },
+          ],
+          reason: 'learning: focus',
+        },
+      ],
+    });
+    let state = activatePlan(createWorld(NOW), plan, NOW);
+    expect(state.questionQueue).toContain('c-focus');
+
+    const rewrite = validPlan();
+    rewrite.questionCards = [];
+    state = amendPlan(state, rewrite, AT(13, 40));
+
+    expect(state.questionQueue).toContain('c-focus');
+    expect(state.plans['2026-01-01']?.questionCards.map((card) => card.id)).toContain('c-focus');
+  });
+});
+
+describe('the budgets of the sealed content', () => {
+  /**
+   * A plan with two interrupts and one rule.
+   *
+   * The rule points at the first interrupt and waits for the afternoon, so
+   * the interrupt fires on its own schedule first and the rule finds it
+   * already delivered. The second interrupt waits in the afternoon, and the
+   * user may decline the first one.
+   */
+  function planWithTwoInterrupts(): Plan {
+    const plan = planWithInterrupt('i1');
+    plan.sealed[0]!.window = { start: '13:00', end: '20:00' };
+    plan.sealed.push({
+      id: 'i2',
+      kind: 'interrupt',
+      window: { start: '15:00', end: '20:00' },
+      quest: interruptQuest('iq2'),
+    });
+    plan.contingencies = [
+      {
+        id: 'c-late',
+        condition: { type: 'time-after', time: '15:00' },
+        effect: { type: 'fire-interrupt', refId: 'i1' },
+      },
+    ];
+    return plan;
+  }
+
+  const context = (now: number) => ({
+    now,
+    scrollMinutes: 0,
+    idleMinutes: 0,
+    completions: 0,
+    streak: 0,
+  });
+
+  it('are not spent twice for one event', () => {
+    // One interrupt and a rule that points at it. The interrupt speaks on
+    // its own schedule, and the rule finds it already spoken.
+    const plan = planWithInterrupt('i1');
+    plan.sealed[0]!.window = { start: '13:00', end: '20:00' };
+    plan.contingencies = [
+      {
+        id: 'c-late',
+        condition: { type: 'time-after', time: '15:00' },
+        effect: { type: 'fire-interrupt', refId: 'i1' },
+      },
+    ];
+    let state = activatePlan(createWorld(NOW), plan, NOW);
+    // The first interrupt fires on its own schedule.
+    state = evaluateSealedEvents(state, context(AT(13, 30)));
+    expect(state.budget?.used.interrupts).toBe(1);
+
+    // The rule comes later and finds the interrupt already spoken. The day
+    // does not pay for it a second time, and the System does not speak twice.
+    state = evaluateSealedEvents(state, context(AT(15, 30)));
+    expect(state.budget?.used.interrupts).toBe(1);
+    expect(state.questRuntimes.iq1?.state).toBe('offered');
+  });
+
+  it('are not spent by a reveal of an interrupt', () => {
+    const plan = planWithInterrupt('i1');
+    plan.contingencies = [
+      {
+        id: 'c-reveal',
+        condition: { type: 'always' },
+        effect: { type: 'reveal', refId: 'i1' },
+      },
+    ];
+    let state = activatePlan(createWorld(NOW), plan, NOW);
+    state = evaluateSealedEvents(state, context(AT(13, 30)));
+    // The quest appeared on the stage. The System has not spoken yet, so the
+    // day's interrupt budget is not spent.
+    expect(state.questRuntimes.iq1).toBeDefined();
+    expect(state.budget?.used.interrupts).toBe(0);
+    expect(state.budget?.used.nudges).toBe(1);
+
+    // The interrupt speaks in its own window, and that is the one interrupt
+    // the day pays for.
+    state = evaluateSealedEvents(state, context(AT(13, 31)));
+    expect(state.budget?.used.interrupts).toBe(1);
+    expect(state.interrupts.find((entry) => entry.id === 'i1')?.state).toBe('shown');
+  });
+
+  it('hold the day back after a decline', () => {
+    let state = activatePlan(createWorld(NOW), planWithTwoInterrupts(), NOW);
+    state = evaluateSealedEvents(state, context(AT(13, 30)));
+    expect(state.interrupts.find((entry) => entry.id === 'i1')?.state).toBe('shown');
+    state = declineInterrupt(state, 'i1', AT(13, 31));
+
+    // The second interrupt's window opens while the user is still saying no.
+    state = evaluateSealedEvents(state, context(AT(15, 30)));
+    expect(state.questRuntimes.iq2).toBeUndefined();
+    expect(state.interrupts.find((entry) => entry.id === 'i2')?.state).toBe('armed');
+
+    // The cooldown is over, and the System may speak again.
+    state = evaluateSealedEvents(state, context(AT(17, 32)));
+    expect(state.questRuntimes.iq2).toBeDefined();
+  });
+});
+
+describe('an interrupt whose quest ran out of time', () => {
+  it('is over, and the takeover stops offering the choice', () => {
+    let state = start();
+    state = evaluateSealedEvents(state, {
+      now: AT(13, 30),
+      scrollMinutes: 0,
+      idleMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    state = acceptInterrupt(state, 'i1', AT(13, 31));
+    const expiresAt = state.questRuntimes.iq1?.expiresAt;
+    expect(expiresAt).toBeDefined();
+
+    state = expireQuests(state, (expiresAt as number) + 1);
+    expect(state.questRuntimes.iq1?.state).toBe('expired');
+    expect(state.interrupts.find((entry) => entry.id === 'i1')?.state).toBe('expired');
+  });
+});
+
+describe('the sealed content that fired', () => {
+  it('is written down with the day', () => {
+    let state = start();
+    state = evaluateSealedEvents(state, {
+      now: AT(13, 30),
+      scrollMinutes: 0,
+      idleMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    const signal = state.signals.find((entry) => entry.type === 'sealed_event_fired');
+    expect(signal).toBeDefined();
+    expect(signal?.payload?.eventId).toBe('i1');
+    expect(signal?.payload?.kind).toBe('interrupt');
+  });
+});
+
+describe('the sealed content of a day that is over', () => {
+  it('does not fire on the next day', () => {
+    // The day was never closed, so the world still holds it and keeps asking
+    // the user to close it. Its interrupts do not cut into the next day: the
+    // System caught the user scrolling today, and a quest from a day that is
+    // over is a quest nobody asked for.
+    let state = start();
+    state = evaluateSealedEvents(state, {
+      now: new Date(2026, 0, 3, 13, 30).getTime(),
+      scrollMinutes: 0,
+      idleMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    expect(state.interrupts.find((entry) => entry.id === 'i1')?.state).toBe('armed');
+    expect(state.questRuntimes.iq1).toBeUndefined();
+  });
+});
+
+describe('the price of a declined interrupt', () => {
+  it('is paid once', () => {
+    // The stakes of a declined interrupt are taken when the user says no.
+    // The close must not take them a second time: the quest of the
+    // interrupt was still waiting on the stage, and a quest nobody did looks
+    // like a quest the user dodged.
+    let state = start();
+    state = {
+      ...state,
+      economy: { ...state.economy, xp: 1000, gold: 500, bankedXp: 1000, bankedGold: 500 },
+    };
+    state = evaluateSealedEvents(state, {
+      now: AT(13, 30),
+      scrollMinutes: 0,
+      idleMinutes: 0,
+      completions: 0,
+      streak: 0,
+    });
+    state = declineInterrupt(state, 'i1', AT(13, 31));
+    const declined = closeDay(state, '2026-01-01', undefined, AT(22, 0));
+
+    // The same day without the interrupt: the same loss from the day's own
+    // quests, and nothing more.
+    const plain = closeDay(
+      {
+        ...start(),
+        economy: { ...state.economy, xp: 1000, gold: 500, bankedXp: 1000, bankedGold: 500 },
+      },
+      '2026-01-01',
+      undefined,
+      AT(22, 0),
+    );
+
+    expect(declined.digest.penalties.xp).toBe(plain.digest.penalties.xp);
+    // The day knows the quest was dodged.
+    expect(declined.state.questRuntimes.iq1?.state).toBe('declined');
   });
 });

@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 import { currencyLine } from '../src/domain/currency';
 import { conditionLabel, deriveSystemLine, systemLineFor } from '../src/domain/lines';
 import type { ContingencyCondition, SealedEvent } from '../src/engine/types';
+import { validPlan } from './fixtures';
 
 function event(condition: ContingencyCondition, systemLine?: string): SealedEvent {
   return {
@@ -43,10 +44,10 @@ describe('the derived line', () => {
       deriveSystemLine(event({ type: 'idle-minutes-after', minutes: 30, after: '09:00' })),
     ).toBe('You have been idle for 30 minutes.');
     expect(deriveSystemLine(event({ type: 'completion-count', count: 3, before: '18:00' }))).toBe(
-      '3 floors are down.',
+      '3 quests are done.',
     );
     expect(deriveSystemLine(event({ type: 'quest-completed', questId: 'q1' }))).toBe(
-      '1 floor is down.',
+      '1 quest is done.',
     );
     expect(deriveSystemLine(event({ type: 'all-quests-done-by', time: '21:00' }))).toBe(
       'The day is done.',
@@ -61,6 +62,32 @@ describe('the derived line', () => {
       'It is close to 21:00.',
     );
   });
+
+  it('names a floor a floor and a quest a quest', () => {
+    // The day is a dungeon and a quest. The line may not call one of them
+    // the other: the System says what happened.
+    const plan = validPlan();
+    const floor = plan.dungeons[0]!.floors[0]!;
+    expect(deriveSystemLine(event({ type: 'quest-completed', questId: floor.id }), undefined, plan)).toBe(
+      '1 floor is down.',
+    );
+    expect(
+      deriveSystemLine(event({ type: 'quest-completed', questId: 'nothing-at-all' }), undefined, plan),
+    ).toBe('1 quest is done.');
+  });
+
+  it('counts floors only when the day is nothing but a dungeon', () => {
+    const plan = validPlan();
+    // The plain plan is a dungeon with two floors.
+    expect(
+      deriveSystemLine(event({ type: 'completion-count', count: 3, before: '18:00' }), undefined, plan),
+    ).toBe('3 floors are down.');
+    // A day with a quest of its own holds both, so the line says quest.
+    const mixed = validPlan({ quests: [validPlan().dungeons[0]!.floors[0]!] });
+    expect(
+      deriveSystemLine(event({ type: 'completion-count', count: 3, before: '18:00' }), undefined, mixed),
+    ).toBe('3 quests are done.');
+  });
 });
 
 describe('the line the takeover opens with', () => {
@@ -71,7 +98,7 @@ describe('the line the takeover opens with', () => {
 
   it('is derived when the plan wrote nothing', () => {
     const written = event({ type: 'quest-completed', questId: 'q1' }, '   ');
-    expect(systemLineFor(written)).toBe('1 floor is down.');
+    expect(systemLineFor(written)).toBe('1 quest is done.');
   });
   it('carries the real number when the phone knows it', () => {
     // The plan wrote the threshold. The phone knows the truth, and the truth

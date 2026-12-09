@@ -653,6 +653,15 @@ the history survives context loss.*
 | B-637 | state/store, app/index | The app could not ask the device again | Fixed |
 | B-638 | state/store | The background flush wrote the world over even when the read had failed | Fixed |
 | B-639 | state/store | The planner settings in memory were not the settings on the device | Fixed |
+| B-640 | engine/world | The cooldown after a declined interrupt was written down and never read | Fixed |
+| B-641 | engine/world | One sealed event could charge the day twice | Fixed |
+| B-642 | engine/world | A reveal of an interrupt charged the interrupt budget and reset the interrupt | Fixed |
+| B-643 | engine/world | An interrupt whose quest ran out of time kept offering the choice | Fixed |
+| B-644 | engine/world | A rewrite took away the card the Space was about to ask | Fixed |
+| B-645 | domain/lines | The System's line called every completion a floor | Fixed |
+| B-646 | engine/validator | A contingency could point at something the engine cannot act on | Fixed |
+| B-647 | engine/world | The sealed content of a day that is over fired on the next day | Fixed |
+| B-648 | engine/world | The sealed content that fired was not written down | Fixed |
 
 ---
 
@@ -15926,3 +15935,190 @@ asked about.
 
 **Verification.** `tests/settings.test.ts` — the rule is checked for a
 write the device took and a write it refused.
+
+## B-640 — The cooldown after a declined interrupt was written down and never read
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The user said no to an interrupt and the System asked again
+minutes later. plan.md 7.3 says the code "applies a cooldown after a
+decline", and the number was written onto the interrupt that was declined —
+but nothing in the engine ever looked at it. The cooldown was a note in the
+world that only the market and the tool layer knew about.
+
+**Root cause.** `declineInterrupt` stored `cooldownUntil`, and the engine's
+interrupt paths read the quiet hours, the override and the clock — but not
+the cooldown.
+
+**Fix.** The cooldown is read where every interrupt is decided, so both the
+window path and the rule path hold the day back while the user is still
+saying no. The world is the only place the number lives.
+
+**Verification.** `tests/sealed.test.ts` — the day holds the second
+interrupt back after a decline and lets it through when the cooldown is
+over.
+
+## B-641 — One sealed event could charge the day twice
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** An interrupt that fired on its own schedule was charged against
+the day's interrupt budget a second time when a contingency rule pointed at
+it later. The day paid for one event twice, and the cap that is there to
+keep the System rare was spent by a single moment.
+
+**Root cause.** The rule path decided whether an event had already been
+delivered from a `Set` that lived for one call, while the record of what the
+world knew lived in the world. The two answers disagreed.
+
+**Fix.** The rule path reads the world's own record: an interrupt that has
+spoken, was declined or ran out is not spoken for again, and the day does
+not pay for it twice.
+
+**Verification.** `tests/sealed.test.ts` — an interrupt that spoke on its
+own schedule is not charged again by the rule that points at it.
+
+## B-642 — A reveal of an interrupt charged the interrupt budget and reset the interrupt
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** A rule that revealed an interrupt charged the day's interrupt
+budget even though the System had not said a word, and it put the interrupt
+back into the "armed" state. A spoken interrupt could therefore speak again
+and charge the day a third time.
+
+**Root cause.** The reveal path and the interrupt path shared one branch,
+and the branch charged the interrupt budget for both. A reveal is content
+appearing, not the System speaking.
+
+**Fix.** The three effects are three paths. A reveal puts the quest on the
+stage and is charged to the nudge budget; only the System speaking is
+charged to the interrupt budget, and only an armed interrupt can speak.
+
+**Verification.** `tests/sealed.test.ts` — a reveal of an interrupt spends
+the nudge budget and not the interrupt one, and the interrupt still speaks
+in its own window.
+
+## B-643 — An interrupt whose quest ran out of time kept offering the choice
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The takeover kept offering Accept and Decline for an interrupt
+whose quest had already run out of time. The taps did nothing: the quest
+was expired and could not be taken. A choice that cannot be taken is a door
+that does not open.
+
+**Root cause.** The interrupt and its quest were two records with two
+lifetimes. The expiry of the quest did not reach the interrupt that brought
+it.
+
+**Fix.** The expiry of a quest closes the interrupt that brought it, whether
+the user took it or not. The takeover then says the truth: too late for
+that one.
+
+**Verification.** `tests/sealed.test.ts` — an interrupt whose quest expires
+is expired with it.
+
+## B-644 — A rewrite took away the card the Space was about to ask
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The Space had a question card ready to ask and a rewrite came.
+The card was silently dropped from the queue, and the user was never asked
+it. The comment in the code said the rewrite was not allowed to take it
+away, and the code did exactly that.
+
+**Root cause.** The queue holds two kinds of card: the day's own cards and
+the sealed ones. The rewrite kept only the sealed ones.
+
+**Fix.** The day's own cards that are waiting stay waiting, and they stay
+in the plan too — a card that is in the queue but not in the plan is a card
+the question screen cannot open.
+
+**Verification.** `tests/sealed.test.ts` — a card the Space was about to ask
+survives a rewrite.
+
+## B-645 — The System's line called every completion a floor
+
+**File:** `src/domain/lines.ts`
+**Status:** Fixed
+
+**Symptom.** The System said "3 floors are down." after three quests were
+cleared. A day that holds a dungeon and a quest of its own has both kinds of
+work, and the line called all of it floors.
+
+**Root cause.** The line was derived from the condition alone. The condition
+knows how many things were finished, not what they were.
+
+**Fix.** The plan is read as well: a completion is called a floor when the
+day is nothing but a dungeon, and a quest otherwise. The line says what
+happened.
+
+**Verification.** `tests/lines.test.ts`, `tests/voice.test.ts`,
+`tests/sealed.test.ts` — the line names a floor a floor and a quest a
+quest.
+
+## B-646 — A contingency could point at something the engine cannot act on
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** A rule that pointed at a quest of the day, or at a card of the
+day, passed the validator. The engine looks a rule up among the sealed
+events, found nothing, and dropped the rule: a rule that looks complete and
+does nothing.
+
+**Root cause.** The validator accepted three kinds of reference while the
+engine acts on one of them. The prompt tells the model to use a sealed
+event id, so the other two were never going to work.
+
+**Fix.** The rule and the content have to fit, and the contract lives in one
+place that the validator and the engine both read: the reference must name
+sealed content, and the effect must be able to act on it.
+
+**Verification.** `tests/validator.test.ts` — a rule that points at a quest
+and a rule whose effect does not fit the content are both refused.
+
+## B-647 — The sealed content of a day that is over fired on the next day
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** A day that was never closed stayed open in the world, and its
+interrupts cut into the next day: the System caught the user scrolling
+today and offered a quest from a day that was over.
+
+**Root cause.** The sealed content was evaluated against the clock but not
+against the day. The window is a time of day, so yesterday's 13:00 window
+was open again today.
+
+**Fix.** The sealed content belongs to the day it was written for. A day
+that is not today has no sealed content to fire.
+
+**Verification.** `tests/sealed.test.ts` — the sealed content of a day that
+is over does not fire on the next day.
+
+## B-648 — The sealed content that fired was not written down
+
+**File:** `src/engine/world.ts`, `src/engine/types.ts`
+**Status:** Fixed
+
+**Symptom.** plan.md 7.3 says the memory is what makes "you have been idle
+for 47 minutes" land. The moment the System spoke was not written down
+anywhere: the day closed with no record that the interrupt had fired, so
+the planner could not read what the day actually looked like.
+
+**Root cause.** The engine had no signal for a sealed event. The signals
+covered the quest lifecycle and the day, and nothing covered the content
+that arrives on its own.
+
+**Fix.** A sealed event that fires writes a signal with the event, its
+kind and the reason, and the day's journal files it with the day.
+
+**Verification.** `tests/sealed.test.ts` — the sealed content that fired is
+written down with the day.

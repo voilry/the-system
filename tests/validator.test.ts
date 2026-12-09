@@ -320,6 +320,35 @@ describe('validatePlan', () => {
     expect(result.ok).toBe(false);
   });
 
+  it('refuses a contingency that points at something else than sealed content', () => {
+    // The engine runs a rule against the sealed content, and nothing else.
+    // A rule that points at a quest of the day looks complete and does
+    // nothing at all, so the night is told about it.
+    const plan = validPlan();
+    plan.contingencies.push({
+      id: 'r1',
+      condition: { type: 'always' },
+      effect: { type: 'fire-question', refId: 'f1' },
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'contingencies.r1.effect.refId')).toBe(true);
+  });
+
+  it('refuses a contingency whose effect does not fit the content', () => {
+    // The System cannot speak at a question card, and a card cannot be put
+    // in front of the user at a hidden quest.
+    const plan = validPlan();
+    plan.contingencies.push({
+      id: 'r1',
+      condition: { type: 'always' },
+      effect: { type: 'fire-interrupt', refId: 's-question' },
+    });
+    const result = validatePlan(plan, context);
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.path === 'contingencies.r1.effect.refId')).toBe(true);
+  });
+
   it('rejects a broken clock inside a contingency', () => {
     const plan = validPlan();
     plan.contingencies.push({

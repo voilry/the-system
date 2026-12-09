@@ -27,6 +27,7 @@ import { applyCopyRules } from './copy';
 import { effortCapMinutes } from './overrides';
 import { rankIndex } from './economy';
 import { isClock, isDateKey } from './timers';
+import { effectCanActOn } from './types';
 import type {
   ContingencyCondition,
   IntensityMode,
@@ -1101,16 +1102,26 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
   /* ---------------- contingencies ---------------- */
 
   for (const rule of plan.contingencies) {
-    // Every contingency effect carries a reference to something in the plan.
+    // Every contingency effect carries a reference to the sealed event it
+    // acts on. The engine runs a rule against the sealed content, and
+    // nothing else: a rule that points at a quest or at a card of the day
+    // looks complete and does nothing at all.
     const effectRef = rule.effect.refId;
-    const known =
-      plan.sealed.some((event) => event.id === effectRef) ||
-      quests.some((quest) => quest.id === effectRef) ||
-      plan.questionCards.some((card) => card.id === effectRef);
-    if (!known) {
+    const event = plan.sealed.find((entry) => entry.id === effectRef);
+    if (!event) {
       issues.push({
         path: `contingencies.${rule.id}.effect.refId`,
-        message: 'Contingency points at something that does not exist in this plan',
+        message:
+          'A contingency points at sealed content that does not exist in this plan',
+        severity: 'error',
+      });
+    } else if (!effectCanActOn(rule.effect.type, event)) {
+      // The effect and the content have to fit. A rule that makes the System
+      // speak at a question card, or that puts a card in front of the user
+      // at a hidden quest, is a rule the engine drops on the floor.
+      issues.push({
+        path: `contingencies.${rule.id}.effect.refId`,
+        message: `A contingency of type "${rule.effect.type}" cannot act on sealed content of kind "${event.kind}"`,
         severity: 'error',
       });
     }

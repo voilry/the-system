@@ -71,7 +71,7 @@ import {
   weekKey,
   weekKeyOf,
 } from './timers';
-import { MODE_LOCK_DAYS } from './types';
+import { effectCanActOn, MODE_LOCK_DAYS } from './types';
 import type {
   AwakeningOutput,
   ClassEntry,
@@ -1552,6 +1552,14 @@ function collapseDungeons(
  * The stakes are paid, unless an override voids them or the run was the
  * two-minute version, which is a fallback and not a bet.
  */
+/**
+ * Expire a quest whose timer has run out.
+ *
+ * An interrupt that brought the quest is the same moment: the System asked
+ * for something and the time for it is gone, so the interrupt is over too.
+ * The takeover kept offering the choice after the clock had run out, and a
+ * choice that cannot be taken is a door that does not open.
+ */
 export function expireQuest(state: WorldState, questId: string, now: number): WorldState {
   const runtime = state.questRuntimes[questId];
   if (!runtime) return state;
@@ -1569,8 +1577,29 @@ export function expireQuest(state: WorldState, questId: string, now: number): Wo
       ...state.questRuntimes,
       [questId]: { ...runtime, state: next.state },
     },
+    interrupts: closeInterruptFor(state.interrupts, questId),
   };
   return emit(updated, 'quest_expired', 'timer ran out', now, { questId });
+}
+
+/**
+ * The interrupt that brought a quest, marked as over.
+ *
+ * The interrupt and its quest are one moment. When the quest is over, the
+ * interrupt is over too — whether the user took it or not. The takeover
+ * kept offering the choice after the clock had run out, and a choice that
+ * cannot be taken is a door that does not open.
+ */
+function closeInterruptFor(
+  interrupts: InterruptRuntime[],
+  questId: string,
+): InterruptRuntime[] {
+  return interrupts.map((interrupt) =>
+    interrupt.questId === questId &&
+      (interrupt.state === 'shown' || interrupt.state === 'accepted')
+      ? { ...interrupt, state: 'expired' }
+      : interrupt,
+  );
 }
 
 /**
@@ -1607,6 +1636,10 @@ export function expireQuests(state: WorldState, now: number): WorldState {
 
   let economy = state.economy;
   const questRuntimes = { ...state.questRuntimes };
+  // The quests that ran out. An interrupt that brought one of them is over
+  // as well: the takeover kept offering the choice after the clock had run
+  // out, and a choice that cannot be taken is a door that does not open.
+  const expired: string[] = [];
   let changed = false;
 
   for (const quest of dayQuests(state, plan)) {
@@ -1621,12 +1654,18 @@ export function expireQuests(state: WorldState, now: number): WorldState {
     if (!transition.ok) continue;
 
     questRuntimes[quest.id] = { ...runtime, state: transition.state };
+    expired.push(quest.id);
     changed = true;
     economy = expiryPenalty(state, economy, quest, runtime, now);
   }
 
   if (!changed) return state;
-  const updated = { ...state, economy, questRuntimes };
+  const updated = {
+    ...state,
+    economy,
+    questRuntimes,
+    interrupts: expired.reduce(closeInterruptFor, state.interrupts),
+  };
   return emit(updated, 'quest_expired', 'timer ran out', now);
 }
 
@@ -1714,11 +1753,33 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
   if (!plan) return state;
 
   const now = context.now;
+  /**
+   * The sealed content belongs to the day it was written for.
+   *
+   * A day that was never closed stays open, and the world keeps asking the
+   * user to close it. Its interrupts do not cut into the next day: the
+   * System caught the user scrolling today, and a quest from a day that is
+   * over is a quest nobody asked for.
+   */
+  if (plan.date !== dateKey(new Date(now))) return state;
+
   const local = new Date(now);
   const currentMinutes = local.getHours() * 60 + local.getMinutes();
   const quiet = isQuietTime(local);
   // plan.md 14.2: the System respects the user's override.
   const override = overrideRules(state.settings.override);
+
+  /**
+   * plan.md 7.3 — the cooldown after a decline.
+   *
+   * The System does not ask again while the user is still saying no. The
+   * number was written on the interrupt that was declined, and nothing read
+   * it: the cooldown was a note in the world that the engine never looked
+   * at, so the System kept speaking the moment the user said no.
+   */
+  const coolingDown = state.interrupts.some(
+    (entry) => entry.cooldownUntil !== undefined && entry.cooldownUntil > now,
+  );
 
   /**
    * An interrupt may fire only if the night allows it and the override does
@@ -1733,6 +1794,7 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
   const interruptsAllowed = (): boolean => {
     if (quiet) return false;
     if (override.suppressInterrupts) return false;
+    if (coolingDown) return false;
     if (override.interruptNotBefore !== undefined && currentMinutes < override.interruptNotBefore) {
       return false;
     }
@@ -1776,6 +1838,43 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
 
   const inWindow = (event: Plan['sealed'][number]): boolean => windowOpen(event.window, now);
 
+  /**
+   * Put the quest of an event on the stage.
+   *
+   * The quest is delivered once. A quest that is already on the stage has
+   * been delivered, and the work the user has already done on it is never
+   * thrown away.
+   */
+  const deliverQuest = (questId: string): boolean => {
+    if (questRuntimes[questId]) return false;
+    questRuntimes[questId] = {
+      questId,
+      state: 'offered',
+      pausedMinutes: 0,
+      sealed: true,
+    };
+    changed = true;
+    return true;
+  };
+
+  /**
+   * The sealed content that fired, so the day is written down as it was.
+   *
+   * plan.md 7.3: "Context makes it eerie in a good way. 'You have been idle
+   * for 47 minutes' lands harder than any generic reminder, and the memory
+   * is what makes it possible." The memory can only hold the context if the
+   * moment the System spoke is written down with it.
+   */
+  const firedEvents: Array<{ id: string; kind: string; condition: string; reason: string }> = [];
+  const noteFired = (event: Plan['sealed'][number], reason: string): void => {
+    firedEvents.push({
+      id: event.id,
+      kind: event.kind,
+      condition: event.condition?.type ?? 'window',
+      reason,
+    });
+  };
+
   // Contingency rules fire at most once per day.
   const firedRules = new Set<string>();
   for (const rule of plan.contingencies) {
@@ -1786,48 +1885,59 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
     // A rule that points at nothing never fires. It stays armed so a later
     // pass can still pick it up if the plan is amended.
     if (!event) continue;
+    // The effect and the content have to fit. The validator says the same
+    // before the plan is written down, so the engine and the night never
+    // disagree about what a rule can do.
+    if (!effectCanActOn(rule.effect.type, event)) continue;
     if (revealed.has(event.id)) continue;
 
     // The quest and the question are two independent payloads. A reveal rule
     // that points at an event carrying both must deliver both.
     let fired = false;
 
-    if (rule.effect.type === 'fire-interrupt' || rule.effect.type === 'reveal') {
-      // An interrupt is the System speaking out of turn. A sealed bonus
-      // quest is content the plan already promised. The override knows the
-      // difference.
-      const blocked =
-        event.kind === 'interrupt' ? !interruptsAllowed() : !hiddenQuestsAllowed();
-      if (event.quest && !blocked) {
-        // The day spends its budget when the content is really delivered.
-        // An interrupt spends the interrupt budget, a hidden quest the nudge
-        // budget. A budget that is spent stays spent.
-        const charged = event.kind === 'interrupt' ? spend('interrupts') : spend('nudges');
-        if (charged) {
-          // A quest that is already on the stage keeps its place. A rule
-          // must never throw away the work the user has already done.
-          if (!questRuntimes[event.quest.id]) {
-            questRuntimes[event.quest.id] = {
-              questId: event.quest.id,
-              state: 'offered',
-              pausedMinutes: 0,
-              sealed: true,
-            };
-            changed = true;
-          }
+    /**
+     * The System speaks now, at the moment the condition held.
+     *
+     * The interrupt is spoken by a record the world keeps, and a record that
+     * has already spoken does not speak twice. A rule that points at an
+     * event the world does not know cannot speak at all, and the day does
+     * not pay for a word nobody hears.
+     */
+    if (rule.effect.type === 'fire-interrupt') {
+      if (event.kind === 'interrupt' && event.quest && interruptsAllowed()) {
+        const index = interrupts.findIndex((interrupt) => interrupt.id === event.id);
+        const current = index >= 0 ? interrupts[index] : undefined;
+        // An armed interrupt has not spoken yet. One that has spoken, was
+        // declined or ran out has already been charged against the day, and
+        // the rule does not get to speak for it a second time.
+        if (current && current.state === 'armed' && spend('interrupts')) {
+          interrupts[index] = { ...current, state: 'shown', firedAt: now };
+          changed = true;
+          deliverQuest(event.quest.id);
           fired = true;
-          const index = interrupts.findIndex((interrupt) => interrupt.id === event.id);
-          const current = index >= 0 ? interrupts[index] : undefined;
-          if (index >= 0 && current) {
-            // A rule that fires the interrupt shows it now: the condition was
-            // met, so the System speaks. A rule that only reveals the content
-            // leaves the interrupt armed for its own window.
-            interrupts[index] =
-              rule.effect.type === 'fire-interrupt'
-                ? { ...current, state: 'shown', firedAt: now }
-                : { ...current, state: 'armed' };
-            changed = true;
-          }
+          noteFired(event, 'the System spoke');
+        }
+      }
+    }
+
+    /**
+     * The content appears on the stage.
+     *
+     * A hidden quest joins the day and costs the day a nudge. An interrupt
+     * that is revealed early puts its quest on the stage and leaves the
+     * interrupt armed for its own window: the System has not spoken yet, so
+     * the day's interrupt budget is not spent on it. The two budgets count
+     * two different things, and neither is charged twice for one event.
+     */
+    if (rule.effect.type === 'reveal') {
+      if (event.quest && (event.kind === 'hidden-quest' || event.kind === 'interrupt') && hiddenQuestsAllowed()) {
+        // A quest that is already on the stage has been delivered. The
+        // event is looked at again on every tick, and the day must not pay
+        // for the same quest twice.
+        if (!questRuntimes[event.quest.id] && spend('nudges')) {
+          deliverQuest(event.quest.id);
+          fired = true;
+          noteFired(event, 'a sealed quest appeared');
         }
       }
     }
@@ -1841,6 +1951,7 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
             questionQueue.push(event.question.id);
             changed = true;
             fired = true;
+            noteFired(event, 'a card was put in front of the user');
           }
         }
       }
@@ -1865,21 +1976,16 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
       // question as well, and the question has its own rule.
       if (interruptsAllowed()) {
         const index = interrupts.findIndex((interrupt) => interrupt.id === event.id);
+        // An interrupt that has already spoken does not speak twice, and the
+        // day is not charged for it again.
         if (index >= 0 && interrupts[index]?.state === 'armed' && spend('interrupts')) {
           interrupts[index] = { ...interrupts[index], state: 'shown', firedAt: now };
           changed = true;
           // A quest that is already on the stage keeps its place: the work
           // the user has done on it is never thrown away.
-          if (!questRuntimes[event.quest.id]) {
-            questRuntimes[event.quest.id] = {
-              questId: event.quest.id,
-              state: 'offered',
-              pausedMinutes: 0,
-              sealed: true,
-            };
-            changed = true;
-          }
+          deliverQuest(event.quest.id);
           revealed.add(event.id);
+          noteFired(event, 'the System spoke');
         }
       }
     }
@@ -1892,14 +1998,9 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
       // for the same quest twice.
       const known = Boolean(questRuntimes[event.quest.id]);
       if (!known && hiddenQuestsAllowed() && spend('nudges')) {
-        questRuntimes[event.quest.id] = {
-          questId: event.quest.id,
-          state: 'offered',
-          pausedMinutes: 0,
-          sealed: true,
-        };
-        changed = true;
+        deliverQuest(event.quest.id);
         revealed.add(event.id);
+        noteFired(event, 'a sealed quest appeared');
       }
     }
 
@@ -1912,6 +2013,7 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
           questionQueue.push(event.question.id);
           changed = true;
           revealed.add(event.id);
+          noteFired(event, 'a card was put in front of the user');
         }
       }
     }
@@ -1943,7 +2045,17 @@ export function evaluateSealedEvents(state: WorldState, context: EventContext): 
   if (spent) {
     updated.budget = { date: plan.date, used: budget };
   }
-  return updated;
+  // The sealed content that fired is written down with the day, so the next
+  // night reads what the day actually looked like.
+  let result = updated;
+  for (const event of firedEvents) {
+    result = emit(result, 'sealed_event_fired', event.reason, now, {
+      eventId: event.id,
+      kind: event.kind,
+      condition: event.condition,
+    });
+  }
+  return result;
 }
 
 /**
@@ -2143,9 +2255,19 @@ export function amendPlan(
   // The question cards the day already put in front of the user are spent.
   // A card still waiting in the queue is kept: the user is going to see it,
   // and the rewrite is not allowed to take it away.
+  //
+  // The queue holds two kinds of card: the day's own cards and the sealed
+  // ones. The rewrite used to keep only the sealed ones, so the card the
+  // Space was about to ask was silently taken away by a rewrite that had
+  // nothing to do with it.
   const shown = shownQuestions(state, current.date);
-  const keptQueue = state.questionQueue.filter((id) =>
-    current.sealed.some((event) => event.question?.id === id),
+  const keptOwnCards = current.questionCards.filter((card) =>
+    state.questionQueue.includes(card.id),
+  );
+  const keptQueue = state.questionQueue.filter(
+    (id) =>
+      keptOwnCards.some((card) => card.id === id) ||
+      current.sealed.some((event) => event.question?.id === id),
   );
   /**
    * The cards the rewrite brought.
@@ -2153,11 +2275,15 @@ export function amendPlan(
    * A card the user already skipped is never asked again, and a card that
    * was answered is not asked again either. The rewrite may bring the same
    * card the day already had — the model was asked to rewrite the day, not
-   * to invent a new one — and a skipped card must stay skipped.
+   * to invent a new one — and a skipped card must stay skipped. A card that
+   * is already waiting keeps the one the day promised.
    */
   const answeredCards = new Set(state.questionAnswers.map((answer) => answer.cardId));
   const freshCards = rewritten.questionCards.filter(
-    (card) => !state.questionSkips.includes(card.id) && !answeredCards.has(card.id),
+    (card) =>
+      !state.questionSkips.includes(card.id) &&
+      !answeredCards.has(card.id) &&
+      !keptQueue.includes(card.id),
   );
   const room = Math.max(0, DAY_BUDGET_LIMITS.questions - shown - keptQueue.length);
   const cards = freshCards.slice(0, room);
@@ -2197,8 +2323,11 @@ export function amendPlan(
     // The sealed content of the day stands: what already fired stays fired,
     // and the rewrite may only add to it while the budget allows.
     sealed: merged,
-    // The cards the rewrite brought, within the day's question budget.
-    questionCards: cards,
+    // The cards the rewrite brought, within the day's question budget, and
+    // the cards the day was already going to ask. A card that is still
+    // waiting has to stay in the plan too, or the question screen opens on
+    // a card nobody can read.
+    questionCards: [...keptOwnCards, ...cards],
     // The old rules are spent. The new plan brings its own.
     contingencies: rewritten.contingencies,
     // The day says when it changed.

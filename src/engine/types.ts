@@ -201,6 +201,34 @@ export type ContingencyEffect =
   | { type: 'fire-interrupt'; refId: string }
   | { type: 'fire-question'; refId: string };
 
+/**
+ * Can this effect act on this sealed event?
+ *
+ * The engine runs a contingency rule against the sealed content, and the
+ * validator checks the same contract before the plan is written down. The
+ * two read the same rule here, so a rule cannot be accepted by one and
+ * dropped by the other: a rule that makes the System speak at a card, or
+ * that puts a card in front of the user at a hidden quest, never fires.
+ */
+export function effectCanActOn(
+  type: ContingencyEffect['type'],
+  event: SealedEvent,
+): boolean {
+  switch (type) {
+    case 'fire-interrupt':
+      // The System speaks about a quest, and only an interrupt carries one.
+      return event.kind === 'interrupt' && event.quest !== undefined;
+    case 'fire-question':
+      return event.question !== undefined;
+    case 'reveal':
+      // The content appears: a quest joins the day, or a card is put in
+      // front of the user.
+      return event.quest !== undefined || event.question !== undefined;
+    default:
+      return false;
+  }
+}
+
 export interface ContingencyRule {
   id: string;
   condition: ContingencyCondition;
@@ -569,7 +597,8 @@ export type SignalType =
   | 'question_answered'
   | 'user_override_set'
   | 'day_amended'
-  | 'class_change_refused';
+  | 'class_change_refused'
+  | 'sealed_event_fired';
 
 export interface Signal {
   type: SignalType;

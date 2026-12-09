@@ -44,17 +44,17 @@ export default function InterruptScreen(): React.ReactElement {
   // The interrupt belongs to a day. With a two-day plan book, the newest
   // plan is not necessarily the one that fired it, so the event is looked
   // for in every plan the world holds.
+  const plan = useMemo(() => planForSealedEvent(state, interruptId), [state, interruptId]);
   const event = useMemo(() => {
-    const plan = planForSealedEvent(state, interruptId);
     return plan?.sealed.find((entry) => entry.id === interruptId);
-  }, [state, interruptId]);
+  }, [plan, interruptId]);
   const quest = event?.quest;
   // design.md 15.4 — the System line carries a fact. The plan writes it;
   // code derives it from the condition when the plan did not.
   // The usage facts belong to one day, so a stale reading cannot put
   // yesterday's minutes in today's line.
   const facts = usageFactsFor(state, dateKey(new Date()));
-  const systemLine = systemLineFor(event, facts);
+  const systemLine = systemLineFor(event, facts, plan);
 
   const ripple = useSharedValue(0);
 
