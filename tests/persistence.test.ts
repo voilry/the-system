@@ -19,6 +19,7 @@ const devices = vi.hoisted(() => ({
   secureBroken: false,
   ordinaryBroken: false,
   ordinaryReadBroken: false,
+  memoryBroken: false,
 }));
 
 vi.mock('@react-native-async-storage/async-storage', () => ({
@@ -29,6 +30,7 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
     }),
     setItem: vi.fn(async (key: string, value: string) => {
       if (devices.ordinaryBroken) throw new Error('the storage is full');
+      if (devices.memoryBroken && key.endsWith('/memory/v1')) throw new Error('the storage is full');
       devices.ordinary.set(key, value);
     }),
     removeItem: vi.fn(async (key: string) => {
@@ -395,6 +397,7 @@ describe('the write to the device', () => {
   beforeEach(() => {
     devices.ordinary.clear();
     devices.ordinaryBroken = false;
+    devices.memoryBroken = false;
   });
 
   it('says when the device took the write', async () => {
@@ -408,6 +411,20 @@ describe('the write to the device', () => {
     devices.ordinaryBroken = true;
     const ok = await saveWorld(createWorld(new Date(2026, 0, 1, 7, 0).getTime()), createMemoryFiles(0));
     expect(ok).toBe(false);
+  });
+
+  it('keeps the world when the mirror would not go down', async () => {
+    // The world is the truth and the memory is its mirror. A mirror the
+    // device would not take must not cost the user the days they cleared.
+    devices.memoryBroken = true;
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
+    const ok = await saveWorld(world, createMemoryFiles(0));
+    expect(ok).toBe(false);
+    // The world is down. The app says the save failed, but the days are
+    // still there when the app opens again.
+    const loaded = await loadWorld();
+    expect(loaded.status).toBe('ok');
+    expect(loaded.bundle?.world.economy.level).toBe(world.economy.level);
   });
 });
 

@@ -63,7 +63,7 @@ source of release-day failures.
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries `--noUnusedLocals --noUnusedParameters`, so CI and the local machine ask the same question. |
-| Engine | `npm test` | 1430 tests, 73 files, all passing. |
+| Engine | `npm test` | 1446 tests, 73 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. **Not re-run on the current machine** — a Metro bundle is memory-hungry and this box has four gigabytes; the check belongs on GitHub. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
@@ -198,6 +198,15 @@ the standalone quest and a dungeon the validator accepts, the seven rules the
 validator enforces are taught, the three calls share one persona block, and
 the review and the Awakening forbid prose. All of it is TypeScript, and the
 next prebuild produces the same native project as the last one.
+
+**Pass 58 did not touch the native project either.** It is the memory: the
+files on the device, the tool layer, the journal that writes them and the
+store that keeps them. The tool layer's cooldown means the world's decline
+cooldown now, a note is filed inside a section of its file, the world goes
+down before the mirror does, the core files are written out of the code that
+owns them, a full file never cuts the user's own words, and the prompt says
+how the gated acts happen. All of it is TypeScript, and the next prebuild
+produces the same native project as the last one.
 
 ---
 

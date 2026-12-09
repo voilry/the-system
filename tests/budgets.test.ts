@@ -321,7 +321,7 @@ describe('the gated tool tier', () => {
         maxMidDayWakes: DAY_BUDGET_LIMITS.midDayWakes,
       },
       readPaths: new Set<string>(),
-      interruptCooldowns: {},
+      fired: {},
       live: {
         spent: () => used,
         limits: () => DAY_BUDGET_LIMITS,
@@ -352,7 +352,7 @@ describe('the gated tool tier', () => {
         maxMidDayWakes: DAY_BUDGET_LIMITS.midDayWakes,
       },
       readPaths: new Set<string>(),
-      interruptCooldowns: {},
+      fired: {},
       live: {
         spent: () => used,
         limits: () => DAY_BUDGET_LIMITS,
@@ -364,6 +364,53 @@ describe('the gated tool tier', () => {
     const result = tools.fireInterrupt('i1', NOW);
     expect(result.ok).toBe(false);
     expect(result.reason).toBe('budget');
+  });
+
+  it('spends the same ledger the engine spends', () => {
+    // The tool layer and the stage share one ledger, so a gated call can
+    // never approve something the engine would refuse. The two have to stop
+    // at the same place.
+    let used = NO_BUDGET_USE;
+    const tools = new MemoryTools({
+      files: [],
+      budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
+      limits: {
+        maxNudges: DAY_BUDGET_LIMITS.nudges,
+        maxInterrupts: DAY_BUDGET_LIMITS.interrupts,
+        maxQuestions: DAY_BUDGET_LIMITS.questions,
+        maxMidDayWakes: DAY_BUDGET_LIMITS.midDayWakes,
+      },
+      readPaths: new Set<string>(),
+      fired: {},
+      live: {
+        spent: () => used,
+        limits: () => DAY_BUDGET_LIMITS,
+        spend: (kind) => {
+          if (budgetLeft(used, kind) <= 0) return false;
+          used = spendBudget(used, kind);
+          return true;
+        },
+        cooldownUntil: () => undefined,
+      },
+    });
+
+    const acts: Array<[string, (n: number) => boolean, (key: keyof typeof DAY_BUDGET_LIMITS) => void]> = [
+      ['nudges', (n) => tools.revealHiddenQuest(`q${n}`).ok, (key) => used = spendBudget(used, key)],
+      ['questions', (n) => tools.askQuestion(`c${n}`).ok, (key) => used = spendBudget(used, key)],
+      ['interrupts', (n) => tools.fireInterrupt(`i${n}`, NOW).ok, (key) => used = spendBudget(used, key)],
+      ['midDayWakes', (n) => tools.requestMidDayWake(`why ${n}`).ok, (key) => used = spendBudget(used, key)],
+    ];
+
+    for (const [kind, act] of acts) {
+      const key = kind as keyof typeof DAY_BUDGET_LIMITS;
+      for (let i = 0; i < DAY_BUDGET_LIMITS[key]; i += 1) {
+        expect(act(i)).toBe(true);
+      }
+      // The day is spent. The next call is refused, and the engine's ledger
+      // says the same thing.
+      expect(act(DAY_BUDGET_LIMITS[key])).toBe(false);
+      expect(budgetLeft(used, key)).toBe(0);
+    }
   });
 });
 

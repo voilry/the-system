@@ -188,6 +188,16 @@ describe('the tool contract', () => {
     );
   });
 
+  it('says how the gated acts happen', () => {
+    // The gated acts are not calls the model makes at runtime: the app
+    // issues them from the sealed content the model wrote into the plan.
+    // The prompt used to say "budgets and cooldowns apply" and left the
+    // model to imagine a tool call it could not make.
+    expect(FROZEN_SYSTEM_PROMPT).toContain(
+      'The app issues these from the sealed content you write into the plan',
+    );
+  });
+
   it('does not promise a read of a file no tool asks for', () => {
     expect(FROZEN_SYSTEM_PROMPT).not.toContain('prior read of the world bible');
   });

@@ -188,9 +188,11 @@ export function trimSection(
   const kept = content.slice(Math.max(0, content.length - keepLast));
 
   // The line count is not the whole story: one long line can fill a file on
-  // its own, so the oldest lines are dropped until the file fits.
+  // its own, so the oldest lines are dropped until the file fits. The last
+  // line goes too when it does not fit on its own: a section that keeps one
+  // line it cannot hold is a section that never gives its room back.
   if (maxBytes !== undefined) {
-    while (kept.length > 1) {
+    while (kept.length > 0) {
       const size = byteSize([...before, '', ...kept].join('\n'));
       if (size <= maxBytes) break;
       kept.shift();

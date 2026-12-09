@@ -11,20 +11,22 @@
 
 import {
   DAY_BUDGET_LIMITS,
-  INTERRUPT_RULES,
   type BudgetKind,
   type LiveBudget,
 } from '../engine/budgets';
 import {
   appendToFile,
+  appendToSection,
   budgetFor,
   byteSize,
+  firstSection,
   isCoreFile,
   isMemoryPath,
   listSections,
   makeFile,
   patchSection,
   readSection,
+  sectionContent,
   type MemoryFile,
 } from './files';
 import { generateMap } from './map';
@@ -83,7 +85,7 @@ export interface ToolResult {
   output?: string;
   error?: string;
   /** Set when the tool was rejected by a budget, cap or cooldown. */
-  reason?: 'budget' | 'cooldown' | 'permission' | 'not-read' | 'bounds';
+  reason?: 'budget' | 'cooldown' | 'duplicate' | 'permission' | 'not-read' | 'bounds';
 }
 
 export interface ToolBudgets {
@@ -112,6 +114,25 @@ export const TOOL_LIMITS: ToolLimits = {
 export const STATS_FILE = 'world/stats.md';
 export const CODEX_FILE = 'world/codex.md';
 
+/**
+ * A tool layer over a set of files.
+ *
+ * The layer needs a ledger, a set of limits and a record of what has been
+ * read. Every caller wants the same empty ones, and the journal wrote the
+ * same five lines eight times. The ledger a run starts with is empty: the
+ * budgets of a day are the engine's, and the reads are the run's own.
+ */
+export function memoryTools(files: MemoryFile[], live?: LiveBudget): MemoryTools {
+  return new MemoryTools({
+    files,
+    budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
+    limits: TOOL_LIMITS,
+    readPaths: new Set<string>(),
+    fired: {},
+    ...(live ? { live } : {}),
+  });
+}
+
 /** Which counter of the run each budget reads. */
 const BUDGET_COUNTER: Record<BudgetKind, keyof ToolBudgets> = {
   nudges: 'nudgesUsed',
@@ -134,8 +155,16 @@ export interface ToolState {
   limits: ToolLimits;
   /** Paths the AI has read this run. Key decisions require a prior read. */
   readPaths: Set<string>;
-  /** Interrupt cooldowns, epoch ms. */
-  interruptCooldowns: Record<string, number>;
+  /**
+   * The interrupts this run has already fired, epoch ms.
+   *
+   * The world's cooldown is the decline cooldown: the user said no, and the
+   * System does not ask again until it passes. Firing an interrupt is not a
+   * decline, so firing does not start one. This ledger is a different
+   * thing — it is what this run has already spent — and it is here so the
+   * same interrupt cannot be fired twice out of one budget.
+   */
+  fired: Record<string, number>;
   /**
    * The live day, when the tools act on it.
    *
@@ -176,17 +205,31 @@ export class MemoryTools {
       return ok(file.body);
     }
     const body = readSection(file, section);
-    if (!body) {
+    if (body === undefined) {
       const sections = listSections(file).join(', ');
       return fail(`No section "${section}" in ${path}. Sections: ${sections}`);
     }
     // The read happened, so the path counts as read.
     this.state.readPaths.add(path);
+    // A section that is there and holds nothing is not a section that is
+    // missing. The seeded files are full of empty sections — the profile
+    // has eight — and a model told they do not exist writes a second copy
+    // of the heading.
+    if (sectionContent(file, section)?.length === 0) {
+      return ok(`The section "${section}" in ${path} is empty.`);
+    }
     return ok(body);
   }
 
-  /** Write notes to self. */
-  writeNote(path: string, body: string): ToolResult {
+  /**
+   * Write notes to self.
+   *
+   * The line goes into a section of the file. A file with more than one
+   * section has a last one, and a line appended to the end of the body
+   * lands inside it: a note about the user's goals ends up under the
+   * schedule of their day, where a section read cannot find it.
+   */
+  writeNote(path: string, body: string, section?: string): ToolResult {
     if (!isMemoryPath(path)) return fail(`"${path}" is not a memory file`, 'permission');
     if (isCoreFile(path)) return fail('core/ is read-only', 'permission');
     const file = this.state.files.find((entry) => entry.path === path);
@@ -195,6 +238,15 @@ export class MemoryTools {
       if (created.size > budgetFor(path)) return fail(`${path} exceeds its size budget`, 'bounds');
       this.state.files = [...this.state.files, created];
       return ok(`Created ${path}`);
+    }
+    // The named section, or the first one. A file with no section at all
+    // holds flat notes, and the line goes to the end of it.
+    const target = section ?? firstSection(file);
+    if (target !== undefined) {
+      const result = appendToSection(file, target, body);
+      if (!result.ok) return fail(result.error, 'bounds');
+      this.replaceFile(path, result.body);
+      return ok(`Updated ${path} > ${target}`);
     }
     const result = appendToFile(file, body);
     if (!result.ok) return fail(result.error, 'bounds');
@@ -281,25 +333,30 @@ export class MemoryTools {
   /**
    * Fire an interrupt. Budgets and cooldowns apply.
    *
-   * With a live day the engine owns the cooldown: the interrupt carries it
-   * and the world holds it, so the tool layer asks the world rather than
-   * keeping a second copy. Without one the run keeps its own ledger, and
-   * the ledger has to remember the cooldown it just handed out — otherwise
-   * the same interrupt can be fired again the moment the budget allows.
+   * The cooldown is the decline cooldown. The user said no, and the System
+   * does not ask again until it passes: the world holds that moment, and
+   * the tool layer asks the world rather than keeping a second copy. The
+   * number of minutes is the interrupt's own, written by the plan.
+   *
+   * Firing is not a decline. The tool used to hand out a cooldown of its
+   * own when it fired, so an interrupt that had merely spoken silenced the
+   * System for four hours — the opposite of what the user asked for.
+   *
+   * What the run remembers is what it has already fired, so one interrupt
+   * cannot be spoken twice out of one budget.
    */
-  fireInterrupt(interruptId: string, now: number, cooldownMinutes?: number): ToolResult {
-    const live = this.state.live;
-    const cooldownUntil = live
-      ? (live.cooldownUntil(interruptId) ?? this.state.interruptCooldowns[interruptId])
-      : this.state.interruptCooldowns[interruptId];
-    if (cooldownUntil !== undefined && now < cooldownUntil) {
+  fireInterrupt(interruptId: string, now: number): ToolResult {
+    const cooling = this.state.live?.cooldownUntil(interruptId);
+    if (cooling !== undefined && now < cooling) {
       return fail('This interrupt is still cooling down', 'cooldown');
+    }
+    if (this.state.fired[interruptId] !== undefined) {
+      return fail(`Interrupt ${interruptId} has already fired`, 'duplicate');
     }
     if (!this.spend('interrupts')) {
       return fail('Interrupt budget spent for today', 'budget');
     }
-    const minutes = Math.max(0, cooldownMinutes ?? INTERRUPT_RULES.declineCooldownMinutes);
-    this.state.interruptCooldowns[interruptId] = now + minutes * 60_000;
+    this.state.fired[interruptId] = now;
     return ok(`Interrupt ${interruptId} fired`);
   }
 

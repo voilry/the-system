@@ -14,6 +14,7 @@
  */
 
 import type { LiveBudget } from '../engine/budgets';
+import { INTERRUPT_RULES } from '../engine/budgets';
 import { countNoun } from '../engine/copy';
 import { answerTopic } from '../engine/questions';
 import type { DayDigest, Plan, Signal } from '../engine/types';
@@ -24,16 +25,16 @@ import {
   trimSection,
 } from './compact';
 import { appendToSection, budgetFor, byteSize, type MemoryFile } from './files';
-import { MemoryTools, TOOL_LIMITS } from './tools';
+import { memoryTools, type MemoryTools } from './tools';
 
 /**
  * The tool budgets are the engine's budgets.
  *
  * plan.md 13: the budgets are frozen and code-owned. They live in one place,
  * `DAY_BUDGET_LIMITS`, so the tool layer and the engine can never disagree
- * about how many interrupts a day is allowed.
+ * about how many interrupts a day is allowed. The tool layer reads them
+ * through `TOOL_LIMITS`; the journal never spends one.
  */
-const LIMITS = TOOL_LIMITS;
 
 /** The plan's own reason, for the decision log. */
 function decisionLine(digest: DayDigest, decision?: string): string | undefined {
@@ -139,14 +140,7 @@ export function journalWorld(
     live?: LiveBudget;
   },
 ): MemoryFile[] {
-  const tools = new MemoryTools({
-    files,
-    budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
-    limits: LIMITS,
-    readPaths: new Set<string>(),
-    interruptCooldowns: {},
-    ...(input.live ? { live: input.live } : {}),
-  });
+  const tools = memoryTools(files, input.live);
 
   const schedule = [
     '## schedule',
@@ -157,20 +151,28 @@ export function journalWorld(
     `- Auto-run: ${input.settings.autoRun ? `on, at ${input.settings.autoRunTime}` : 'off'}`,
     `- Reveal: ${input.settings.revealPlanAt === 'morning' ? 'in the morning' : 'at the close'}`,
     `- Mode: ${input.mode}`,
+    // The description of this file promises the quiet hours, so the file has
+    // to carry them: the planner is told when the System may not speak, and
+    // the page that says when the day runs is where it looks.
+    `- Quiet hours: ${INTERRUPT_RULES.quietHours.start}–${INTERRUPT_RULES.quietHours.end}`,
   ].join('\n');
   tools.patchMemory('ops/schedule.md', 'schedule', schedule);
 
-  if (input.plan) {
-    const quests = [...input.plan.dungeons.flatMap((dungeon) => dungeon.floors), ...input.plan.quests];
-    const active = [
-      '## active',
-      '',
-      ...(quests.length > 0
-        ? quests.map((quest) => `- ${quest.title} · ${quest.timer.minutes} min`)
-        : ['- nothing on the stage']),
-    ].join('\n');
-    tools.patchMemory('quests/active.md', 'active', active);
-  }
+  // The stage holds what is on it now. A day that closed clears the live
+  // plan, and the file that says what is on the stage has to say so too:
+  // a file still listing yesterday's quests is a page the planner reads as
+  // the day ahead.
+  const quests = input.plan
+    ? [...input.plan.dungeons.flatMap((dungeon) => dungeon.floors), ...input.plan.quests]
+    : [];
+  const active = [
+    '## active',
+    '',
+    ...(quests.length > 0
+      ? quests.map((quest) => `- ${quest.title} · ${countNoun(quest.timer.minutes, 'minute')}`)
+      : ['- nothing on the stage']),
+  ].join('\n');
+  tools.patchMemory('quests/active.md', 'active', active);
 
   return tools.state.files;
 }
@@ -300,12 +302,70 @@ export function answerTarget(kind: string): { path: string; section: string } {
   return ANSWER_TARGETS[kind.toLowerCase()] ?? { path: 'user/answers.md', section: 'answers' };
 }
 
+/** The file that exists to hold the answers. */
+const ANSWER_LOG = 'user/answers.md';
+
+/**
+ * The files whose sections are the user's own words.
+ *
+ * The goals, the constraints, the needs map and the answers are not a log.
+ * The app does not get to drop a goal to make room for an answer, so a
+ * section of one of these files is never trimmed: the line goes elsewhere
+ * instead.
+ */
+const PRECIOUS_FILES = new Set(['user/profile.md', 'user/goals.md', 'user/needs-map.md']);
+
+/**
+ * Put one line into a file.
+ *
+ * A file that is a log gives up its oldest lines to make room. A file that
+ * holds the user's own words refuses, and the caller files the line
+ * somewhere else.
+ */
+function fileAnswer(
+  files: MemoryFile[],
+  target: { path: string; section: string },
+  line: string,
+): MemoryFile[] | undefined {
+  const index = files.findIndex((file) => file.path === target.path);
+  const file = index < 0 ? undefined : files[index];
+  if (!file) return undefined;
+
+  const first = appendToSection(file, target.section, line);
+  if (first.ok) return stampFile(files, index, first.body);
+
+  if (PRECIOUS_FILES.has(target.path)) return undefined;
+
+  // The room is measured with the new line already in it, so the line that
+  // is being written is the line that survives.
+  const room = Math.max(0, budgetFor(target.path) - byteSize(line) - 1);
+  for (const keep of [20, 5]) {
+    const trimmed = trimSection(files, target.path, target.section, keep, room);
+    const after = trimmed.find((entry) => entry.path === target.path);
+    const next = after ? appendToSection(after, target.section, line) : undefined;
+    if (next?.ok) return stampFile(trimmed, index, next.body);
+  }
+  return undefined;
+}
+
+/** The file says when it was written. */
+function stampFile(files: MemoryFile[], index: number, body: string): MemoryFile[] {
+  const stamp = new Date().toISOString();
+  return files.map((entry, position) =>
+    position === index ? { ...entry, body, size: byteSize(body), updatedAt: stamp } : entry,
+  );
+}
+
 /**
  * plan.md 7.4 — the answer is filed to the right memory location.
  *
  * The line is the topic and what the user said. Nothing else: the answer
  * goes into the memory the planner reads the next night, so a question card
  * is not a conversation that ends in a void.
+ *
+ * The file the answer belongs to may be full. When it is, the answer goes to
+ * the file that holds answers, and the oldest answers are the ones that go.
+ * A goal is never dropped to make room for an answer.
  */
 export function journalAnswer(
   files: MemoryFile[],
@@ -320,31 +380,18 @@ export function journalAnswer(
   const target = answerTarget(kind);
   const line = `- ${topic}: ${text}`;
 
-  const index = files.findIndex((file) => file.path === target.path);
-  const file = index < 0 ? undefined : files[index];
-  if (!file) return files;
-
-  // The file may be full. The oldest lines go, so the newest answer is the
-  // one that survives.
-  let working = files;
-  let body: string | undefined;
-  const first = appendToSection(file, target.section, line);
-  if (first.ok) {
-    body = first.body;
-  } else {
-    working = trimSection(files, target.path, target.section, 20, budgetFor(target.path));
-    const trimmed = working.find((entry) => entry.path === target.path);
-    const second = trimmed ? appendToSection(trimmed, target.section, line) : undefined;
-    if (!second?.ok) return files;
-    body = second.body;
+  const filed = fileAnswer(files, target, line);
+  if (filed) {
+    const stamp = new Date(at).toISOString();
+    return filed.map((entry) =>
+      entry.path === target.path ? { ...entry, updatedAt: stamp } : entry,
+    );
   }
 
-  const stamp = new Date(at).toISOString();
-  return working.map((entry, position) => {
-    if (entry.path !== target.path) return entry;
-    const nextBody = position === index ? body : entry.body;
-    return { ...entry, body: nextBody, size: byteSize(nextBody), updatedAt: stamp };
-  });
+  // The file could not hold it. The answer still goes somewhere: the file
+  // that exists to hold answers, where the oldest ones give up their room.
+  if (target.path === ANSWER_LOG) return files;
+  return fileAnswer(files, { path: ANSWER_LOG, section: 'answers' }, line) ?? files;
 }
 
 /**
@@ -366,13 +413,7 @@ export function journalCodex(
   sets: Array<{ id: string; name: string; theme: string }> = [],
   at: number = Date.now(),
 ): MemoryFile[] {
-  const tools = new MemoryTools({
-    files,
-    budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
-    limits: LIMITS,
-    readPaths: new Set<string>(),
-    interruptCooldowns: {},
-  });
+  const tools = memoryTools(files);
 
   const write = (entries: typeof codex): boolean => {
     const setLines = sets.map((set) => `- ${set.name} (${set.id}): ${set.theme}`);
@@ -411,10 +452,13 @@ function stamp(files: MemoryFile[], at: number): MemoryFile[] {
  * Write one section, and make room if the file is full.
  *
  * The section is replaced whole: what is written can be read back, and the
- * file never grows a second copy of the same list. When the file is at its
- * budget the list is cut down instead of being refused, because a profile
- * that is written down badly is still better than a profile that is not
- * written down at all.
+ * file never grows a second copy of the same list.
+ *
+ * The list is never cut to fit. The goals, the constraints, the stats and
+ * the titles are the user's own, and a file that cannot hold them all keeps
+ * the ones it had rather than losing the oldest to make room for the
+ * newest. The room is made elsewhere: the section that grows without a
+ * bound gives it up first.
  */
 function writeSection(
   tools: MemoryTools,
@@ -424,9 +468,24 @@ function writeSection(
 ): boolean {
   const body = (items: string[]) =>
     [`## ${section}`, '', ...items.map((line) => `- ${line}`)].join('\n');
-  if (tools.patchMemory(path, section, body(lines)).ok) return true;
-  if (tools.patchMemory(path, section, body(lines.slice(0, 20))).ok) return true;
-  return tools.patchMemory(path, section, body(lines.slice(0, 5))).ok;
+  return tools.patchMemory(path, section, body(lines)).ok;
+}
+
+/**
+ * Make room in the profile file.
+ *
+ * The observations are the only section of the file that grows without a
+ * bound, so they are the ones that give up their room — and only when the
+ * file is nearly full. The goals, the constraints, the works, the fails and
+ * the avoid list are the user's own words, and they are never cut.
+ */
+function makeRoomInProfile(tools: MemoryTools): void {
+  const path = 'user/profile.md';
+  const file = tools.state.files.find((entry) => entry.path === path);
+  if (!file) return;
+  const limit = budgetFor(path);
+  if (file.size <= limit * 0.8) return;
+  tools.state.files = trimSection(tools.state.files, path, 'observations', 20, limit * 0.8);
 }
 
 /**
@@ -463,15 +522,13 @@ export function journalProfile(
   },
   stats: Array<{ id: string; name: string; value: number; evidence: string; delta: number }>,
 ): MemoryFile[] {
-  const tools = new MemoryTools({
-    files,
-    budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
-    limits: LIMITS,
-    readPaths: new Set<string>(),
-    interruptCooldowns: {},
-  });
+  const tools = memoryTools(files);
 
   const line = (value: string): string => value.trim().replace(/\s+/g, ' ');
+
+  // The room is made before the sections are written, so the goals and the
+  // constraints do not lose their place to an observation.
+  makeRoomInProfile(tools);
 
   writeSection(tools, 'user/profile.md', 'goals', profile.goals.map(line).filter(Boolean));
   writeSection(tools, 'user/profile.md', 'constraints', profile.constraints.map(line).filter(Boolean));
@@ -531,13 +588,7 @@ export function journalLore(
   files: MemoryFile[],
   relics: Array<{ id: string; name: string; description: string; hint?: string }>,
 ): MemoryFile[] {
-  const tools = new MemoryTools({
-    files,
-    budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
-    limits: LIMITS,
-    readPaths: new Set<string>(),
-    interruptCooldowns: {},
-  });
+  const tools = memoryTools(files);
 
   const line = (value: string): string => value.trim().replace(/\s+/g, ' ');
   const setId = (id: string): string => id.split(':')[0] ?? id;
@@ -630,13 +681,7 @@ export function journalDay(
   digest: DayDigest,
   options: { decision?: string; signals?: Signal[] } = {},
 ): MemoryFile[] {
-  const tools = new MemoryTools({
-    files,
-    budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
-    limits: LIMITS,
-    readPaths: new Set<string>(),
-    interruptCooldowns: {},
-  });
+  const tools = memoryTools(files);
 
   writeLog(tools, 'quests/history-summary.md', summaryLine(digest));
   writeLog(tools, 'quests/archive.md', archiveLines(digest));
@@ -685,13 +730,7 @@ export function journalDay(
  * wrote, so the file reads as the story of the last few runs.
  */
 export function journalPlan(files: MemoryFile[], plan: Plan): MemoryFile[] {
-  const tools = new MemoryTools({
-    files,
-    budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
-    limits: LIMITS,
-    readPaths: new Set<string>(),
-    interruptCooldowns: {},
-  });
+  const tools = memoryTools(files);
 
   writeLog(tools, 'scratch/notes-to-self.md', planHandoffLine(plan));
 
@@ -744,30 +783,19 @@ export function journalTitles(
   titles: Array<{ name: string; description: string }>,
   classEntry?: { name: string; description: string },
 ): MemoryFile[] {
-  const tools = new MemoryTools({
-    files,
-    budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
-    limits: LIMITS,
-    readPaths: new Set<string>(),
-    interruptCooldowns: {},
-  });
+  const tools = memoryTools(files);
 
   if (classEntry) {
-    tools.patchMemory(
-      'world/classes-titles.md',
-      'classes',
-      ['## classes', '', `- ${classEntry.name}: ${classEntry.description}`].join('\n'),
-    );
+    writeSection(tools, 'world/classes-titles.md', 'classes', [
+      `${classEntry.name}: ${classEntry.description}`,
+    ]);
   }
   if (titles.length > 0) {
-    tools.patchMemory(
+    writeSection(
+      tools,
       'world/classes-titles.md',
       'titles',
-      [
-        '## titles',
-        '',
-        ...titles.map((title) => `- ${title.name}: ${title.description}`),
-      ].join('\n'),
+      titles.map((title) => `${title.name}: ${title.description}`),
     );
   }
 
@@ -786,13 +814,7 @@ export function journalReview(
     summary?: string;
   },
 ): MemoryFile[] {
-  const tools = new MemoryTools({
-    files,
-    budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
-    limits: LIMITS,
-    readPaths: new Set<string>(),
-    interruptCooldowns: {},
-  });
+  const tools = memoryTools(files);
 
   if (review.patterns && review.patterns.length > 0) {
     writePatterns(tools, review.patterns);

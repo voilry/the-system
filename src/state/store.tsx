@@ -33,7 +33,7 @@ import type { Rng } from '../engine/economy';
 import { rankIndex } from '../engine/economy';
 import { DAY_BUDGET_LIMITS, type LiveBudget } from '../engine/budgets';
 import { runAwakening } from '../ai/awakening';
-import { MemoryTools, TOOL_LIMITS } from '../memory/tools';
+import { memoryTools } from '../memory/tools';
 import {
   acceptInterrupt,
   activatePlan,
@@ -869,9 +869,13 @@ export function StoreProvider({
           const first = ordered.find((plan) => plan.date === date) ?? ordered[0];
           const rest = ordered.filter((plan) => plan !== first);
 
+          // Whether the day took the plan. A day that already had one is
+          // not planned twice and is not handed off twice.
+          let landed = false;
           update((previous) => {
             // A plan that already landed for the day is never overwritten.
             if (previous.plans[date]) return previous;
+            landed = true;
             // The notes the validator raised are written into the world: the
             // next plan is written with them, and so is the one the
             // background worker writes.
@@ -911,8 +915,8 @@ export function StoreProvider({
           // hands off both days, so the day that waits in the book is not a
           // day the next run knows nothing about.
           for (const day of dates) {
-            const landed = stateRef.current.plans[day];
-            if (landed) setMemory((files) => journalPlan(files, landed));
+            const plan = stateRef.current.plans[day];
+            if (landed && plan) setMemory((files) => journalPlan(files, plan));
           }
 
           // The plan is written but held for the morning. The user gets one
@@ -945,8 +949,10 @@ export function StoreProvider({
             }),
           );
           const [first, ...rest] = starters;
+          let landed = false;
           update((previous) => {
             if (previous.plans[date]) return previous;
+            landed = true;
             // The starter plan waits too: a day that is held for the
             // morning is held for every plan, the model's or the starter's.
             if (planWaits(previous, date, now())) {
@@ -968,8 +974,8 @@ export function StoreProvider({
           // the day was a fallback and not the model's own plan. Every day
           // of the window is handed off, the starter ones included.
           for (const day of dates) {
-            const landed = stateRef.current.plans[day];
-            if (landed) setMemory((files) => journalPlan(files, landed));
+            const plan = stateRef.current.plans[day];
+            if (landed && plan) setMemory((files) => journalPlan(files, plan));
           }
         } finally {
           endPlanning();
@@ -1207,14 +1213,7 @@ export function StoreProvider({
           // with context. The titles the awakening earned are the world's
           // own list now, and the mirror effect writes them down.
           setMemory((files) => {
-            const tools = new MemoryTools({
-              files,
-              budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
-              limits: TOOL_LIMITS,
-              readPaths: new Set<string>(),
-              interruptCooldowns: {},
-              live: liveBudget(),
-            });
+            const tools = memoryTools(files, liveBudget());
             if (output.handoff) {
               tools.writeNote('scratch/notes-to-self.md', `- awakening: ${output.handoff}`);
             }

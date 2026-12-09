@@ -678,6 +678,19 @@ the history survives context loss.*
 | B-662 | ai/prompts | The frozen prompt carried no modes, states, economy or screens | Fixed |
 | B-663 | engine/types | The lists the prompt names were written by hand | Fixed |
 | B-664 | ai/prompts | The review and the awakening did not teach the caps they answer inside | Fixed |
+| B-665 | memory/tools | The tool layer's interrupt cooldown meant "fired", the world's meant "declined" | Fixed |
+| B-666 | memory/tools | An empty section was told to be a missing one | Fixed |
+| B-667 | memory/tools | A note was filed inside the last section of the file | Fixed |
+| B-668 | state/persistence | The world and the mirror were written in one batch | Fixed |
+| B-669 | memory/journal | The schedule file promised the quiet hours and did not carry them | Fixed |
+| B-670 | memory/files | The core files pointed at a document that is not on the device | Fixed |
+| B-671 | memory/journal | A full file cut the user's own sections to fit | Fixed |
+| B-672 | memory/journal | The titles were dropped without a word when the file was full | Fixed |
+| B-673 | memory/journal | The stage kept listing the closed day's quests | Fixed |
+| B-674 | state/store | A day that already had a plan was handed off twice | Fixed |
+| B-675 | memory/journal | The journal built the same tool state eight times | Fixed |
+| B-676 | ai/prompts | The gated tier named acts as calls the model never makes | Fixed |
+| B-677 | memory/journal | The stage wrote "20 min" instead of the number and the noun | Fixed |
 
 ---
 
@@ -16458,3 +16471,264 @@ awakening says that a weight and a confidence run from 0 to 1.
 
 **Verification.** `tests/prompts.test.ts` — the review and the awakening
 name the caps and the set size.
+
+## B-665 — The tool layer's interrupt cooldown meant "fired", the world's meant "declined"
+
+**File:** `src/memory/tools.ts`
+**Status:** Fixed
+
+**Symptom.** The tool layer handed out a cooldown of its own every time it
+fired an interrupt, using the number the plan owns for a declined one. A
+decline means the user said no; a fire means the System spoke. An interrupt
+that had merely spoken silenced the System for four hours — the opposite of
+what the user asked for. The world already held the decline cooldown, and
+the tool layer was asked to read it.
+
+**Root cause.** Two fields with one name and two meanings. The tool layer
+copied the number and gave it a moment of its own.
+
+**Fix.** The cooldown is the decline cooldown and only the world holds it.
+The tool layer reads it through the live day and fires nothing that is
+cooling down. What the run remembers is what it has already fired, so one
+interrupt cannot be spoken twice out of one budget.
+
+**Verification.** `tests/memory.test.ts` — a cooling interrupt is refused,
+a fired one is not silenced, and a second fire of the same interrupt is
+refused.
+
+## B-666 — An empty section was told to be a missing one
+
+**File:** `src/memory/tools.ts`
+**Status:** Fixed
+
+**Symptom.** The seeded profile has eight sections and no content in them.
+A read of `goals` was told "No section 'goals' in user/profile.md. Sections:
+goals, constraints, …", so the model was told a file had no sections when
+every section was there and empty. A model that believes that writes a
+second copy of the heading.
+
+**Root cause.** The section reader returned an empty string for two
+different answers: a heading that is not there and a heading that holds
+nothing.
+
+**Fix.** The reader says which one it is. An empty section reads as empty,
+and a missing one still reads as missing.
+
+**Verification.** `tests/memory.test.ts` — the empty section and the
+missing one are told apart.
+
+## B-667 — A note was filed inside the last section of the file
+
+**File:** `src/memory/tools.ts`
+**Status:** Fixed
+
+**Symptom.** A note written to a file with more than one section was
+appended to the end of the body, which is inside the last section. A note
+about the user's goals ended up under the schedule of their day, where a
+section read cannot find it.
+
+**Root cause.** The write went to the end of a file instead of into a
+section of it.
+
+**Fix.** The note goes into the section it is given, or into the first
+section of the file when none is named. A file with no section at all holds
+flat notes, and the line goes to the end of it.
+
+**Verification.** `tests/memory.test.ts` — the note is in the goals and not
+in the schedule.
+
+## B-668 — The world and the mirror were written in one batch
+
+**File:** `src/state/persistence.ts`
+**Status:** Fixed
+
+**Symptom.** The world and the memory files were written in one call. The
+world is the truth and the memory is its mirror, so a mirror the device
+would not take cost the user the days they cleared: one failed write lost
+the history as well.
+
+**Root cause.** The two were written together because they were written
+together at the start.
+
+**Fix.** The world goes down first and the mirror follows. A mirror that
+failed is behind, and the next write puts it right. The app still says the
+save failed.
+
+**Verification.** `tests/persistence.test.ts` — the world is on the device
+after a failed mirror write.
+
+## B-669 — The schedule file promised the quiet hours and did not carry them
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** The description of `ops/schedule.md` says the file holds the
+quiet hours. The file held the Complete Day time, the wake time, the plan
+length, the auto-run, the reveal and the mode — and not the quiet hours.
+The planner was told when the System may not speak by the prompt and not
+by the page that says when the day runs.
+
+**Root cause.** The description was written when the file was seeded and the
+quiet hours were never added to the write.
+
+**Fix.** The schedule carries the quiet hours, read from the rule that owns
+them.
+
+**Verification.** `tests/memory.test.ts` — the schedule file carries the
+quiet hours.
+
+## B-670 — The core files pointed at a document that is not on the device
+
+**File:** `src/memory/files.ts`
+**Status:** Fixed
+
+**Symptom.** The seeded `core/frozen-prompt.md` said "See docs/plan.md
+sections 8, 9, 13 and 14" — a document in the repository and not a page the
+model can open. The persona files and the rules file carried a paraphrase
+of the persona guides and the safety floor, so the file on the device and
+the prompt the model read were two different rules.
+
+**Root cause.** The core files were written by hand as a summary of the
+code, and nothing kept them in step with it.
+
+**Fix.** The core files are written out of the code that owns them: the
+persona guide of a persona is the guide the prompt sends, and the safety
+floor is the floor the prompt carries. No file on the device points at a
+file that is not on the device.
+
+**Verification.** `tests/memory.test.ts` — the guide, the floor and the
+absence of a pointer to the repository.
+
+## B-671 — A full file cut the user's own sections to fit
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** The profile's goals, constraints, works, fails and avoid list
+are the user's own words. When the file was full, the writer cut the list
+to twenty lines and then to five to make room for the new one. An answer
+filed against the goals did the same: the user's goals were dropped so an
+answer could be written, and an answer that still did not fit was dropped
+as well.
+
+**Root cause.** The room was taken from the section being written, and the
+writer had no way of telling a log from the user's own words.
+
+**Fix.** The list is never cut. The room is taken from the section that
+grows without a bound — the observations — and only when the file is nearly
+full. An answer that does not fit its file goes to the file that exists to
+hold answers.
+
+**Verification.** `tests/memory.test.ts` — a goal is never dropped to file
+an answer, and the observations give up their room instead.
+
+## B-672 — The titles were dropped without a word when the file was full
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** The titles the user earned were written with a patch whose
+result was never read. A full file kept the old titles and lost the new
+ones, and nothing said so. The file is the mirror of the world's list, and
+the world's list is the truth.
+
+**Root cause.** The write was made through a different path than the other
+sections, and the path did not report.
+
+**Fix.** The titles go through the same writer as the other sections: the
+whole list, or the list that was already there. The file's budget was
+raised to hold them, because a title earned in March is still true in
+December.
+
+**Verification.** `tests/memory.test.ts` — forty titles are all in the file.
+
+## B-673 — The stage kept listing the closed day's quests
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** `quests/active.md` holds what is on the stage. When a day
+closed, the live plan was cleared and the file was not written again, so it
+kept listing yesterday's quests. The planner read a page that described the
+day ahead and found the day that was over.
+
+**Root cause.** The file was only written when there was a plan to write.
+
+**Fix.** The stage is written either way: the quests that are on it, or the
+line that says nothing is.
+
+**Verification.** `tests/memory.test.ts` — the stage is empty when no day
+is live.
+
+## B-674 — A day that already had a plan was handed off twice
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** A plan that already landed for a day is never overwritten, and
+the handoff line was written for it anyway. The notes to self held the same
+day twice, and the next run read a story with a chapter in it twice.
+
+**Root cause.** The handoff was written from the book rather than from what
+the run had put in it.
+
+**Fix.** The handoff is written only when the run actually landed the plan.
+
+**Verification.** The store's own path; the journal's write is covered by
+`tests/memory.test.ts`.
+
+## B-675 — The journal built the same tool state eight times
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** Eight functions built the same five lines of tool state: the
+files, an empty ledger, the limits, an empty record of reads and an empty
+record of cooldowns. A change to the state was a change in eight places.
+
+**Root cause.** The state was written out where it was needed instead of
+where it was built.
+
+**Fix.** One builder makes a tool layer over a set of files, and the
+journal calls it.
+
+**Verification.** The typecheck; `tests/memory.test.ts` covers the journal's
+writes.
+
+## B-676 — The gated tier named acts as calls the model never makes
+
+**File:** `src/ai/prompts/frozen.ts`
+**Status:** Fixed
+
+**Symptom.** The frozen prompt's tool contract listed the gated acts as
+tools the model could call. The app issues them from the sealed content the
+model writes into the plan, under the day's budgets and the cooldowns, and
+the prompt did not say so. A model reading the contract would reach for a
+call the app does not take.
+
+**Root cause.** The contract was written as a list of methods, and the way
+the acts happen in the app was not part of it.
+
+**Fix.** The gated line says how the acts happen. The free and validated
+tiers keep their methods, and the read-before-write rule stays where it is
+enforced.
+
+**Verification.** `tests/frozenPrompt.test.ts` — the prompt says the app
+issues the gated acts from the sealed content.
+
+## B-677 — The stage wrote "20 min" instead of the number and the noun
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** The file that says what is on the stage wrote the minutes as
+"20 min", where every other number the app writes carries the noun in
+agreement. The rule that does it was one import away.
+
+**Root cause.** The line was written by hand with an abbreviation.
+
+**Fix.** The line goes through the same rule every other number goes
+through: "20 minutes", and "1 minute" for one.
+
+**Verification.** `tests/memory.test.ts` — the stage carries a number and a
+noun.

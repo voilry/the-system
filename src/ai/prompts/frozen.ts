@@ -15,6 +15,7 @@
  */
 
 import { TOOL_CONTRACT, type ToolTier } from '../../memory/tools';
+import { SAFETY_FLOOR_PROMPT } from '../../engine/budgets';
 import {
   DAY_TRANSITIONS,
   DUNGEON_TRANSITIONS,
@@ -30,6 +31,8 @@ import {
 } from '../../engine/types';
 import { personaPromptSection } from '../personas';
 
+export { SAFETY_FLOOR_PROMPT };
+
 /**
  * The safety floor.
  *
@@ -37,11 +40,11 @@ import { personaPromptSection } from '../personas';
  * training through a reported injury, intensity caps, a rest cadence, crisis
  * handling drops the persona."
  *
- * It is written down once, here, and the frozen prompt is built around it.
- * The floor is not a paragraph at the end of a prompt: it is the last thing
- * the model reads before the task, and the one thing a prompt can lose.
+ * It is written down once, in the engine's own table of numbers, and the
+ * frozen prompt is built around it. The floor is not a paragraph at the end
+ * of a prompt: it is the last thing the model reads before the task, and the
+ * one thing a prompt can lose.
  */
-export const SAFETY_FLOOR_PROMPT = `No starvation or dehydration style quests. No training through a reported injury. Intensity caps on effort and on long quests. A rest cadence is enforced. Crisis handling drops the persona and speaks plainly.`;
 
 /** The tiers, in the order the prompt writes them. */
 const TIER_ORDER: ToolTier[] = ['free', 'validated', 'gated', 'forbidden'];
@@ -59,7 +62,8 @@ const TIER_RULES: Record<ToolTier, string> = {
   free: 'Nothing here changes the rules.',
   validated:
     'Code checks the bounds, and a proposal is only accepted after the file it changes has been read.',
-  gated: 'Budgets and cooldowns apply.',
+  gated:
+    'The app issues these from the sealed content you write into the plan, under the day\'s budgets and the cooldowns.',
   forbidden: 'The AI cannot change frozen rules.',
 };
 

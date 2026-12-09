@@ -13,10 +13,12 @@ import {
   migrateMemory,
   patchSection,
   readSection,
+  sectionContent,
 } from '../src/memory/files';
 import { generateMap } from '../src/memory/map';
 import { compactPatterns, mergeNearDuplicates, parsePatternLine, trimSection } from '../src/memory/compact';
 import {
+  journalAnswer,
   journalDay,
   journalLore,
   journalPlan,
@@ -25,6 +27,7 @@ import {
   journalTitles,
   journalWorld,
 } from '../src/memory/journal';
+import { SAFETY_FLOOR_PROMPT } from '../src/engine/budgets';
 import { MemoryTools } from '../src/memory/tools';
 import { validPlan } from './fixtures';
 
@@ -48,8 +51,18 @@ describe('memory files', () => {
     const file = makeFile('user/profile.md', 'profile', '## goals\nOne\n\n## fails\nTwo\n', Date.now());
     expect(readSection(file, 'goals')).toContain('One');
     expect(readSection(file, 'fails')).toContain('Two');
-    expect(readSection(file, 'missing')).toBe('');
+    // A section that is not there is not the same as a section that is
+    // empty. The seeded files are full of empty sections, and a model told
+    // they do not exist writes a second copy of the heading.
+    expect(readSection(file, 'missing')).toBeUndefined();
+    expect(sectionContent(file, 'missing')).toBeUndefined();
     expect(listSections(file)).toEqual(['goals', 'fails']);
+  });
+
+  it('tells an empty section from a missing one', () => {
+    const file = makeFile('user/profile.md', 'profile', '## goals\n\n## fails\nTwo\n', Date.now());
+    expect(sectionContent(file, 'goals')).toBe('');
+    expect(sectionContent(file, 'fails')).toBe('Two');
   });
 
   it('starts every file with its description header', () => {
@@ -136,7 +149,7 @@ describe('the tool layer', () => {
       budgets: { nudgesUsed: 0, interruptsUsed: 0, questionsUsed: 0, midDayWakesUsed: 0 },
       limits: { maxNudges: 2, maxInterrupts: 1, maxQuestions: 1, maxMidDayWakes: 1 },
       readPaths: new Set<string>(),
-      interruptCooldowns: {},
+      fired: {},
     });
   }
 
@@ -200,26 +213,33 @@ describe('the tool layer', () => {
   });
 
   it('enforces an interrupt cooldown', () => {
+    // The world's cooldown is the decline cooldown: the user said no, and
+    // the System does not ask again until it passes.
     const tools = makeTools();
-    tools.state.interruptCooldowns.i1 = 1000;
+    tools.state.live = {
+      spent: () => ({ nudges: 0, interrupts: 0, questions: 0, midDayWakes: 0 }),
+      limits: () => ({ nudges: 2, interrupts: 2, questions: 2, midDayWakes: 2 }),
+      spend: () => true,
+      cooldownUntil: () => 1000,
+    };
     const result = tools.fireInterrupt('i1', 0);
     expect(result.ok).toBe(false);
     expect(result.reason).toBe('cooldown');
   });
 
-  it('arms the cooldown it hands out', () => {
-    // The tool layer keeps its own ledger when there is no live day. The
-    // cooldown it gives has to be remembered, or the same interrupt can be
-    // fired again the moment the budget allows.
+  it('does not cool an interrupt down when it fires', () => {
+    // The cooldown is the user's "no". An interrupt that has merely spoken
+    // silenced the System for four hours, which is the opposite of what the
+    // user asked for.
     const tools = makeTools();
-    expect(tools.fireInterrupt('i1', 0, 30).ok).toBe(true);
+    tools.state.limits = { ...tools.state.limits, maxInterrupts: 2 };
+    expect(tools.fireInterrupt('i1', 0).ok).toBe(true);
+    // The same interrupt may not be fired twice out of one budget.
     const again = tools.fireInterrupt('i1', 60_000);
     expect(again.ok).toBe(false);
-    expect(again.reason).toBe('cooldown');
-    // The cooldown runs out: the second call is refused by the budget
-    // instead, which is what is left of the day.
-    const later = tools.fireInterrupt('i1', 31 * 60_000);
-    expect(later.reason).toBe('budget');
+    expect(again.reason).toBe('duplicate');
+    // Another interrupt is still allowed while the budget lasts.
+    expect(tools.fireInterrupt('i2', 60_000).ok).toBe(true);
   });
 
   it('names the forbidden actions', () => {
@@ -227,6 +247,42 @@ describe('the tool layer', () => {
     const result = tools.forbidden('set xp directly');
     expect(result.ok).toBe(false);
     expect(result.error).toContain('forbidden');
+  });
+
+  it('files a note inside a section, not past the last one', () => {
+    // A note appended to the end of a file with more than one section lands
+    // inside the last one: a note about the user's goals ends up under the
+    // schedule of their day, where a section read cannot find it.
+    const tools = makeTools();
+    const result = tools.writeNote('user/profile.md', '- a note about the goals');
+    expect(result.ok).toBe(true);
+    const profile = tools.state.files.find((file) => file.path === 'user/profile.md');
+    const goals = readSection(profile!, 'goals') ?? '';
+    const schedule = readSection(profile!, 'schedule') ?? '';
+    expect(goals).toContain('a note about the goals');
+    expect(schedule).not.toContain('a note about the goals');
+  });
+
+  it('files a note in the section it is given', () => {
+    const tools = makeTools();
+    const result = tools.writeNote('user/profile.md', '- a note about the works', 'works');
+    expect(result.ok).toBe(true);
+    const profile = tools.state.files.find((file) => file.path === 'user/profile.md');
+    expect(readSection(profile!, 'works')).toContain('a note about the works');
+  });
+
+  it('says a section is empty instead of saying it is missing', () => {
+    const tools = makeTools();
+    const result = tools.readFile('user/profile.md', 'goals');
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain('is empty');
+  });
+
+  it('says when a section is really missing', () => {
+    const tools = makeTools();
+    const result = tools.readFile('user/profile.md', 'nonsense');
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('No section');
   });
 
   it('searches the files by meaning, not by path', () => {
@@ -810,6 +866,20 @@ describe('the journal', () => {
     expect(bible?.body).toContain('Early Bird');
   });
 
+  it('keeps every title when there are a great many of them', () => {
+    // The list is the record of what the user earned. It is never cut to
+    // fit: a title earned in March is still true in December.
+    const titles = Array.from({ length: 40 }, (_, index) => ({
+      name: `Title ${index}`,
+      description: `Earned on day ${index}.`,
+    }));
+    const files = journalTitles(createMemoryFiles(Date.now()), titles);
+    const bible = files.find((file) => file.path === 'world/classes-titles.md');
+    for (const title of titles) {
+      expect(bible?.body).toContain(title.name);
+    }
+  });
+
   it('writes the class the user holds', () => {
     const files = journalTitles(createMemoryFiles(Date.now()), [], {
       name: 'Builder',
@@ -929,6 +999,96 @@ describe('the journal', () => {
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.length).toBeLessThanOrEqual(20);
   });
+
+  it('never drops a goal to file an answer', () => {
+    // The goals are the user's own words. The app does not get to lose one
+    // to make room for an answer, so the answer goes to the file that exists
+    // to hold answers.
+    const filler = 'x'.repeat(4_000);
+    const full = createMemoryFiles(Date.now()).map((file) =>
+      file.path === 'user/goals.md'
+        ? makeFile(file.path, file.description, `## goals\n- ${filler}\n`, Date.now())
+        : file,
+    );
+    const files = journalAnswer(full, { prompt: 'p', reason: 'goal: sleep' }, 'sleep more', Date.now());
+    const goals = files.find((file) => file.path === 'user/goals.md');
+    expect(goals?.body).toContain(filler);
+    const answers = files.find((file) => file.path === 'user/answers.md');
+    expect(answers?.body).toContain('sleep more');
+  });
+
+  it('files the answer where it belongs when there is room', () => {
+    const files = journalAnswer(
+      createMemoryFiles(Date.now()),
+      { prompt: 'p', reason: 'goal: sleep' },
+      'sleep more',
+      Date.now(),
+    );
+    const goals = files.find((file) => file.path === 'user/goals.md');
+    expect(goals?.body).toContain('sleep more');
+  });
+
+  it('makes the room in the profile before it writes the goals', () => {
+    // The observations are the only section that grows without a bound, so
+    // they are the ones that give up their room.
+    const filler = 'x'.repeat(23_000);
+    const full = createMemoryFiles(Date.now()).map((file) =>
+      file.path === 'user/profile.md'
+        ? makeFile(
+            file.path,
+            file.description,
+            `## goals\n- run more\n\n## constraints\n\n## works\n\n## fails\n\n## avoid\n\n## observations\n- ${filler}\n\n## baseline\n\n## schedule\n`,
+            Date.now(),
+          )
+        : file,
+    );
+    const files = journalProfile(full, {
+      goals: ['sleep earlier'],
+      baseline: '',
+      schedule: '',
+      constraints: [],
+      works: [],
+      fails: [],
+      avoid: [],
+      observations: [],
+      needsMap: [],
+    }, []);
+    const profile = files.find((file) => file.path === 'user/profile.md');
+    // The goals were written, because the observations gave up their room.
+    expect(profile?.body).toContain('sleep earlier');
+    // The observation that filled the file is gone, and the sections around
+    // it are still there.
+    expect(profile?.body).not.toContain(filler);
+    expect(profile?.body).toContain('## goals');
+    expect(profile?.body).toContain('## schedule');
+  });
+});
+
+describe('the core files on the device', () => {
+  it('carries the persona guide the prompt sends', () => {
+    // The guide was written out by hand in the file and in the code, and the
+    // two were different rules. The file is written out of the code now.
+    const files = createMemoryFiles(Date.now());
+    const guide = files.find((file) => file.path === 'core/personas/system.md');
+    expect(guide?.body).toContain('Second person. Present tense. No pleasantries.');
+    expect(guide?.body).toContain('## examples');
+    expect(guide?.body).toContain('Quest complete. Twenty squats logged.');
+  });
+
+  it('carries the safety floor in words', () => {
+    const files = createMemoryFiles(Date.now());
+    const rules = files.find((file) => file.path === 'core/rules.md');
+    expect(rules?.body).toContain(SAFETY_FLOOR_PROMPT);
+  });
+
+  it('points at nothing that is not on the device', () => {
+    // The seeds used to say "see docs/plan.md", which is a document in the
+    // repository and not a page the model can open.
+    for (const file of createMemoryFiles(Date.now())) {
+      expect(file.body).not.toContain('docs/plan.md');
+      expect(file.body).not.toContain('docs/design.md');
+    }
+  });
 });
 
 describe('the compaction of memory', () => {
@@ -1009,6 +1169,9 @@ describe('the live world in the files', () => {
     expect(schedule?.body).toContain('Complete Day: 22:00');
     expect(schedule?.body).toContain('Wake time: 06:40');
     expect(schedule?.body).toContain('in the morning');
+    // The description of this file promises the quiet hours, so the file has
+    // to carry them: the planner is told when the System may not speak.
+    expect(schedule?.body).toContain('Quiet hours: 23:00–07:00');
   });
 
   it('writes the quests that are on the stage down', () => {
@@ -1027,5 +1190,26 @@ describe('the live world in the files', () => {
     const active = files.find((file) => file.path === 'quests/active.md');
     expect(active?.body).toContain('Morning walk');
     expect(active?.body).toContain('Study block');
+    // The number and the noun agree, like every other number the app writes.
+    expect(active?.body).toMatch(/\d+ minutes?/);
+  });
+
+  it('clears the stage when the day is over', () => {
+    // A day that closed clears the live plan. The file that says what is on
+    // the stage has to say so too: a file still listing yesterday's quests
+    // is a page the planner reads as the day ahead.
+    const files = journalWorld(createMemoryFiles(Date.now()), {
+      settings: {
+        completeDayTime: '22:00',
+        wakeTime: '06:40',
+        planLengthDays: 1,
+        autoRun: false,
+        autoRunTime: '22:00',
+        revealPlanAt: 'close',
+      },
+      mode: 'hard',
+    });
+    const active = files.find((file) => file.path === 'quests/active.md');
+    expect(active?.body).toContain('nothing on the stage');
   });
 });

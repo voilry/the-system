@@ -11,6 +11,9 @@
 
 export type MemoryFolder = 'core' | 'user' | 'world' | 'quests' | 'ops' | 'scratch';
 
+import { SAFETY_FLOOR_PROMPT } from '../engine/budgets';
+import { PERSONA_IDS, personaGuide } from '../ai/personas';
+
 export const MEMORY_FOLDERS: readonly MemoryFolder[] = [
   'core',
   'user',
@@ -40,14 +43,20 @@ export const FILE_BUDGETS: Record<string, number> = {
   'core/personas/sarcastic.md': 4_000,
   'core/personas/cute.md': 4_000,
   'core/rules.md': 8_000,
-  'user/profile.md': 8_000,
+  // The profile holds the user's own words: the goals, the constraints, the
+  // works, the fails, the avoid list and the observations. Six lists of
+  // twelve lines each fit in one file, and the file is the mirror of the
+  // world, so it is not cut to fit a smaller number.
+  'user/profile.md': 24_000,
   'user/needs-map.md': 6_000,
   'user/patterns.md': 8_000,
   'user/identity.md': 6_000,
   'user/goals.md': 4_000,
   'user/answers.md': 6_000,
   'world/stats.md': 6_000,
-  'world/classes-titles.md': 6_000,
+  // The titles are the record of what the user earned, and every one of them
+  // is still true. The list is never cut, so the file has to hold it.
+  'world/classes-titles.md': 12_000,
   'world/codex.md': 10_000,
   'world/lore.md': 6_000,
   'quests/active.md': 12_000,
@@ -142,12 +151,18 @@ export function makeFile(path: string, description: string, body: string, now: n
  * Read a section of a file. Sections are markdown headings.
  * "Section reads and patch writes, so it never loads or rewrites a whole
  * file for a small change." (plan.md 12.3)
+ *
+ * `undefined` means the section is not there. An empty string means it is
+ * there and holds nothing. The two are different answers: a section that is
+ * missing is a page the model has not got, and a section that is empty is a
+ * page it may write on. Telling the model that an empty section is missing
+ * makes it write a second copy of the heading.
  */
-export function readSection(file: MemoryFile, heading?: string): string {
+export function readSection(file: MemoryFile, heading?: string): string | undefined {
   if (!heading) return file.body;
   const lines = file.body.split('\n');
   const start = lines.findIndex((line) => line.trim().toLowerCase() === `## ${heading.toLowerCase()}`);
-  if (start < 0) return '';
+  if (start < 0) return undefined;
   let end = lines.length;
   for (let i = start + 1; i < lines.length; i += 1) {
     const line = lines[i];
@@ -159,12 +174,37 @@ export function readSection(file: MemoryFile, heading?: string): string {
   return lines.slice(start, end).join('\n');
 }
 
+/**
+ * The content of a section, without its heading.
+ *
+ * `undefined` when the section is not there, an empty string when it is
+ * there and holds nothing.
+ */
+export function sectionContent(file: MemoryFile, heading: string): string | undefined {
+  const section = readSection(file, heading);
+  if (section === undefined) return undefined;
+  return section.split('\n').slice(1).join('\n').trim();
+}
+
 /** List the section headings of a file. */
 export function listSections(file: MemoryFile): string[] {
   return file.body
     .split('\n')
     .filter((line) => line.trim().startsWith('## '))
     .map((line) => line.trim().replace(/^##\s+/, ''));
+}
+
+/**
+ * The first section of a file.
+ *
+ * A line appended to the end of a file with more than one section lands
+ * inside the last one: a note about the user's goals ends up under the
+ * schedule of their day, and a section read cannot find it. So a line goes
+ * into a named section, or into the first one when none is named.
+ */
+export function firstSection(file: MemoryFile): string | undefined {
+  const line = file.body.split('\n').find((entry) => entry.trim().startsWith('## '));
+  return line?.trim().replace(/^##\s+/, '');
 }
 
 /**
@@ -282,33 +322,65 @@ export function appendToSection(
   return { ok: true, body };
 }
 
-/** The seed file set. */
+/**
+ * The seeded file set.
+ *
+ * The core files are the frozen half of the memory, and they are written
+ * out of the code that owns them: the persona guide of a persona is the
+ * guide the prompt sends, and the safety floor is the floor the prompt
+ * carries. They used to be a paraphrase written by hand, so the file on the
+ * device and the prompt the model read were two different rules.
+ *
+ * No file on the device points at a file that is not on the device. The
+ * seeds used to say "see docs/plan.md", which is a document in the
+ * repository and not a page the model can open.
+ */
 export function createMemoryFiles(now: number): MemoryFile[] {
   const files: Array<[string, string, string]> = [
     [
       'core/frozen-prompt.md',
       'The frozen system prompt: identity, world rules, tool contract, design philosophy, memory protocol and the safety floor.',
-      '## identity\nYou are The System. Cold, terse, second person.\n\n## rules\nSee docs/plan.md sections 8, 9, 13 and 14.\n',
+      [
+        '## identity',
+        'You are The System. The frozen system prompt is the system message of every call, and it is the same on every call.',
+        '',
+        '## rules',
+        'The world rules, the tool contract and the safety floor are in that prompt. This file is its index: it does not repeat them, and it cannot change them.',
+        '',
+        '## where',
+        'core/rules.md holds the safety floor in words. The persona guides are in core/personas/.',
+      ].join('\n'),
     ],
-    [
-      'core/personas/system.md',
-      'Style guide for The System persona: cold, terse, procedural.',
-      '## voice\nCold. Terse. Second person. No chattiness.\n\n## limits\nNo exclamation marks. Behaviour focused, never personal.\n',
-    ],
-    [
-      'core/personas/sarcastic.md',
-      'Style guide for the Sarcastic persona: dry, deadpan, mocks the situation not the person.',
-      '## voice\nDry. Deadpan. Mocks the situation and excuses.\n\n## limits\nNever mocks who the user is. Same rules, same bounds.\n',
-    ],
-    [
-      'core/personas/cute.md',
-      'Style guide for the Cute persona: warm, bubbly, dramatically sad about a skipped quest.',
-      '## voice\nWarm. Bubbly. Playful. Dramatically sad about a skip.\n\n## limits\nStakes are still real. Same rules, same bounds.\n',
-    ],
+    ...PERSONA_IDS.map((id): [string, string, string] => {
+      const guide = personaGuide(id);
+      return [
+        `core/personas/${id}.md`,
+        `Style guide for ${guide.name} persona: ${firstSentence(guide.voice).toLowerCase()}.`,
+        [
+          '## voice',
+          guide.voice,
+          '',
+          '## rules',
+          ...guide.rules.map((rule) => `- ${rule}`),
+          '',
+          '## examples',
+          ...guide.examples.map((example) => `- ${example}`),
+        ].join('\n'),
+      ];
+    }),
     [
       'core/rules.md',
       'The frozen rules the AI may not change: economy, states, budgets, safety floor.',
-      '## safety floor\nNo starvation or dehydration quests. No training through a reported injury. Intensity caps. Rest cadence. Crisis handling drops the persona.\n',
+      [
+        '## safety floor',
+        SAFETY_FLOOR_PROMPT,
+        '',
+        '## economy',
+        'xp, gold, keys and shards. The curve, the ceilings, the prices and the penalties are code’s.',
+        '',
+        '## states',
+        'The day, the quest, the dungeon and the plan have their states. Code owns them, and the frozen system prompt lists them.',
+      ].join('\n'),
     ],
     [
       'user/profile.md',
@@ -342,6 +414,12 @@ export function createMemoryFiles(now: number): MemoryFile[] {
   ];
 
   return files.map(([path, description, body]) => makeFile(path, description, body, now));
+}
+
+/** The first sentence of a line of prose, without its full stop. */
+function firstSentence(text: string): string {
+  const stop = text.indexOf('. ');
+  return (stop >= 0 ? text.slice(0, stop) : text).trim();
 }
 
 /**

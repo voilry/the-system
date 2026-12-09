@@ -134,18 +134,27 @@ async function readWorld(): Promise<LoadResult> {
  * The answer is the truth about the write: a device that refused it is not
  * saving the user's day, and the app has to be able to say so instead of
  * losing the work in silence.
+ *
+ * The world and the memory are not written in one batch. The world is the
+ * truth and the memory is its mirror, so a mirror the device would not take
+ * must not cost the user the days they cleared: the world goes down first,
+ * and the mirror follows. A mirror that failed is behind, and the next write
+ * puts it right.
  */
 export async function saveWorld(world: WorldState, memory: MemoryFile[]): Promise<boolean> {
   try {
-    await AsyncStorage.multiSet([
-      [WORLD_KEY, JSON.stringify(world)],
-      [MEMORY_KEY, JSON.stringify(memory)],
-    ]);
-    return true;
+    await AsyncStorage.setItem(WORLD_KEY, JSON.stringify(world));
   } catch {
     // Persistence is best effort. The app keeps working in memory.
     return false;
   }
+  try {
+    await AsyncStorage.setItem(MEMORY_KEY, JSON.stringify(memory));
+  } catch {
+    // The days are down. The mirror is not, and the app says so.
+    return false;
+  }
+  return true;
 }
 
 /**

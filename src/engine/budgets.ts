@@ -389,6 +389,17 @@ export const SAFETY_FLOOR = {
   injurySensitiveUnits: ['km', 'miles', 'reps', 'burpees', 'push-ups', 'sprints', 'kg'],
 } as const;
 
+/**
+ * The safety floor in words.
+ *
+ * plan.md 15 — "the safety floor: one short, non-negotiable block." The
+ * prose lives here, next to the numbers it bounds, so the prompt that
+ * carries it and the file the model may read carry the same words. It was
+ * written out in the prompt module and paraphrased in the memory file, and
+ * the two could drift apart.
+ */
+export const SAFETY_FLOOR_PROMPT = `No starvation or dehydration style quests. No training through a reported injury. Intensity caps on effort and on long quests. A rest cadence is enforced. Crisis handling drops the persona and speaks plainly.`;
+
 /* ------------------------------------------------------------------ *
  * Classes (plan.md 7.5 and 14.4)
  * ------------------------------------------------------------------ */
