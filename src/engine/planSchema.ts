@@ -11,6 +11,40 @@
 
 import { z } from 'zod';
 
+/**
+ * The ids the model writes.
+ *
+ * An id is a key in a table the engine keeps: the quest runtimes, the
+ * question queue, the rules that fired, the shelf, the plan book. It is also
+ * part of a path — "dungeons.d1.floors.f1.title" — and that path is read by
+ * the model on the next night.
+ *
+ * So an id is short, and it is made of the characters a key can hold: no
+ * spaces, no line breaks, nothing that can be read as part of a path or a
+ * query. A model that writes "Morning Walk" as an id is told what an id may
+ * look like and writes it again; the answer is bounced back with the rule,
+ * not silently rewritten, because every id is named in a dozen places and
+ * one renamed id is one broken reference.
+ *
+ * The length is a bound on the input as much as on the key: an id of five
+ * thousand characters is not a name, and the world should not have to carry
+ * it.
+ */
+export const MAX_ID_LENGTH = 64;
+
+/** The characters an id may hold. */
+export const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:~-]*$/;
+
+/** The id the model writes. */
+export const IdSchema = z
+  .string()
+  .min(1)
+  .max(MAX_ID_LENGTH)
+  .regex(
+    ID_PATTERN,
+    'Ids are short and plain: letters, digits, dashes, underscores, dots and colons, and no spaces',
+  );
+
 export const DayTypeSchema = z.enum(['normal', 'boss-day', 'recovery', 'rest', 'catch-up']);
 export const RankSchema = z.enum(['E', 'D', 'C', 'B', 'A', 'S']);
 export const VerificationSchema = z.enum(['self-report', 'usage-data', 'health-connect']);
@@ -42,7 +76,7 @@ export const QuestStakesSchema = z.object({
 });
 
 export const QuestSchema = z.object({
-  id: z.string().min(1),
+  id: IdSchema,
   title: z.string().min(1).max(80),
   objective: z.string().min(1).max(240),
   target: QuestTargetSchema,
@@ -59,7 +93,7 @@ export const QuestSchema = z.object({
   needTag: z.string().min(1).max(60),
   verification: VerificationSchema,
   predictedCompletion: z.number().min(0).max(1),
-  floorId: z.string().optional(),
+  floorId: IdSchema.optional(),
   /** Marks the boss floor of a dungeon. It must be the last floor. */
   isBoss: z.boolean().optional(),
 });
@@ -74,7 +108,7 @@ export const QuestSchema = z.object({
  */
 export const ContingencyConditionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('all-quests-done-by'), time: z.string() }),
-  z.object({ type: z.literal('quest-completed'), questId: z.string() }),
+  z.object({ type: z.literal('quest-completed'), questId: IdSchema }),
   z.object({ type: z.literal('scroll-minutes-after'), minutes: z.number(), after: z.string() }),
   z.object({ type: z.literal('idle-minutes-after'), minutes: z.number(), after: z.string() }),
   z.object({ type: z.literal('completion-count'), count: z.number(), before: z.string() }),
@@ -85,7 +119,7 @@ export const ContingencyConditionSchema = z.discriminatedUnion('type', [
 ]);
 
 export const DungeonSchema = z.object({
-  id: z.string().min(1),
+  id: IdSchema,
   name: z.string().min(1).max(80),
   rank: RankSchema,
   theme: z.string().min(1).max(120),
@@ -124,22 +158,22 @@ export const CONTINGENCY_EFFECT_TYPES = ['reveal', 'fire-interrupt', 'fire-quest
  * fires, and the plan would look complete while doing nothing.
  */
 export const ContingencyEffectSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('reveal'), refId: z.string() }),
-  z.object({ type: z.literal('fire-interrupt'), refId: z.string() }),
-  z.object({ type: z.literal('fire-question'), refId: z.string() }),
+  z.object({ type: z.literal('reveal'), refId: IdSchema }),
+  z.object({ type: z.literal('fire-interrupt'), refId: IdSchema }),
+  z.object({ type: z.literal('fire-question'), refId: IdSchema }),
 ]);
 
 export const ContingencyRuleSchema = z.object({
-  id: z.string().min(1),
+  id: IdSchema,
   condition: ContingencyConditionSchema,
   effect: ContingencyEffectSchema,
   fired: z.boolean().optional(),
 });
 
-export const QuestionOptionSchema = z.object({ id: z.string().min(1), label: z.string().min(1).max(120) });
+export const QuestionOptionSchema = z.object({ id: IdSchema, label: z.string().min(1).max(120) });
 
 export const QuestionCardSchema = z.object({
-  id: z.string().min(1),
+  id: IdSchema,
   type: QuestionTypeSchema,
   prompt: z.string().min(1).max(240),
   options: z.array(QuestionOptionSchema).optional(),
@@ -151,7 +185,7 @@ export const QuestionCardSchema = z.object({
 });
 
 export const SealedEventSchema = z.object({
-  id: z.string().min(1),
+  id: IdSchema,
   kind: z.enum(['hidden-quest', 'interrupt', 'question']),
   window: z.object({ start: z.string().min(1), end: z.string().min(1) }),
   condition: ContingencyConditionSchema.optional(),
@@ -189,15 +223,15 @@ export const ReplyLinesSchema = z.record(z.string(), ReplyLineSetSchema);
  */
 export const MarketEffectSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('shield-missed-day') }),
-  z.object({ type: z.literal('reroll-quest'), questId: z.string() }),
-  z.object({ type: z.literal('rest-day'), date: z.string() }),
+  z.object({ type: z.literal('reroll-quest'), questId: IdSchema }),
+  z.object({ type: z.literal('rest-day'), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
   z.object({ type: z.literal('xp-boost'), multiplier: z.number(), minutes: z.number() }),
   z.object({ type: z.literal('lift-cooldown'), minutes: z.number() }),
-  z.object({ type: z.literal('unlock-dungeon'), dungeonId: z.string() }),
+  z.object({ type: z.literal('unlock-dungeon'), dungeonId: IdSchema }),
 ]);
 
 export const MarketStockItemSchema = z.object({
-  id: z.string().min(1),
+  id: IdSchema,
   name: z.string().min(1).max(80),
   type: z.enum([
     'streak-shield',
@@ -215,13 +249,13 @@ export const MarketStockItemSchema = z.object({
 });
 
 export const WakeTriggerSchema = z.object({
-  id: z.string().min(1),
+  id: IdSchema,
   reason: z.enum(['illness', 'travel', 'schedule-change', 'user-replan-request', 'plan-authored']),
   condition: ContingencyConditionSchema.optional(),
 });
 
 export const GatePoolItemSchema = z.object({
-  id: z.string().min(1).max(80),
+  id: IdSchema,
   name: z.string().min(1).max(80),
   description: z.string().min(1).max(240),
   rarity: z.enum(['common', 'rare', 'epic', 'legendary']),
@@ -230,7 +264,7 @@ export const GatePoolItemSchema = z.object({
 });
 
 export const PlanSchema = z.object({
-  id: z.string().min(1),
+  id: IdSchema,
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   dayType: DayTypeSchema,
   focus: z.string().min(1).max(160),

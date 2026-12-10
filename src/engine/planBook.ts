@@ -17,6 +17,7 @@
  */
 
 import { bookIds, uniquePlanIds } from './planIds';
+import { sanitizeValue } from './sanitize';
 import { buildStarterPlan } from './starterPlan';
 import { DAY_TYPES, PLAN_STATES } from './types';
 import type { DayRuntime, IntensityMode, PersonaId, Plan, PlanState, Rank, UserOverride } from './types';
@@ -166,7 +167,17 @@ export function migratePlan(raw: unknown, fallbackState: PlanState = 'validated'
   const predictions = asObject(plan.predictions);
   const dayCompletion = predictions.dayCompletion;
 
-  return {
+  /**
+   * The plan is put back on one line.
+   *
+   * A plan that was saved before the app cleaned its own text may carry a
+   * line break in a title. The plan is rendered, filed in the memory files
+   * and read back into the next prompt, so the text is put on one line here
+   * as it comes in. The keys of the reply lines are left alone: a key that
+   * does not match a quest is a plan the validator refuses, not a key to
+   * rename.
+   */
+  const repaired: Plan = {
     id,
     date,
     dayType,
@@ -194,6 +205,8 @@ export function migratePlan(raw: unknown, fallbackState: PlanState = 'validated'
     revealShownAt: typeof plan.revealShownAt === 'number' ? plan.revealShownAt : undefined,
     state,
   };
+
+  return sanitizeValue(repaired).value as Plan;
 }
 
 /**

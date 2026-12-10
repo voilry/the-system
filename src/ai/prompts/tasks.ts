@@ -203,6 +203,7 @@ ${outputShape}
 
 - One active dungeon. ${PLAN_LIMITS.minFloors} to ${PLAN_LIMITS.maxFloors} floors. The boss floor is last. The day carries one dungeon, and at most ${PLAN_LIMITS.maxStandaloneQuests} quests sit outside it.
 - Every id in the day is its own. A quest, a sealed event, a card, a contingency rule, a wake trigger and a gate entry never share an id with anything else.
+- An id is a machine key, not a title: letters, digits, dashes, underscores, dots and colons, and no spaces. Keep it short. Every string you write is one line: no line breaks anywhere in the plan.
 - Every floor carries the id of the dungeon that holds it. A quest outside a dungeon carries no floor id, and neither does a sealed quest.
 - The dungeon opens in its window and shuts at the end of it. The window has to cover every deadline inside it: a floor due at 21:00 cannot live in a dungeon that shuts at noon. A window opens and shuts at different times.
 - The dungeon may carry an entry condition. It is a condition code can evaluate, written in the same vocabulary as the sealed conditions below, and the dungeon stays shut until it holds. Do not write a condition that waits for a floor of the dungeon itself: the dungeon would wait for its own door.

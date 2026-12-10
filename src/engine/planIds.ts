@@ -23,6 +23,22 @@
  */
 
 import type { Plan, Quest } from './types';
+import { MAX_ID_LENGTH } from './planSchema';
+
+/**
+ * An id that still fits inside the bound.
+ *
+ * The app's own renames — a fallback, a day-scoped copy — add a suffix to an
+ * id the model wrote. The result has to stay inside the same bound the
+ * schema holds the model to, or a plan the app renamed would fail the
+ * validator the next time it is checked, and a renamed plan is checked: the
+ * fallback of a night is built from the last plan and validated again.
+ */
+export function boundedId(base: string, suffix: string): string {
+  const room = MAX_ID_LENGTH - suffix.length;
+  const head = base.slice(0, Math.max(1, room)).replace(/[.~:_-]+$/, '');
+  return `${head || 'plan'}${suffix}`;
+}
 
 /**
  * Every id that belongs to a single day and is used as a key in a shared
@@ -82,10 +98,10 @@ export function uniquePlanIds(plan: Plan, used: ReadonlySet<string>): Plan {
   for (const id of dayScopedIds(plan)) taken.add(id);
 
   for (const id of collisions) {
-    let candidate = `${id}~${plan.date}`;
+    let candidate = boundedId(id, `~${plan.date}`);
     let counter = 2;
     while (taken.has(candidate)) {
-      candidate = `${id}~${plan.date}~${counter}`;
+      candidate = boundedId(id, `~${plan.date}~${counter}`);
       counter += 1;
     }
     taken.add(candidate);

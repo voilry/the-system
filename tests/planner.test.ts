@@ -311,6 +311,26 @@ describe('planNextDay', () => {
     expect(result.issues.some((issue) => issue.includes('reward'))).toBe(true);
   });
 
+  it('keeps the notes that travel to the next night on one line', async () => {
+    // The notes are rendered as a list in the next prompt. A key the model
+    // wrote with a line break in it must not become a section of that
+    // prompt, and the error that names it must be one line too.
+    const plan = planFor('2026-01-01', 'A day.');
+    plan.replyLines['bad\nkey'] = plan.replyLines.f1!;
+    client.completePlan.mockResolvedValue(answer(JSON.stringify({ plans: [plan] })));
+
+    const result = await planNextDay({
+      state: createWorld(new Date(2026, 0, 1, 7, 0).getTime()),
+      settings,
+      date: '2026-01-01',
+      dates: ['2026-01-01'],
+      daysMissed: 0,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.issues.every((issue) => !issue.includes('\n'))).toBe(true);
+  });
+
   it('tells the model why the day is being rewritten', async () => {
     // A mid-day wake happens because something changed. The model cannot see
     // the override, the trigger or the request, so the reason has to travel

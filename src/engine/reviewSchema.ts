@@ -16,18 +16,38 @@
 import { z } from 'zod';
 
 import { PLAN_LIMITS } from './budgets';
+import { sanitizeText } from './sanitize';
 
 /**
  * A string that must say something.
  *
  * A blank name is not a name. The engine trims and drops blanks; the
  * schema refuses them before they reach it.
+ *
+ * The text is put on one line first. The review and the awakening are
+ * written by the model and filed by the app: a line break in a pattern or
+ * in a piece of evidence becomes a second line in a file the planner reads,
+ * and a mark that is read but not seen is read by the planner and never by
+ * the user.
  */
 function text(max: number) {
   return z
     .string()
-    .max(max)
-    .refine((value) => value.trim().length > 0, { message: 'must not be blank' });
+    .transform(sanitizeText)
+    .pipe(
+      z
+        .string()
+        .max(max)
+        .refine((value) => value.trim().length > 0, { message: 'must not be blank' }),
+    );
+}
+
+/** A line of free text that may be empty. */
+function optionalText(max: number) {
+  return z
+    .string()
+    .transform(sanitizeText)
+    .pipe(z.string().max(max));
 }
 
 /** A line of free text. Long enough for a sentence, short enough for a row. */
@@ -75,22 +95,22 @@ export const ClassSchema = z.object({
 export const CodexSetSchema = z.object({
   id: text(60),
   name: text(80),
-  theme: z.string().max(200).default(''),
+  theme: optionalText(200).default(''),
   size: z.number().int().min(6).max(12),
-  completionReward: z.string().max(200).default(''),
+  completionReward: optionalText(200).default(''),
 });
 
 /** What the weekly review hands back (plan.md 10.6). */
 export const WeeklyReviewSchema = z
   .object({
-    summary: z.string().max(1200).optional(),
+    summary: optionalText(1200).optional(),
     patterns: z.array(LineSchema).max(24).optional(),
     needsMap: z.array(NeedsAreaSchema).max(PLAN_LIMITS.maxStats).optional(),
     stats: z.array(StatSchema).max(PLAN_LIMITS.maxStats).optional(),
     titles: z.array(TitleSchema).max(4).optional(),
     sets: z.array(CodexSetSchema).max(4).optional(),
     class: ClassSchema.optional(),
-    handoff: z.string().max(1200).optional(),
+    handoff: optionalText(1200).optional(),
   })
   /**
    * A review has to carry something.
@@ -153,8 +173,8 @@ export const AwakeningSchema = z
     profile: z
       .object({
         goals: z.array(LineSchema).max(12).optional(),
-        baseline: z.string().max(400).optional(),
-        schedule: z.string().max(400).optional(),
+        baseline: optionalText(400).optional(),
+        schedule: optionalText(400).optional(),
         constraints: z.array(LineSchema).max(12).optional(),
         works: z.array(LineSchema).max(12).optional(),
         fails: z.array(LineSchema).max(12).optional(),
@@ -166,7 +186,7 @@ export const AwakeningSchema = z
     stats: z.array(StatSchema).max(PLAN_LIMITS.maxStats).optional(),
     titles: z.array(TitleSchema).max(4).optional(),
     sets: z.array(CodexSetSchema).max(4).optional(),
-    handoff: z.string().max(1200).optional(),
+    handoff: optionalText(1200).optional(),
   })
   /**
    * A distillation has to carry something.

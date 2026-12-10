@@ -27,6 +27,7 @@ import {
   DUNGEON_STATES as DUNGEON_STATE_LIST,
   QUEST_STATES as QUEST_STATE_LIST,
 } from './types';
+import { sanitizeText } from './sanitize';
 
 export interface DigestInput {
   plan: Plan;
@@ -60,13 +61,22 @@ export function buildDayDigest(input: DigestInput): DayDigest {
     const actual = runtime.state === 'completed' ? 1 : runtime.state === 'partial' ? 0.5 : 0;
     return {
       questId: runtime.questId,
-      title: quest?.title ?? runtime.questId,
+      /**
+       * The digest is written down and read back.
+       *
+       * Every file the day is filed into is line-based: one line is one
+       * record, and the search index reads them a line at a time. So the
+       * words the digest carries are one line each, whatever wrote them —
+       * the plan, the user's own note, or a day that was opened and did
+       * nothing in it.
+       */
+      title: sanitizeText(quest?.title ?? runtime.questId),
       // plan.md 10.4 — the review checks the balance of the needs, so the
       // digest has to say which need each quest served.
-      needTag: quest?.needTag ?? 'unstated',
+      needTag: sanitizeText(quest?.needTag ?? 'unstated'),
       // plan.md 11 — the vote the quest casts for who the user is becoming.
       // The digest is the record of the day, so the vote belongs here.
-      ...(quest?.identityVote ? { identityVote: quest.identityVote } : {}),
+      ...(quest?.identityVote ? { identityVote: sanitizeText(quest.identityVote) } : {}),
       state: runtime.state,
       predicted: quest?.predictedCompletion ?? 0,
       actual,
@@ -81,9 +91,9 @@ export function buildDayDigest(input: DigestInput): DayDigest {
     const dungeon = input.plan.dungeons.find((entry) => entry.id === runtime.dungeonId);
     return {
       dungeonId: runtime.dungeonId,
-      name: dungeon?.name ?? runtime.dungeonId,
+      name: sanitizeText(dungeon?.name ?? runtime.dungeonId),
       // The theme travels with the name: the dungeon and what it was about.
-      theme: dungeon?.theme ?? '',
+      theme: sanitizeText(dungeon?.theme ?? ''),
       state: runtime.state,
       floorsCleared: runtime.currentFloorIndex,
       floorsTotal: dungeon?.floors.length ?? 0,
@@ -93,8 +103,8 @@ export function buildDayDigest(input: DigestInput): DayDigest {
   const digest: DayDigest = {
     date: input.plan.date,
     dayType: input.plan.dayType,
-    focus: input.plan.focus,
-    focusNeed: input.plan.focusNeed,
+    focus: sanitizeText(input.plan.focus),
+    focusNeed: sanitizeText(input.plan.focusNeed),
     daysMissed: input.daysMissed,
     quests,
     dungeons,
@@ -102,10 +112,15 @@ export function buildDayDigest(input: DigestInput): DayDigest {
     penalties: input.penalties,
   };
 
-  if (input.debrief) digest.debrief = input.debrief;
+  if (input.debrief) {
+    digest.debrief = {
+      ...(input.debrief.note !== undefined ? { note: sanitizeText(input.debrief.note) } : {}),
+      ...(input.debrief.mood !== undefined ? { mood: sanitizeText(input.debrief.mood) } : {}),
+    };
+  }
   if (input.usage) digest.usage = input.usage;
   if (input.health) digest.health = input.health;
-  if (input.label) digest.label = input.label;
+  if (input.label) digest.label = sanitizeText(input.label);
 
   return digest;
 }
@@ -156,8 +171,16 @@ function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
+/**
+ * A piece of text from a stored digest.
+ *
+ * The digest is written down and read back, and the files it is filed into
+ * are line-based. So the text is put on one line here, whatever wrote it: a
+ * save from an older version, or a file that was written by something else.
+ */
 function asText(value: unknown, fallback: string): string {
-  return typeof value === 'string' && value.length > 0 ? value : fallback;
+  if (typeof value !== 'string' || value.length === 0) return fallback;
+  return sanitizeText(value) || fallback;
 }
 
 function asNumber(value: unknown, fallback: number): number {
@@ -198,7 +221,7 @@ export function migrateDigest(raw: unknown): DayDigest | null {
       // The vote the quest cast. A day written before the votes were kept
       // comes back without them, and the file says so rather than pretending.
       ...(typeof quest.identityVote === 'string' && quest.identityVote.trim().length > 0
-        ? { identityVote: quest.identityVote }
+        ? { identityVote: sanitizeText(quest.identityVote) }
         : {}),
       state: asOneOf(quest.state, QUEST_STATES, 'declined'),
       predicted: asNumber(quest.predicted, 0),
@@ -218,7 +241,7 @@ export function migrateDigest(raw: unknown): DayDigest | null {
       dungeonId: asText(dungeon.dungeonId, 'unknown'),
       name: asText(dungeon.name, 'unknown'),
       // The theme travels with the name: the dungeon and what it was about.
-      theme: typeof dungeon.theme === 'string' ? dungeon.theme : '',
+      theme: typeof dungeon.theme === 'string' ? sanitizeText(dungeon.theme) : '',
       state: asOneOf(dungeon.state, DUNGEON_STATES, 'collapsed'),
       floorsCleared: asNumber(dungeon.floorsCleared, 0),
       floorsTotal: asNumber(dungeon.floorsTotal, 0),
@@ -249,7 +272,11 @@ export function migrateDigest(raw: unknown): DayDigest | null {
   };
 
   if (digest.debrief && typeof digest.debrief === 'object') {
-    repaired.debrief = digest.debrief as DebriefInput;
+    const debrief = digest.debrief as DebriefInput;
+    repaired.debrief = {
+      ...(typeof debrief.note === 'string' ? { note: sanitizeText(debrief.note) } : {}),
+      ...(typeof debrief.mood === 'string' ? { mood: sanitizeText(debrief.mood) } : {}),
+    };
   }
   if (digest.usage && typeof digest.usage === 'object') {
     repaired.usage = digest.usage as UsageDigest;
@@ -257,7 +284,7 @@ export function migrateDigest(raw: unknown): DayDigest | null {
   if (digest.health && typeof digest.health === 'object') {
     repaired.health = digest.health as HealthDigest;
   }
-  if (typeof digest.label === 'string') repaired.label = digest.label;
+  if (typeof digest.label === 'string') repaired.label = sanitizeText(digest.label);
 
   return repaired;
 }

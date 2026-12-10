@@ -17,6 +17,7 @@ import type { LiveBudget } from '../engine/budgets';
 import { INTERRUPT_RULES } from '../engine/budgets';
 import { countNoun } from '../engine/copy';
 import { answerTopic } from '../engine/questions';
+import { sanitizeText } from '../engine/sanitize';
 import type { DayDigest, Plan, Signal } from '../engine/types';
 import {
   compactPatterns,
@@ -39,7 +40,7 @@ import { memoryTools, type MemoryTools } from './tools';
 /** The plan's own reason, for the decision log. */
 function decisionLine(digest: DayDigest, decision?: string): string | undefined {
   if (!decision || decision.trim().length === 0) return undefined;
-  return `- ${digest.date}: ${decision.trim()}`;
+  return `- ${digest.date}: ${sanitizeText(decision)}`;
 }
 
 /**
@@ -52,7 +53,7 @@ function decisionLine(digest: DayDigest, decision?: string): string | undefined 
 function eventLines(signals: Signal[], date: string): string {
   if (signals.length === 0) return '';
   return signals
-    .map((signal) => `- ${date} · ${signal.type} · ${signal.reason}`)
+    .map((signal) => `- ${date} · ${signal.type} · ${sanitizeText(signal.reason)}`)
     .join('\n');
 }
 
@@ -62,7 +63,7 @@ function archiveLines(digest: DayDigest): string {
     .map((quest) => {
       const actual = quest.state === 'completed' ? 'done' : quest.state === 'partial' ? 'half' : quest.state;
       const roll = quest.roll && quest.roll !== 'normal' ? ` (${quest.roll})` : '';
-      return `- ${digest.date} · ${quest.title} · ${actual}${roll}`;
+      return `- ${digest.date} · ${sanitizeText(quest.title)} · ${actual}${roll}`;
     })
     .join('\n');
   return quests || `- ${digest.date} · nothing was offered`;
@@ -76,16 +77,16 @@ function summaryLine(digest: DayDigest): string {
     (quest) => quest.state === 'declined' || quest.state === 'expired',
   ).length;
   const parts = [
-    `${digest.date} · ${digest.dayType} · ${digest.focus}`,
+    `${digest.date} · ${digest.dayType} · ${sanitizeText(digest.focus)}`,
     `done ${done}, half ${half}, dropped ${missed}`,
     `+${digest.rewards.xp} xp, +${digest.rewards.gold} gold, +${countNoun(digest.rewards.keys, 'key')}`,
   ];
   if (digest.penalties.xp > 0 || digest.penalties.gold > 0) {
     parts.push(`stakes took ${digest.penalties.xp} xp and ${digest.penalties.gold} gold`);
   }
-  if (digest.debrief?.note) parts.push(`note: ${digest.debrief.note}`);
-  if (digest.debrief?.mood) parts.push(`mood: ${digest.debrief.mood}`);
-  if (digest.label) parts.push(digest.label);
+  if (digest.debrief?.note) parts.push(`note: ${sanitizeText(digest.debrief.note)}`);
+  if (digest.debrief?.mood) parts.push(`mood: ${sanitizeText(digest.debrief.mood)}`);
+  if (digest.label) parts.push(sanitizeText(digest.label));
   return `- ${parts.join(' · ')}`;
 }
 
@@ -94,7 +95,9 @@ function patternLines(digest: DayDigest): string {
   const lines: string[] = [];
   const dropped = digest.quests.filter((quest) => quest.state === 'declined' || quest.state === 'expired');
   if (dropped.length > 0) {
-    lines.push(`- ${digest.date}: dropped ${dropped.map((quest) => quest.title).join(', ')}`);
+    lines.push(
+      `- ${digest.date}: dropped ${dropped.map((quest) => sanitizeText(quest.title)).join(', ')}`,
+    );
   }
   const twoMinute = digest.quests.filter((quest) => quest.usedTwoMinute);
   if (twoMinute.length > 0) {
@@ -169,7 +172,9 @@ export function journalWorld(
     '## active',
     '',
     ...(quests.length > 0
-      ? quests.map((quest) => `- ${quest.title} · ${countNoun(quest.timer.minutes, 'minute')}`)
+      ? quests.map(
+          (quest) => `- ${sanitizeText(quest.title)} · ${countNoun(quest.timer.minutes, 'minute')}`,
+        )
       : ['- nothing on the stage']),
   ].join('\n');
   tools.patchMemory('quests/active.md', 'active', active);
@@ -373,12 +378,20 @@ export function journalAnswer(
   label: string,
   at: number,
 ): MemoryFile[] {
-  const text = label.trim();
+  /**
+   * The answer is one line.
+   *
+   * The field the user answers in can hold several lines, and the file the
+   * answer is filed in is a list: one line is one answer. An answer that
+   * breaks over two lines is two answers to the planner, and the second one
+   * has no topic and no meaning. So the line breaks go and the words stay.
+   */
+  const text = sanitizeText(label);
   if (!text) return files;
 
   const { kind, topic } = answerTopic(card.reason);
   const target = answerTarget(kind);
-  const line = `- ${topic}: ${text}`;
+  const line = `- ${sanitizeText(topic)}: ${text}`;
 
   const filed = fileAnswer(files, target, line);
   if (filed) {
@@ -524,7 +537,14 @@ export function journalProfile(
 ): MemoryFile[] {
   const tools = memoryTools(files);
 
-  const line = (value: string): string => value.trim().replace(/\s+/g, ' ');
+  /**
+   * One line, one record.
+   *
+   * The profile is a list of the user's own words, and the list is read a
+   * line at a time. A line that breaks is two records, so the words go on
+   * one line and the marks that are read but not seen go with them.
+   */
+  const line = (value: string): string => sanitizeText(value);
 
   // The room is made before the sections are written, so the goals and the
   // constraints do not lose their place to an observation.
@@ -551,9 +571,9 @@ export function journalProfile(
     'map',
     profile.needsMap.map(
       (area) =>
-        `${area.name} (${area.id}): weight ${area.weight.toFixed(2)}, confidence ${area.confidence.toFixed(
+        `${sanitizeText(area.name)} (${sanitizeText(area.id)}): weight ${area.weight.toFixed(2)}, confidence ${area.confidence.toFixed(
           2,
-        )}${area.evidence.length > 0 ? ` — ${area.evidence.join('; ')}` : ''}`,
+        )}${area.evidence.length > 0 ? ` — ${area.evidence.map((item) => sanitizeText(item)).join('; ')}` : ''}`,
     ),
   );
 
@@ -563,9 +583,9 @@ export function journalProfile(
     'stats',
     stats.map(
       (stat) =>
-        `${stat.name}: ${stat.value}${stat.delta ? ` (${stat.delta > 0 ? '+' : ''}${stat.delta})` : ''} — ${
-          stat.evidence
-        }`,
+        `${sanitizeText(stat.name)}: ${stat.value}${stat.delta ? ` (${stat.delta > 0 ? '+' : ''}${stat.delta})` : ''} — ${sanitizeText(
+          stat.evidence,
+        )}`,
     ),
   );
 
@@ -590,7 +610,7 @@ export function journalLore(
 ): MemoryFile[] {
   const tools = memoryTools(files);
 
-  const line = (value: string): string => value.trim().replace(/\s+/g, ' ');
+  const line = (value: string): string => sanitizeText(value);
   const setId = (id: string): string => id.split(':')[0] ?? id;
 
   writeSection(
@@ -599,7 +619,7 @@ export function journalLore(
     'relics',
     relics.map((relic) => {
       const why = line(relic.hint ?? relic.description);
-      return `${relic.name} (${setId(relic.id)}) — ${why}`;
+      return `${line(relic.name)} (${setId(relic.id)}) — ${why}`;
     }),
   );
 
@@ -620,7 +640,7 @@ function identityLines(digest: DayDigest): string {
     if (quest.state !== 'completed' && quest.state !== 'partial') continue;
     const vote = quest.identityVote?.trim();
     if (!vote) continue;
-    lines.push(`- ${digest.date} · ${quest.title} — ${vote}`);
+    lines.push(`- ${digest.date} · ${sanitizeText(quest.title)} — ${sanitizeText(vote)}`);
   }
   return lines.join('\n');
 }
@@ -643,11 +663,13 @@ function handoffLine(digest: DayDigest): string {
     .filter((quest) => quest.state === 'declined' || quest.state === 'expired')
     .map((quest) => quest.title);
 
-  const parts = [`focus ${digest.focus}`];
-  if (done.length > 0) parts.push(`cleared ${done.join(', ')}`);
-  if (dropped.length > 0) parts.push(`dropped ${dropped.join(', ')}`);
-  if (digest.debrief?.mood) parts.push(`mood ${digest.debrief.mood}`);
-  if (digest.debrief?.note) parts.push(`the user wrote "${digest.debrief.note}"`);
+  const parts = [`focus ${sanitizeText(digest.focus)}`];
+  if (done.length > 0) parts.push(`cleared ${done.map((title) => sanitizeText(title)).join(', ')}`);
+  if (dropped.length > 0) {
+    parts.push(`dropped ${dropped.map((title) => sanitizeText(title)).join(', ')}`);
+  }
+  if (digest.debrief?.mood) parts.push(`mood ${sanitizeText(digest.debrief.mood)}`);
+  if (digest.debrief?.note) parts.push(`the user wrote "${sanitizeText(digest.debrief.note)}"`);
 
   return `- ${digest.date}: ${parts.join(' · ')}`;
 }
@@ -663,10 +685,13 @@ function handoffLine(digest: DayDigest): string {
 function planHandoffLine(plan: Plan): string {
   const quests = [...plan.dungeons.flatMap((dungeon) => dungeon.floors), ...plan.quests];
   const parts = [
-    `${plan.fallback ? 'fallback day' : `planned ${countNoun(quests.length, 'quest')}`} around "${plan.focus}"`,
+    `${plan.fallback ? 'fallback day' : `planned ${countNoun(quests.length, 'quest')}`} around "${sanitizeText(plan.focus)}"`,
   ];
   const decision = plan.decision?.trim();
-  if (decision) parts.push(decision.length > 160 ? `${decision.slice(0, 160).trimEnd()}…` : decision);
+  if (decision) {
+    const line = sanitizeText(decision);
+    parts.push(line.length > 160 ? `${line.slice(0, 160).trimEnd()}…` : line);
+  }
   return `- ${plan.date}: ${parts.join(' · ')}`;
 }
 
@@ -747,7 +772,7 @@ export function journalPlan(files: MemoryFile[], plan: Plan): MemoryFile[] {
  */
 function writePatterns(tools: MemoryTools, patterns: string[]): boolean {
   const body = (lines: string[]) =>
-    ['## patterns', '', ...lines.map((pattern) => `- ${pattern}`)].join('\n');
+    ['## patterns', '', ...lines.map((pattern) => `- ${sanitizeText(pattern)}`)].join('\n');
 
   if (tools.patchMemory('user/patterns.md', 'patterns', body(patterns)).ok) return true;
 
@@ -787,7 +812,7 @@ export function journalTitles(
 
   if (classEntry) {
     writeSection(tools, 'world/classes-titles.md', 'classes', [
-      `${classEntry.name}: ${classEntry.description}`,
+      `${sanitizeText(classEntry.name)}: ${sanitizeText(classEntry.description)}`,
     ]);
   }
   if (titles.length > 0) {
@@ -795,7 +820,9 @@ export function journalTitles(
       tools,
       'world/classes-titles.md',
       'titles',
-      titles.map((title) => `${title.name}: ${title.description}`),
+      titles.map(
+        (title) => `${sanitizeText(title.name)}: ${sanitizeText(title.description)}`,
+      ),
     );
   }
 
@@ -822,8 +849,12 @@ export function journalReview(
   // The logs are written the way the day writes them: the log is trimmed
   // first when it is full, so the review's record is never the line that
   // gets dropped.
-  if (review.summary) writeLog(tools, 'ops/decisions-log.md', `- review: ${review.summary}`);
-  if (review.handoff) writeLog(tools, 'scratch/notes-to-self.md', `- review: ${review.handoff}`);
+  if (review.summary) {
+    writeLog(tools, 'ops/decisions-log.md', `- review: ${sanitizeText(review.summary)}`);
+  }
+  if (review.handoff) {
+    writeLog(tools, 'scratch/notes-to-self.md', `- review: ${sanitizeText(review.handoff)}`);
+  }
 
   return tools.state.files;
 }

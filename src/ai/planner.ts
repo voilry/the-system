@@ -16,6 +16,7 @@ import { calibrate } from '../engine/calibration';
 import { USAGE_SIGNAL_RULES, PLAN_LIMITS } from '../engine/budgets';
 import { countNoun } from '../engine/copy';
 import { similarDayLines, similarDays, type SimilarDay } from '../engine/similarDays';
+import { flattenLine } from '../engine/sanitize';
 import { WeeklyReviewSchema } from '../engine/reviewSchema';
 import { scaleDownPlan, validatePlan, type ValidationContext } from '../engine/validator';
 import { consecutiveNonRestDays, type WorldState } from '../engine/world';
@@ -701,8 +702,18 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     // night.
     const attemptNotes: string[] = [];
     const note = (message: string) => {
-      attemptIssues.push(message);
-      issues.push(message);
+      /**
+       * A note is one line.
+       *
+       * The notes are the app's words about the model's answer, and they are
+       * rendered as a list in the next prompt. A note that carries a line
+       * break becomes two list items, and a note that carries a heading
+       * becomes a section of the prompt the model was never given. So the
+       * note is flattened here, once, whatever it was built from.
+       */
+      const line = flattenLine(message);
+      attemptIssues.push(line);
+      issues.push(line);
     };
     const retry =
       carriedIssues.length > 0
@@ -815,7 +826,7 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
       attemptNotes.push(
         ...result.issues
           .filter((issue) => issue.severity === 'warning')
-          .map((issue) => `${issue.path}: ${issue.message}`),
+          .map((issue) => flattenLine(`${issue.path}: ${issue.message}`)),
       );
       validated.push(result.plan);
       for (const dungeon of result.plan.dungeons) {
@@ -875,7 +886,7 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
           ? {
               notes: validated.issues
                 .filter((issue) => issue.severity === 'warning')
-                .map((issue) => `${issue.path}: ${issue.message}`),
+                .map((issue) => flattenLine(`${issue.path}: ${issue.message}`)),
             }
           : {}),
         error: lastError,

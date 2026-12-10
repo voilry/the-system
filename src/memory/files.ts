@@ -13,6 +13,7 @@ export type MemoryFolder = 'core' | 'user' | 'world' | 'quests' | 'ops' | 'scrat
 
 import { SAFETY_FLOOR_PROMPT } from '../engine/budgets';
 import { personaGuide } from '../engine/personas';
+import { sanitizeLines } from '../engine/sanitize';
 import { PERSONA_IDS } from '../engine/types';
 
 export const MEMORY_FOLDERS: readonly MemoryFolder[] = [
@@ -136,8 +137,22 @@ export function withDescription(body: string, description: string): string {
   return `${header}\n${body}`;
 }
 
+/**
+ * The body as the files hold it.
+ *
+ * The memory files are line-based: one line is one record, and the search
+ * index reads them a line at a time. Text that arrives from outside — a
+ * quest title, an answer, a line the model wrote — is put on one line
+ * before it is filed, so a line break inside a record cannot become a
+ * second record. The breaks between the lines of a body stay: a file with
+ * sections still has sections.
+ */
+function fileBody(body: string): string {
+  return sanitizeLines(body);
+}
+
 export function makeFile(path: string, description: string, body: string, now: number): MemoryFile {
-  const text = withDescription(body, description);
+  const text = withDescription(fileBody(body), description);
   return {
     path,
     description,
@@ -235,7 +250,7 @@ export function patchSection(
     }
   }
 
-  const replacementLines = replacement.split('\n');
+  const replacementLines = fileBody(replacement).split('\n');
   const first = replacementLines[0]?.trim().toLowerCase() ?? '';
   const carriesHeading = first === `## ${heading.toLowerCase()}`;
   const section = carriesHeading
@@ -255,7 +270,7 @@ export function appendToFile(
   file: MemoryFile,
   addition: string,
 ): { ok: true; body: string } | { ok: false; error: string } {
-  const body = `${file.body.trimEnd()}\n${addition.trim()}\n`;
+  const body = `${file.body.trimEnd()}\n${fileBody(addition).trim()}\n`;
   if (byteSize(body) > budgetFor(file.path)) {
     return { ok: false, error: `${file.path} would exceed its size budget. Compact it first.` };
   }
@@ -306,7 +321,7 @@ export function appendToSection(
   const next = [
     ...lines.slice(0, start + 1),
     ...content,
-    addition.trim(),
+    fileBody(addition).trim(),
     ...separator,
     ...after,
   ];

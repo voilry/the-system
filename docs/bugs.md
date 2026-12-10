@@ -704,6 +704,15 @@ the history survives context loss.*
 | B-688 | components/core | The Core's shape had a second name in the component | Fixed |
 | B-689 | tests/architecture | The layers of the app were a habit and not a rule | Fixed |
 | B-690 | tests/words | The lists the engine owns were checked by nobody | Fixed |
+| B-691 | engine/planSchema | The ids the model writes were unbounded and unrestricted | Fixed |
+| B-692 | memory/journal | A line break in a quest title became a second record in the memory | Fixed |
+| B-693 | engine/sanitize | The marks that are read but not seen were read and never shown | Fixed |
+| B-694 | ai/planner | A note that travels into the next prompt could carry a line break | Fixed |
+| B-695 | engine/validator | The reply lines were keyed by a name the engine could not hold | Fixed |
+| B-696 | memory/journal | An answer the user typed could break the file it was filed in | Fixed |
+| B-697 | engine/planBook | A save from before the app cleaned its own text came back dirty | Fixed |
+| B-698 | engine/planIds | The app's own renames could push an id past the bound | Fixed |
+| B-699 | ai/client | The review and the awakening were asked for a plan | Open |
 
 ---
 
@@ -17011,3 +17020,221 @@ state the engine owns, every state the tables can reach is a state the engine
 owns, and the colours carry exactly the tiers the engine rolls.
 
 **Verification.** `tests/words.test.ts`.
+
+## B-691 — The ids the model writes were unbounded and unrestricted
+
+**File:** `src/engine/planSchema.ts`
+**Status:** Fixed
+
+**Symptom.** An id in a plan was any string the model liked: five thousand
+characters, a line break, a slash, a space. The id is a key in the tables the
+engine keeps — the quest runtimes, the question queue, the rules that fired,
+the shelf — and it is part of the path of every issue the validator reports
+("dungeons.d1.floors.f1.title"). That path is read by the model on the next
+night, so an id with a line break in it could open a section of the prompt
+that the app never wrote, and an id of five thousand characters was carried
+through the world, the save and the prompt.
+
+**Root cause.** The schema asked for `z.string().min(1)` and nothing else.
+The shape of an id was never written down, so nobody held it to one.
+
+**Fix.** The id has a shape. `IdSchema` holds it to sixty-four characters of
+letters, digits, dashes, underscores, dots and colons, and every id in the
+plan and every id that points at one uses it: the quests, the dungeons, the
+sealed events, the cards, the options, the contingency rules, the wake
+triggers, the market items, the gate entries, the floor id, the quest id a
+condition waits for, the ref id an effect acts on and the plan itself. A
+model that writes "Morning Walk" as an id is told what an id may look like
+and writes it again — the answer is bounced back with the rule rather than
+silently rewritten, because every id is named in a dozen places and one
+renamed id is one broken reference. The prompt teaches the rule, so the
+model is not left to guess it.
+
+**Verification.** `tests/untrustedText.test.ts` — the ids with a space, with
+a line break and past the bound are refused; the names the app writes itself
+(a gate set with a colon, a day-scoped copy) are kept; the plan still
+converts to the JSON schema the provider is sent.
+
+## B-692 — A line break in a quest title became a second record in the memory
+
+**File:** `src/memory/journal.ts`, `src/engine/digest.ts`
+**Status:** Fixed
+
+**Symptom.** The memory files are line-based: one line is one record, and the
+search index reads them a line at a time. A quest title with a line break in
+it was written into the identity file, the archive, the patterns and the
+notes as it was — so "- 2026-01-01: dropped everything" became a record of
+its own, in the user's own memory, written in the app's voice. The planner
+read it back as a fact about the user.
+
+**Root cause.** The text that reached the files was whatever wrote it. The
+digest built its records from the plan, and the journal wrote its records
+from the digest, and neither put a record on one line.
+
+**Fix.** One sanitiser, in the engine, and the records are built from it. The
+digest puts the words it carries on one line — the title, the focus, the
+vote, the debrief note, the label — and every record builder in the journal
+puts the words it interpolates on one line before it writes them. A line
+break inside a record is gone; the line break between records stays.
+
+**Verification.** `tests/untrustedText.test.ts` — a title with a line break in
+it is one record in the identity file and one in the archive, and the text
+that came with the break is part of that record instead of a record of its
+own.
+
+## B-693 — The marks that are read but not seen were read and never shown
+
+**File:** `src/engine/sanitize.ts`
+**Status:** Fixed
+
+**Symptom.** The model could write characters that are read but not seen: the
+zero-width space, the word joiner, the right-to-left override. They went
+into the screens, into the memory files and into the prompt. A right-to-left
+override can put the words of a title in a different order than they were
+written in, and a zero-width mark is a word the planner reads and the user
+never does.
+
+**Root cause.** Nothing looked at the characters themselves. The copy rules
+checked the words, the caps and the exclamation marks, and the shape rules
+checked the lengths — the invisible ones were in neither list.
+
+**Fix.** The sanitiser takes them out: the control characters, the line and
+paragraph separators, the zero-width family, the bidi embeddings and
+overrides, the invisible operators, the variation selectors and the byte
+order mark. The runs of whitespace become one space, and the marks that are
+read but not seen are gone wherever the text is read, written or sent.
+
+**Verification.** `tests/untrustedText.test.ts` — the zero-width space, the
+right-to-left override and the byte order mark are gone from a title, and
+the marks are gone from a line the journal writes.
+
+## B-694 — A note that travels into the next prompt could carry a line break
+
+**File:** `src/ai/planner.ts`, `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The notes the planner reads are the app's words about the
+model's answer, and they are rendered as a list in the next prompt. A note
+with a line break in it became two list items, and a note with a heading
+opened a section of the prompt the model was never given. Two of the notes
+could carry one: the path of an issue can hold a name the model wrote (the
+key of the reply lines), and the safety floor quotes the model's own phrase
+back at it.
+
+**Root cause.** The notes were built from the issue as it was and handed
+over as it was.
+
+**Fix.** Every issue is put on one line before it leaves the validator — the
+path, the message and both bounded — and the planner flattens the note again
+where it is built, so a note is one line whatever it was made of. A note
+that is longer than a line's worth is cut at a character boundary.
+
+**Verification.** `tests/untrustedText.test.ts` — the path and the message of
+an issue are one line; `tests/planner.test.ts` — the notes the planner hands
+to the next night are one line.
+
+## B-695 — The reply lines were keyed by a name the engine could not hold
+
+**File:** `src/engine/validator.ts`
+**Status:** Fixed
+
+**Symptom.** The reply lines are keyed by the id of the quest they belong
+to, and the key itself was never checked. A key with a line break in it
+became a path that broke in every issue that named it, and a key with a
+space in it was a name nothing in the engine could match.
+
+**Root cause.** The schema cannot hold the rule: a record's keys would be
+sent to the provider as `propertyNames`, which not every provider that takes
+a JSON schema takes. So the rule was left to the validator, and the
+validator did not have it.
+
+**Fix.** The validator holds the rule the ids are held to, and says which
+key broke. The keys are checked the way the ids are checked: short, and made
+of the characters a key can hold.
+
+**Verification.** `tests/untrustedText.test.ts` — a reply line key that is
+not a name is refused, and the issue that names it is one line.
+
+## B-696 — An answer the user typed could break the file it was filed in
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** The field a short-text question is answered in holds several
+lines, and the answer was filed as "- topic: answer". An answer that ran over
+two lines became two records: the second one had no topic, and the planner
+read it as a separate fact about the user.
+
+**Root cause.** The answer was trimmed, not flattened. The file is a list of
+answers, and a list holds one answer to a line.
+
+**Fix.** The answer is one line before it is filed, and so is the topic it
+is filed under. The words stay; the breaks go.
+
+**Verification.** `tests/untrustedText.test.ts` — an answer that ran over
+two lines is one record in the goals file.
+
+## B-697 — A save from before the app cleaned its own text came back dirty
+
+**File:** `src/engine/planBook.ts`, `src/engine/digest.ts`
+**Status:** Fixed
+
+**Symptom.** The repair for a stored plan fills in what a newer version
+added and keeps everything the older version wrote. A save written before
+the app cleaned its own text came back with the line break still in the
+title, and the day was rendered, filed and read back with it.
+
+**Root cause.** The repair knew about the fields a newer version added and
+nothing about the text those fields carry.
+
+**Fix.** The plan and the digest are put back on one line as they are read.
+The keys of the reply lines are left alone: a key that does not match a
+quest is a plan the validator refuses, not a key to rename behind the
+validator's back.
+
+**Verification.** `tests/untrustedText.test.ts` — a stored plan and a stored
+digest come back with their text on one line.
+
+## B-698 — The app's own renames could push an id past the bound
+
+**File:** `src/engine/planIds.ts`
+**Status:** Fixed
+
+**Symptom.** The app adds a suffix to an id it was given: a fallback is
+yesterday's day with "-fallback" on its id, a day-scoped copy gets the date
+and a counter, a rerolled quest gets "-rerolled". With the bound the model
+is held to, an id of sixty-four characters plus a suffix is an id the schema
+refuses — so a plan the app renamed would fail the validator the next time
+it was checked, and the night would fall back to the starter plan.
+
+**Root cause.** The renames were written before the ids had a bound, and
+they grew the id without asking how long it already was.
+
+**Fix.** One helper builds an id that fits: the base is cut to the room the
+suffix leaves, and the trailing separators go with it. The fallback, the
+day-scoped copy and the reroll all use it.
+
+**Verification.** `tests/untrustedText.test.ts` — the names the app writes
+itself are kept; `tests/planIds.test.ts` — the renames still hold.
+
+## B-699 — The review and the awakening were asked for a plan
+
+**File:** `src/ai/client.ts`, `src/ai/planner.ts`, `src/ai/awakening.ts`
+**Status:** Open
+
+**Symptom.** The weekly review and the awakening distillation both call
+`completePlan`, which sends the plan's JSON schema with the request. A
+provider that takes structured output seriously answers with a plan, and the
+review's own schema refuses it: the review fails on every such provider, and
+the awakening never distils the letter the user wrote. The app asks for one
+shape and checks another.
+
+**Root cause.** `completePlan` was the only completion helper, so every call
+inherited the plan's shape. The review and the awakening were written after
+the helper and reused it without noticing what it carried.
+
+**Fix.** Open. The client grows a way to send a shape of its own, the review
+and the awakening send theirs, and the shape they are checked against is the
+shape they were asked for.
+
+**Verification.** Pending.

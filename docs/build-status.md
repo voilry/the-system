@@ -63,7 +63,7 @@ source of release-day failures.
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries `--noUnusedLocals --noUnusedParameters`, so CI and the local machine ask the same question. |
-| Engine | `npm test` | 1460 tests, 75 files, all passing. |
+| Engine | `npm test` | 1482 tests, 76 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. **Not re-run on the current machine** — a Metro bundle is memory-hungry and this box has four gigabytes; the check belongs on GitHub. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
@@ -216,6 +216,13 @@ longer carries the flag that says a planning call is in flight, and the
 background worker writes only when it has something to say. All of it is
 TypeScript, and the next prebuild produces the same native project as the last
 one.
+
+**Pass 60 did not touch the native project either.** It is the text the model
+writes: one sanitiser in the engine puts it on one line and takes out the
+marks that are read but not seen, the ids have a shape, every issue leaves on
+one line, and a stored plan and a stored digest are cleaned on the way in. All
+of it is TypeScript, and the next prebuild produces the same native project as
+the last one.
 
 ---
 

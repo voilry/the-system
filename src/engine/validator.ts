@@ -23,9 +23,11 @@ import {
   TIMER_BOUNDS,
   totalQuestMinutes,
 } from './budgets';
-import { PlanSchema } from './planSchema';
+import { PlanSchema, ID_PATTERN, MAX_ID_LENGTH } from './planSchema';
 import { applyCopyRules } from './copy';
+import { flattenLine, sanitizeValue } from './sanitize';
 import { effortCapMinutes } from './overrides';
+import { boundedId } from './planIds';
 import { rankIndex } from './economy';
 import { isClock, isDateKey } from './timers';
 import { effectCanActOn } from './types';
@@ -435,25 +437,78 @@ function marketEffectMatchesType(item: MarketStockItem): boolean {
 }
 
 /**
+ * An issue the app can show and the model can read.
+ *
+ * The path names the place in the plan and the message says what is wrong.
+ * Both are written into the next prompt as a list, so neither may carry a
+ * line break: a path that breaks is two list items, and a message that
+ * breaks can open a section of the prompt the model was never given. The
+ * path is also where a model's own text can end up — a key it wrote, a
+ * phrase the safety floor caught — so it is put on one line here, once.
+ */
+function cleanIssue(issue: ValidationIssue): ValidationIssue {
+  return {
+    path: flattenLine(issue.path, 160),
+    message: flattenLine(issue.message, 240),
+    severity: issue.severity,
+  };
+}
+
+/**
+ * Is this a name the engine can use as a key?
+ *
+ * The ids the model writes are held to the rule in the schema. The reply
+ * lines are keyed by the id of the quest they belong to, and a key is a name
+ * in the same way — it goes into a path, into a table and into the prompt.
+ */
+function isUsableId(value: string): boolean {
+  return value.length > 0 && value.length <= MAX_ID_LENGTH && ID_PATTERN.test(value);
+}
+
+/**
  * Validate a plan. Errors reject the plan; warnings are recorded and shown
  * to the planner but do not block the day.
  */
 export function validatePlan(input: unknown, context: ValidationContext): ValidationResult {
   const issues: ValidationIssue[] = [];
-  const parsed = PlanSchema.safeParse(input);
+
+  /**
+   * The answer is text the app has not looked at yet.
+   *
+   * A line break in a quest title becomes a second line in the user's
+   * identity file, and a zero-width mark in a reply line is read by the
+   * planner and never by the user. So every string is put back into one
+   * clean line before the schema sees it, and the schema's own bounds then
+   * hold on the text the user will read.
+   *
+   * The keys are left alone: a key that is not a usable name is caught by
+   * the rules below, which can say which key it was.
+   */
+  const cleaned = sanitizeValue(input);
+  const parsed = PlanSchema.safeParse(cleaned.value);
 
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
-      issues.push({
-        path: issue.path.join('.') || 'plan',
-        message: issue.message,
-        severity: 'error',
-      });
+      issues.push(
+        cleanIssue({
+          path: issue.path.join('.') || 'plan',
+          message: issue.message,
+          severity: 'error',
+        }),
+      );
     }
     return { ok: false, issues };
   }
 
   let plan: Plan = { ...(parsed.data as Omit<Plan, 'state'>), state: 'validated' };
+
+  if (cleaned.changed > 0) {
+    issues.push({
+      path: 'text',
+      message: `${cleaned.changed} strings carried characters the app cannot show and were put back into one line`,
+      severity: 'warning',
+    });
+  }
 
   /* ---------------- copy rules ---------------- */
 
@@ -1133,6 +1188,24 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
 
   /* ---------------- reply lines ---------------- */
 
+  /**
+   * A reply line is keyed by the id of the quest it belongs to.
+   *
+   * The key is a name in the same way an id is: it goes into a path, into a
+   * table and into the prompt. A key with a line break in it is a path that
+   * breaks, so the key is held to the same rule as the ids.
+   */
+  for (const key of Object.keys(plan.replyLines)) {
+    if (!isUsableId(key)) {
+      issues.push({
+        path: `replyLines.${key}`,
+        message:
+          'A reply line key must be the id of a quest: letters, digits, dashes, underscores, dots and colons',
+        severity: 'error',
+      });
+    }
+  }
+
   for (const quest of quests) {
     if (!plan.replyLines[quest.id]) {
       issues.push({
@@ -1486,10 +1559,11 @@ export function validatePlan(input: unknown, context: ValidationContext): Valida
   }
 
   const hasError = issues.some((issue) => issue.severity === 'error');
+  const clean = issues.map(cleanIssue);
   return {
     ok: !hasError,
     plan: hasError ? undefined : plan,
-    issues,
+    issues: clean,
   };
 }
 
@@ -1655,7 +1729,7 @@ export function scaleDownPlan(previous: Plan, mode: IntensityMode, override?: Us
 
   return {
     ...previous,
-    id: `${previous.id}-fallback`,
+    id: boundedId(previous.id, '-fallback'),
     state: 'validated',
     // plan.md 18 — a lighter version of the last plan keeps the day running.
     fallback: true,

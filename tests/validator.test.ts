@@ -354,7 +354,9 @@ describe('validatePlan', () => {
     plan.contingencies.push({
       id: 'c1',
       condition: { type: 'time-after', time: 'noon' },
-      effect: { type: 'reveal', refId: plan.sealed[0]?.id ?? '' },
+      // The effect names a sealed event that this plan does not carry. The
+      // clock is the rule under test, and it is checked on its own.
+      effect: { type: 'reveal', refId: 's1' },
     });
     const result = validatePlan(plan, context);
     expect(result.ok).toBe(false);

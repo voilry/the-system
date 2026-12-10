@@ -45,7 +45,7 @@ import {
 import { performPull, toCodexEntry, duplicateToShards, guaranteedPull, poolHasRareOrBetter, activeSetPool, completedSets, type GatePoolItem, type GatePullResult } from './gates';
 import { mergeCodexSets, mergeCodexSet, mergeGatePool, setsFromPool, STARTER_GATE_POOL } from './gatePool';
 import { effortCapMinutes, overrideRules } from './overrides';
-import { bookIds, uniquePlanIds } from './planIds';
+import { bookIds, boundedId, uniquePlanIds } from './planIds';
 import { scaleDownPlan } from './validator';
 import { purchase } from './market';
 import {
@@ -3590,7 +3590,7 @@ function applyMarketPurchase(state: WorldState, item: MarketStockItem, now: numb
       const { stakes: _stakes, isBoss: _isBoss, ...base } = quest;
       const replacement: Quest = {
         ...base,
-        id: `${quest.id}-rerolled`,
+        id: boundedId(quest.id, '-rerolled'),
         title: quest.twoMinute.title,
         objective: quest.twoMinute.objective,
         target: quest.twoMinute.target,
