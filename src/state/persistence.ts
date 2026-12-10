@@ -14,7 +14,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 
 import { createMemoryFiles, migrateMemory, repairMemory, type MemoryFile } from '../memory/files';
-import type { ProviderSettings } from '../ai/client';
+import type { ProviderSettings } from '../domain/settings';
 import { STARTER_GATE_POOL } from '../engine/gatePool';
 import { migrateDigests } from '../engine/digest';
 import { repairWorld } from '../engine/invariants';
@@ -241,10 +241,23 @@ export function migrate(world: WorldState): WorldState {
   // title it was about to show. The old field is read once and renamed.
   const legacy = world as WorldState & {
     pendingTitle?: { id: string; name: string; description: string; earnedAt: string };
+    /**
+     * The planning flag used to live in the world.
+     *
+     * "A call is in flight" is true only while this process is alive, so the
+     * flag belongs to the app. A world saved before that still carries the
+     * field, and it is read once here and dropped: the user's file keeps
+     * only the history the app still owns.
+     */
+    planning?: boolean;
   };
+  // The planning flag is the app's own now. It is taken out of the saved
+  // world before anything is copied out of it, so it does not stay in the
+  // user's file forever.
+  const { planning: _legacyPlanning, ...saved } = legacy;
   const merged: WorldState = {
     ...base,
-    ...world,
+    ...saved,
     profile: { ...base.profile, ...savedProfile, onboarded },
     settings: { ...base.settings, ...asRecord(world.settings) },
     economy: { ...base.economy, ...asRecord(world.economy) },
@@ -301,10 +314,6 @@ export function migrate(world: WorldState): WorldState {
     // need tags existed comes back without them, and the weekly review
     // prints "need undefined" for every day of the week.
     history: migrateDigests(world.history),
-    // A planning call cannot outlive the process. A world saved while one
-    // was in flight comes back as "not planning", or the Space would wait
-    // for an answer that is never coming.
-    planning: false,
     // A world saved before the mid-day wake budget existed gets the budget.
     midDayWakes: world.midDayWakes ?? 0,
     wakeTriggersFired: asArray(world.wakeTriggersFired) as WorldState['wakeTriggersFired'],

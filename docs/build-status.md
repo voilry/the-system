@@ -63,7 +63,7 @@ source of release-day failures.
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries `--noUnusedLocals --noUnusedParameters`, so CI and the local machine ask the same question. |
-| Engine | `npm test` | 1446 tests, 73 files, all passing. |
+| Engine | `npm test` | 1460 tests, 75 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. **Not re-run on the current machine** — a Metro bundle is memory-hungry and this box has four gigabytes; the check belongs on GitHub. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
@@ -207,6 +207,15 @@ down before the mirror does, the core files are written out of the code that
 owns them, a full file never cuts the user's own words, and the prompt says
 how the gated acts happen. All of it is TypeScript, and the next prebuild
 produces the same native project as the last one.
+
+**Pass 59 did not touch the native project either.** It is the architecture:
+the layers of the app are now a test (`tests/architecture.test.ts`), the engine
+owns its own vocabulary — the rarities and every list of states — and the
+theme, the domain and the AI layer each name only what they own. The world no
+longer carries the flag that says a planning call is in flight, and the
+background worker writes only when it has something to say. All of it is
+TypeScript, and the next prebuild produces the same native project as the last
+one.
 
 ---
 

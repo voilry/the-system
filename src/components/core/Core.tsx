@@ -47,10 +47,8 @@ import {
   type CoreShape,
 } from './geometry';
 
-export type CoreState = CoreLook;
-
 export interface CoreProps {
-  state: CoreState;
+  state: CoreLook;
   rank: Rank;
   size: number;
   /** 0..1, how much ember liquid has risen inside the form. */

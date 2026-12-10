@@ -36,10 +36,23 @@ import type {
   DayState,
   DungeonState,
   IntensityMode,
+  InterruptState,
   PersonaId,
   PlanState,
   QuestState,
+  UserOverride,
   WorldPhase,
+} from './types';
+import {
+  DAY_STATES as DAY_STATE_LIST,
+  DUNGEON_STATES as DUNGEON_STATE_LIST,
+  INTENSITY_MODES,
+  INTERRUPT_STATES as INTERRUPT_STATE_LIST,
+  PERSONA_IDS,
+  PLAN_STATES as PLAN_STATE_LIST,
+  QUEST_STATES as QUEST_STATE_LIST,
+  USER_OVERRIDES,
+  WORLD_PHASES,
 } from './types';
 
 /**
@@ -55,53 +68,23 @@ export interface Violation {
   detail: string;
 }
 
-const DAY_STATES: readonly DayState[] = ['planned', 'active', 'closed', 'missed'];
-
-const QUEST_STATES: readonly QuestState[] = [
-  'offered',
-  'accepted',
-  'in-progress',
-  'completed',
-  'partial',
-  'declined',
-  'expired',
-  'rerolled',
-];
-
-const DUNGEON_STATES: readonly DungeonState[] = [
-  'locked',
-  'discovered',
-  'open',
-  'entered',
-  'floor-cleared',
-  'boss',
-  'cleared',
-  'collapsed',
-  'abandoned',
-];
-
-const PLAN_STATES: readonly PlanState[] = [
-  'drafting',
-  'validated',
-  'active',
-  'amended',
-  'closed',
-  'reviewed',
-];
-
-const INTERRUPT_STATES = ['armed', 'shown', 'accepted', 'declined', 'expired'] as const;
-
-const MODES: readonly IntensityMode[] = ['standard', 'hard', 'no-mercy'];
-const PERSONAS: readonly PersonaId[] = ['system', 'sarcastic', 'cute'];
-const PHASES: readonly WorldPhase[] = [
-  'awakening',
-  'calibration',
-  'growth',
-  'plateau',
-  'maintenance',
-];
-
-const OVERRIDES = ['sick', 'travel', 'exams', 'leave-me-alone'] as const;
+/**
+ * The words the world is checked against.
+ *
+ * Every one of these lists is written down once, in `types.ts` (and, for the
+ * personas, in `personas.ts`). The copies that were here were lists that
+ * could fall behind the engine: a state the engine gained would be read here
+ * as a state the world does not have.
+ */
+const DAY_STATES: readonly DayState[] = [...DAY_STATE_LIST];
+const QUEST_STATES: readonly QuestState[] = [...QUEST_STATE_LIST];
+const DUNGEON_STATES: readonly DungeonState[] = [...DUNGEON_STATE_LIST];
+const PLAN_STATES: readonly PlanState[] = [...PLAN_STATE_LIST];
+const INTERRUPT_STATES: readonly InterruptState[] = [...INTERRUPT_STATE_LIST];
+const MODES: readonly IntensityMode[] = [...INTENSITY_MODES];
+const PERSONAS: readonly PersonaId[] = [...PERSONA_IDS];
+const PHASES: readonly WorldPhase[] = [...WORLD_PHASES];
+const OVERRIDES: readonly UserOverride[] = [...USER_OVERRIDES];
 
 /** A date key, the way the app writes one: YYYY-MM-DD. */
 export { isDateKey, isClock } from './timers';

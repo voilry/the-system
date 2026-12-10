@@ -23,7 +23,7 @@ import {
 } from '../src/domain/settings';
 import { createWorld } from '../src/engine/world';
 import type { WorldState } from '../src/engine/world';
-import type { ProviderSettings } from '../src/ai/client';
+import type { ProviderSettings } from '../src/domain/settings';
 
 const START = new Date(2026, 0, 1, 7, 0).getTime();
 

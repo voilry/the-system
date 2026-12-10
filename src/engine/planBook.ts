@@ -18,6 +18,7 @@
 
 import { bookIds, uniquePlanIds } from './planIds';
 import { buildStarterPlan } from './starterPlan';
+import { DAY_TYPES, PLAN_STATES } from './types';
 import type { DayRuntime, IntensityMode, PersonaId, Plan, PlanState, Rank, UserOverride } from './types';
 
 /**
@@ -108,16 +109,15 @@ export function replaceWaitingPlan(base: Record<string, Plan>, plan: Plan): Reco
  * Reading back a stored plan
  * ------------------------------------------------------------------ */
 
-const PLAN_STATES: PlanState[] = [
-  'drafting',
-  'validated',
-  'active',
-  'amended',
-  'closed',
-  'reviewed',
-];
-
-const DAY_TYPES = ['normal', 'boss-day', 'recovery', 'rest', 'catch-up'];
+/**
+ * The words a stored plan is checked against.
+ *
+ * The plan's states and the day types are written down once, in `types.ts`.
+ * The copies that were here were lists that could fall behind the engine:
+ * a state the engine gained would be repaired into the wrong state.
+ */
+const PLAN_STATE_LIST: PlanState[] = [...PLAN_STATES];
+const DAY_TYPE_LIST: Plan['dayType'][] = [...DAY_TYPES];
 
 function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
@@ -157,10 +157,10 @@ export function migratePlan(raw: unknown, fallbackState: PlanState = 'validated'
   if (typeof id !== 'string' || id.length === 0) return null;
   if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
 
-  const state = PLAN_STATES.includes(plan.state as PlanState)
+  const state = PLAN_STATE_LIST.includes(plan.state as PlanState)
     ? (plan.state as PlanState)
     : fallbackState;
-  const dayType = DAY_TYPES.includes(plan.dayType as string)
+  const dayType = DAY_TYPE_LIST.includes(plan.dayType as Plan['dayType'])
     ? (plan.dayType as Plan['dayType'])
     : 'normal';
   const predictions = asObject(plan.predictions);

@@ -17,9 +17,27 @@
 import { overrideLabel } from '../engine/overrides';
 import { countNoun } from '../engine/copy';
 import { storageNote, storageWord, type WorldReadStatus } from './hydration';
-import type { ProviderSettings } from '../ai/client';
 import type { IntensityMode, PersonaId } from '../engine/types';
 import type { WorldState } from '../engine/world';
+
+/**
+ * The planner settings the user types in.
+ *
+ * The shape belongs here and not to the AI client: the endpoint, the model
+ * and the key are the user's settings, and the client is one of the things
+ * that reads them. The client used to declare the shape, so the module that
+ * says what the Settings screen shows had to reach into the model layer for
+ * the very thing it was about.
+ */
+export interface ProviderSettings {
+  /** Base URL of an OpenAI-compatible endpoint. */
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  /** Maximum tokens for the completion. */
+  maxTokens: number;
+  temperature: number;
+}
 
 /** The modes the Settings screen offers, with the names it shows. */
 export const MODE_CHOICES: Array<{ id: IntensityMode; name: string }> = [

@@ -19,6 +19,13 @@ const worker = vi.hoisted(() => ({
   world: undefined as unknown,
   memory: undefined as unknown,
   saved: [] as Array<{ world: unknown; memory: unknown }>,
+  reads: 0,
+  onRead: undefined as
+    | ((read: number, base: { world: unknown; memory: unknown }) => {
+        bundle: { world: unknown; memory: unknown } | null;
+        status: string;
+      })
+    | undefined,
   planNextDay: vi.fn(async (): Promise<unknown> => {
     throw new Error('the model is unreachable');
   }),
@@ -42,8 +49,12 @@ vi.mock('../src/state/persistence', () => ({
   // written last.
   loadWorld: vi.fn(async () => {
     const last = worker.saved[worker.saved.length - 1];
-    if (last) return { bundle: { world: last.world, memory: last.memory }, status: 'ok' };
-    return { bundle: { world: worker.world, memory: worker.memory }, status: 'ok' };
+    const base = last
+      ? { world: last.world, memory: last.memory }
+      : { world: worker.world, memory: worker.memory };
+    worker.reads += 1;
+    if (worker.onRead) return worker.onRead(worker.reads, base);
+    return { bundle: base, status: 'ok' };
   }),
   loadProviderSettings: vi.fn(async () => ({
     baseUrl: 'https://api.example.com/v1',
@@ -92,6 +103,8 @@ async function runWorker(): Promise<number> {
 describe('the auto-run worker', () => {
   beforeEach(() => {
     worker.saved = [];
+    worker.reads = 0;
+    worker.onRead = undefined;
     worker.world = openWorld(true);
     worker.memory = createMemoryFiles(NOW);
     worker.planNextDay.mockClear();
@@ -229,8 +242,80 @@ describe('the auto-run worker', () => {
 
     await runWorker();
 
-    // The world was written back untouched: no day was closed.
-    expect(lastWorld().days[TODAY]?.state).toBe('active');
+    // Nothing was written at all. The worker had nothing to say, and the
+    // app owns the file: a worker that writes its old copy back over the
+    // world throws away whatever the app wrote in the meantime.
+    expect(worker.saved).toHaveLength(0);
+  });
+
+  it('writes nothing back when the auto-run time has not come', async () => {
+    // The same early exit, with the app's own work in the file. The worker
+    // must not put its older copy over it.
+    const world = openWorld(true);
+    worker.world = {
+      ...world,
+      settings: { ...world.settings, autoRunTime: '24:00' },
+    };
+
+    await runWorker();
+
+    expect(worker.saved).toHaveLength(0);
+  });
+
+  it('marks the missed days on the world that is on the device', async () => {
+    // No day was open, so the only thing the worker has to say is the days
+    // the user was away. It says it on the world that is on the device now,
+    // not on the copy it started with.
+    const away = addDaysKey(TODAY, -2);
+    const world = activatePlan(createWorld(NOW), validPlan({ id: 'plan-old', date: away }), NOW);
+    worker.world = {
+      ...world,
+      settings: { ...world.settings, autoRun: true, autoRunTime: '00:00' },
+      days: {
+        ...world.days,
+        [away]: { ...world.days[away]!, state: 'closed' },
+      },
+    };
+
+    await runWorker();
+
+    expect(worker.saved.length).toBeGreaterThan(0);
+    const written = lastWorld();
+    // The day the user never opened is gone.
+    expect(written.days[addDaysKey(TODAY, -1)]?.state).toBe('missed');
+  });
+
+  it('keeps what the app wrote while the worker was away', async () => {
+    // The app writes the world while the worker is thinking. The worker's
+    // last write is made on the world that is on the device, so the app's
+    // change survives.
+    const away = addDaysKey(TODAY, -2);
+    const world = activatePlan(createWorld(NOW), validPlan({ id: 'plan-old', date: away }), NOW);
+    worker.world = {
+      ...world,
+      settings: { ...world.settings, autoRun: true, autoRunTime: '00:00' },
+      days: {
+        ...world.days,
+        [away]: { ...world.days[away]!, state: 'closed' },
+      },
+    };
+    // The app writes the world after the worker has read it.
+    worker.onRead = (read, base) => {
+      if (read !== 2) return { bundle: base, status: 'ok' };
+      const changed = base.world as WorldState;
+      return {
+        bundle: {
+          world: { ...changed, settings: { ...changed.settings, wakeTime: '05:00' } },
+          memory: base.memory,
+        },
+        status: 'ok',
+      };
+    };
+
+    await runWorker();
+
+    // The setting the app changed is still there.
+    expect(lastWorld().settings.wakeTime).toBe('05:00');
   });
 
   it('is the task the app registers', () => {

@@ -56,7 +56,7 @@ const REVEAL_WINDOW_MS = 10 * 60_000;
 const CARD_DWELL_MS = 45_000;
 
 export default function SpaceScreen(): React.ReactElement {
-  const { state, actions, ready, update, loadStatus } = useStore();
+  const { state, actions, ready, update, loadStatus, planning } = useStore();
   const { width, fontScale } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const [context, setContext] = useState<string | undefined>(undefined);
@@ -73,8 +73,12 @@ export default function SpaceScreen(): React.ReactElement {
   const now = Date.now();
   // The Space's line, its shape and its action are one answer, and the status
   // of the read of the world is part of it: a world the app could not read is
-  // not a day with nothing in it.
-  const view = useMemo(() => spaceView(state, now, loadStatus), [state, now, loadStatus]);
+  // not a day with nothing in it. The planning flag is the app's own — a call
+  // in flight is true only while this process is alive.
+  const view = useMemo(
+    () => spaceView(state, now, loadStatus, planning),
+    [state, now, loadStatus, planning],
+  );
   const plan = useMemo(() => currentPlan(state, now), [state, now]);
   const line = view.line;
   // The unlock that is waiting for its window. The queue plays one at a time:

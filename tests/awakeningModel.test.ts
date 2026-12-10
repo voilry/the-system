@@ -35,7 +35,7 @@ vi.mock('../src/ai/client', async () => {
 
 import { runAwakening } from '../src/ai/awakening';
 import { createWorld } from '../src/engine/world';
-import type { ProviderSettings } from '../src/ai/client';
+import type { ProviderSettings } from '../src/domain/settings';
 
 const SETTINGS: ProviderSettings = {
   baseUrl: 'https://example.test/v1',

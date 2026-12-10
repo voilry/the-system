@@ -10,6 +10,7 @@
  */
 
 import { PlanSchema, PlanSetSchema } from '../engine/planSchema';
+import type { ProviderSettings } from '../domain/settings';
 import {
   chatEndpoint,
   compat,
@@ -23,16 +24,6 @@ import {
 } from './providerCompat';
 
 export { isCleartextEndpoint, isLocalEndpoint };
-
-export interface ProviderSettings {
-  /** Base URL of an OpenAI-compatible endpoint. */
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-  /** Maximum tokens for the completion. */
-  maxTokens: number;
-  temperature: number;
-}
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';

@@ -18,8 +18,8 @@ import {
   isCleartextEndpoint,
   isLocalEndpoint,
   providerReady,
-  type ProviderSettings,
 } from '../src/ai/client';
+import type { ProviderSettings } from '../src/domain/settings';
 
 function settings(overrides: Partial<ProviderSettings> = {}): ProviderSettings {
   return {

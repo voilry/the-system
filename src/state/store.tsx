@@ -25,7 +25,7 @@ import React, {
 } from 'react';
 import { AppState } from 'react-native';
 
-import type { ProviderSettings } from '../ai/client';
+import type { ProviderSettings } from '../domain/settings';
 import { AIError, providerReady } from '../ai/client';
 import { planNextDay, runWeeklyReview, type PlannerResult } from '../ai/planner';
 import type { DebriefInput, Plan, Rank, WeeklyReviewOutput } from '../engine/types';
@@ -478,19 +478,24 @@ export function StoreProvider({
    * The planning state is a count, not a flag. Two calls can be in flight —
    * the nightly plan and a mid-day rewrite — and the state stays true until
    * the last one finishes.
+   *
+   * The flag belongs to the app and not to the world: "a call is in flight"
+   * is true only while this process is alive, and the world is the user's
+   * history. It used to be written into the world as well, which meant a
+   * planning call rewrote the user's saved file twice to say that the app
+   * was busy, and the migration had to reset the flag every time the world
+   * was read.
    */
   const beginPlanning = useCallback(() => {
     planningCountRef.current += 1;
     setPlanning(true);
-    update((previous) => ({ ...previous, planning: true }));
-  }, [update]);
+  }, []);
 
   const endPlanning = useCallback(() => {
     planningCountRef.current = Math.max(0, planningCountRef.current - 1);
     if (planningCountRef.current > 0) return;
     setPlanning(false);
-    update((previous) => ({ ...previous, planning: false }));
-  }, [update]);
+  }, []);
 
   /**
    * Apply an updater to the memory files. The mirror is advanced

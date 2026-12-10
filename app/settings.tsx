@@ -9,7 +9,8 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { isLocalEndpoint, providerReady, type ProviderSettings } from '../src/ai/client';
+import { isLocalEndpoint, providerReady } from '../src/ai/client';
+import type { ProviderSettings } from '../src/domain/settings';
 import { hostOf, isCleartextEndpoint, isUsableBaseUrl } from '../src/ai/providerCompat';
 import { Button } from '../src/components/Button';
 import { Glyph } from '../src/components/Glyph';

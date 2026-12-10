@@ -12,7 +12,8 @@
 export type MemoryFolder = 'core' | 'user' | 'world' | 'quests' | 'ops' | 'scratch';
 
 import { SAFETY_FLOOR_PROMPT } from '../engine/budgets';
-import { PERSONA_IDS, personaGuide } from '../ai/personas';
+import { personaGuide } from '../engine/personas';
+import { PERSONA_IDS } from '../engine/types';
 
 export const MEMORY_FOLDERS: readonly MemoryFolder[] = [
   'core',

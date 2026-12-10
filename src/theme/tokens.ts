@@ -6,6 +6,8 @@
  * radius, spacing step or type size.
  */
 
+import type { Rarity } from '../engine/types';
+
 export const colors = {
   // 4.1 Core palette
   space: '#100D0C',
@@ -55,9 +57,7 @@ export const rarityColors = {
   rare: colors.rarityRare,
   epic: colors.rarityEpic,
   legendary: colors.rarityLegendary,
-} as const;
-
-export type Rarity = keyof typeof rarityColors;
+} satisfies Record<Rarity, string>;
 
 /** 7 — base unit 4. */
 export const spacing = {

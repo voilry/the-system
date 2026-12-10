@@ -223,8 +223,6 @@ export interface WorldState {
   history: DayDigest[];
   /** The last plan that was closed, used for the scaled-down fallback. */
   lastPlan?: Plan;
-  /** Set while a planning call is in flight. */
-  planning: boolean;
   /**
    * What the validator warned about in the last plan.
    *
@@ -420,7 +418,6 @@ export function createWorld(now: number = Date.now()): WorldState {
     questionQueue: [],
     signals: [],
     history: [],
-    planning: false,
     midDayWakes: 0,
     wakeTriggersFired: [],
     budget: undefined,

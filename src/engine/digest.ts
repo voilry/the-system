@@ -22,6 +22,11 @@ import type {
   RollTier,
   UsageDigest,
 } from './types';
+import {
+  DAY_TYPES as DAY_TYPE_LIST,
+  DUNGEON_STATES as DUNGEON_STATE_LIST,
+  QUEST_STATES as QUEST_STATE_LIST,
+} from './types';
 
 export interface DigestInput {
   plan: Plan;
@@ -129,28 +134,16 @@ export function dayLabel(
  * Reading a stored digest back
  * ------------------------------------------------------------------ */
 
-const DAY_TYPES: DayType[] = ['normal', 'boss-day', 'recovery', 'rest', 'catch-up'];
-const QUEST_STATES: QuestState[] = [
-  'offered',
-  'accepted',
-  'in-progress',
-  'completed',
-  'partial',
-  'declined',
-  'expired',
-  'rerolled',
-];
-const DUNGEON_STATES: DungeonState[] = [
-  'locked',
-  'discovered',
-  'open',
-  'entered',
-  'floor-cleared',
-  'boss',
-  'cleared',
-  'collapsed',
-  'abandoned',
-];
+/**
+ * The words the reader checks a stored value against.
+ *
+ * The day types and the states are written down once, in `types.ts`, and read
+ * from there: a state the engine gains is a state this reader accepts, and a
+ * copy of the list here was a list that could fall behind the engine.
+ */
+const DAY_TYPES: DayType[] = [...DAY_TYPE_LIST];
+const QUEST_STATES: QuestState[] = [...QUEST_STATE_LIST];
+const DUNGEON_STATES: DungeonState[] = [...DUNGEON_STATE_LIST];
 const ROLL_TIERS: RollTier[] = ['normal', 'bonus', 'critical'];
 
 function asObject(value: unknown): Record<string, unknown> {

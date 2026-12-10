@@ -691,6 +691,19 @@ the history survives context loss.*
 | B-675 | memory/journal | The journal built the same tool state eight times | Fixed |
 | B-676 | ai/prompts | The gated tier named acts as calls the model never makes | Fixed |
 | B-677 | memory/journal | The stage wrote "20 min" instead of the number and the noun | Fixed |
+| B-678 | engine/types | The engine's rarity list was typed by the theme's colours | Fixed |
+| B-679 | engine/digest | The stored-day reader kept its own list of the states | Fixed |
+| B-680 | engine/planBook | The stored-plan reader kept its own list of the states | Fixed |
+| B-681 | engine/invariants | The world checker kept its own list of every word | Fixed |
+| B-682 | domain/selectors | The domain reached into a component for the Core's shape | Fixed |
+| B-683 | ai/client | The provider settings were typed by the module that calls out | Fixed |
+| B-684 | ai/personas | The persona guides were rules that lived in the calling layer | Fixed |
+| B-685 | services/scheduler | The worker wrote its stale copy back over the app's world | Fixed |
+| B-686 | services/scheduler | The missed days were marked on the world the worker started with | Fixed |
+| B-687 | engine/world | The world carried a flag that only the process could know | Fixed |
+| B-688 | components/core | The Core's shape had a second name in the component | Fixed |
+| B-689 | tests/architecture | The layers of the app were a habit and not a rule | Fixed |
+| B-690 | tests/words | The lists the engine owns were checked by nobody | Fixed |
 
 ---
 
@@ -16732,3 +16745,269 @@ through: "20 minutes", and "1 minute" for one.
 
 **Verification.** `tests/memory.test.ts` — the stage carries a number and a
 noun.
+
+## B-678 — The engine's rarity list was typed by the theme's colours
+
+**File:** `src/engine/types.ts`
+**Status:** Fixed
+
+**Symptom.** The engine's `Rarity` type was not written by the engine. It was
+`keyof typeof rarityColors` — the theme's colour map, re-exported through the
+engine. A rule of the Gate was therefore typed by the presentation layer: the
+engine could not name a tier the palette had not painted, and the palette
+could name a tier the engine did not roll.
+
+**Root cause.** The type was derived from the drawing instead of the list, and
+the list was written out by hand in the type alone.
+
+**Fix.** The engine owns the tiers: `RARITIES` is a list of values in
+`src/engine/types.ts` and the type is derived from it. The theme reads the
+list and declares `rarityColors` with `satisfies Record<Rarity, string>`, so
+a tier the engine gains is a tier the theme has to draw — and the compiler
+says so instead of the screen showing nothing.
+
+**Verification.** `tests/words.test.ts` — the colours and the tiers are the
+same set; the typecheck fails if a tier is added and not painted.
+
+## B-679 — The stored-day reader kept its own list of the states
+
+**File:** `src/engine/digest.ts`
+**Status:** Fixed
+
+**Symptom.** The reader that checks a stored day kept a private copy of the
+day types and of the quest and dungeon states. A state the engine gained was
+read here as a state the app does not have: the reader would repair a good
+day into the wrong one.
+
+**Root cause.** The lists were written out where they were needed instead of
+where they are owned.
+
+**Fix.** The lists live in `src/engine/types.ts` as values, and the reader
+reads them from there.
+
+**Verification.** `tests/words.test.ts` — the reader and the engine agree on
+the words.
+
+## B-680 — The stored-plan reader kept its own list of the states
+
+**File:** `src/engine/planBook.ts`
+**Status:** Fixed
+
+**Symptom.** The reader that checks a stored plan kept a private copy of the
+plan states and of the day types. A plan written by a newer version was
+repaired into a state the engine had never heard of, and the day it belongs
+to could not be opened.
+
+**Root cause.** The same cause as B-679: a copy of a list where a read of the
+list belonged.
+
+**Fix.** The reader reads the lists from `src/engine/types.ts`.
+
+**Verification.** `tests/words.test.ts` — the states the tables can reach are
+states the engine knows.
+
+## B-681 — The world checker kept its own list of every word
+
+**File:** `src/engine/invariants.ts`
+**Status:** Fixed
+
+**Symptom.** The module that checks the world's own shape kept private copies
+of the day states, the quest states, the dungeon states, the plan states, the
+interrupt states, the modes, the personas, the phases and the overrides — nine
+lists, each of which could fall behind the engine. A world written by a newer
+version was repaired into a shape this checker had never seen.
+
+**Root cause.** The same cause as B-679 and B-680.
+
+**Fix.** Every one of the lists is read from `src/engine/types.ts`, where the
+types are derived from them.
+
+**Verification.** `tests/words.test.ts` — the lists the engine owns are the
+lists the tables and the readers use.
+
+## B-682 — The domain reached into a component for the Core's shape
+
+**File:** `src/domain/selectors.ts`
+**Status:** Fixed
+
+**Symptom.** The selectors — the rules of what a screen shows — imported the
+Core's state type from the component that draws the Core. The rule of the
+Space's shape depended on the drawing of the Core, so the two could not be
+read apart and the Core could not be redrawn without touching the rules.
+
+**Root cause.** The shape of the Core is a rule of the world (idle, quest,
+boss, planning, resting) and a rule of the palette. It was typed in the
+component.
+
+**Fix.** The shape is named once, in `src/theme/motion.ts`, and both the
+component and the selectors read it from there. The component's second name
+for the same thing was removed as well (B-688).
+
+**Verification.** `tests/architecture.test.ts` — the domain may not reach a
+component.
+
+## B-683 — The provider settings were typed by the module that calls out
+
+**File:** `src/domain/settings.ts`
+**Status:** Fixed
+
+**Symptom.** The shape of the planner settings — the endpoint, the model, the
+key, the two numbers — was declared in the AI client. The module that says
+what the Settings screen shows had to reach into the model layer for the very
+thing it was about, and the AI layer had to own a piece of the user's
+settings.
+
+**Root cause.** The shape was declared next to the code that consumes it
+rather than next to the code that owns it.
+
+**Fix.** `ProviderSettings` is declared in `src/domain/settings.ts`, next to
+the other settings the app owns, and the client reads it from there.
+
+**Verification.** `tests/architecture.test.ts` — the domain does not reach
+into the AI layer; the typecheck.
+
+## B-684 — The persona guides were rules that lived in the calling layer
+
+**File:** `src/engine/personas.ts`
+**Status:** Fixed
+
+**Symptom.** The three persona style guides — the System, the sarcastic one
+and the cute one — lived in `src/ai/personas.ts`, the module that turns a
+guide into a prompt block. The memory layer seeds the same guides onto the
+device as core files, so it had to import them from the AI layer: the files
+the model reads on the device depended on the module that calls the model.
+
+**Root cause.** The guides are rules, not calls. They were written where they
+were used instead of where they belong.
+
+**Fix.** The guides and their ids live in `src/engine/personas.ts`, and
+`src/ai/personas.ts` keeps one job: turning a guide into the block that goes
+into a prompt.
+
+**Verification.** `tests/personas.test.ts`; `tests/architecture.test.ts` — the
+memory layer does not reach into the AI layer.
+
+## B-685 — The worker wrote its stale copy back over the app's world
+
+**File:** `src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** The background worker read the world, and when the auto-run time
+had not come it saved the world back — the same copy it had read a moment
+earlier, with nothing changed. If the app wrote the world in between (a quest
+cleared, a setting changed, a day closed), the worker's save threw that away
+and put the older copy in its place.
+
+**Root cause.** The worker's early exit went through the same "save what I
+have" path as the work it was asked to do. It had no reason to write, and
+writing is how it lost things.
+
+**Fix.** The early exit writes nothing. The worker is not the owner of the
+file; the app is.
+
+**Verification.** `tests/scheduler.test.ts` — nothing is written when the
+auto-run time has not come.
+
+## B-686 — The missed days were marked on the world the worker started with
+
+**File:** `src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** When no day was open, the worker marked the days the user was
+away on the world it had read when it started. The write then replaced
+whatever the app had written in the meantime, so the missed days were marked
+at the cost of the user's other work.
+
+**Root cause.** The path used the copy from the start of the task, while the
+other path had already learned to read the world again.
+
+**Fix.** The missed days are marked on the world that is on the device now,
+which is read again before the write.
+
+**Verification.** `tests/scheduler.test.ts` — the setting the app changed
+while the worker was away is still there after the worker writes.
+
+## B-687 — The world carried a flag that only the process could know
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** "A planning call is in flight" was written into the world. The
+world is the user's history — the days, the levels, the money — and a call in
+flight is true only while this process is alive. Every planning call rewrote
+the user's saved file twice to say that the app was busy, and the reader had
+to reset the flag every time it read the file, because a world saved mid-call
+came back saying the app was still planning.
+
+**Root cause.** A piece of runtime state was put in the place where the
+durable state lives.
+
+**Fix.** The flag belongs to the app. The store keeps it in a counter, and the
+Space reads it from there — the selector takes it as an argument rather than
+out of the world. A world saved before this still carries the field, and it
+is dropped on the way in.
+
+**Verification.** `tests/selectors.test.ts` — the world has no planning
+field; `tests/persistence.test.ts` — a world saved with the field comes back
+without it.
+
+## B-688 — The Core's shape had a second name in the component
+
+**File:** `src/components/core/Core.tsx`
+**Status:** Fixed
+
+**Symptom.** The Core exported `CoreState` as its own name for the shape it
+takes, and the shape itself is named in the theme. Two names for one thing
+means one of them is used by the wrong layer — and `CoreState` was the one
+the domain used to import.
+
+**Root cause.** The component declared an alias for a type it did not own.
+
+**Fix.** The alias is gone. The component takes the shape the theme names.
+
+**Verification.** The typecheck; `tests/architecture.test.ts`.
+
+## B-689 — The layers of the app were a habit and not a rule
+
+**File:** `tests/architecture.test.ts`
+**Status:** Fixed
+
+**Symptom.** The app had grown a sensible shape — an engine that knows
+nothing, a theme that draws it, a domain that decides, a memory that files
+it, an AI that plans it, and screens on top — but nothing said so. The rule
+was kept by memory: a new import could cross any line, and the crossing
+would be found in review, or never.
+
+**Root cause.** The architecture existed only in the heads of the people
+writing it.
+
+**Fix.** The layers are written down in a test: the engine is a leaf, the
+theme may read the engine, the domain may read the engine and the theme, the
+memory may read the engine, the AI may read all four, and the state layer is
+reached through one named door per layer — the store for the screens and the
+hooks, the file for the worker. Every source file is read on every run, an
+import that crosses a line the app did not allow fails the test, the engine is
+checked to be free of everything around it, and the imports are checked for
+cycles.
+
+**Verification.** `tests/architecture.test.ts` — the three checks, each one
+verified against a deliberate crossing.
+
+## B-690 — The lists the engine owns were checked by nobody
+
+**File:** `tests/words.test.ts`
+**Status:** Fixed
+
+**Symptom.** The lists of the states, the day types, the overrides, the
+phases, the modes, the personas and the rarities were checked in one place
+each, by hand, and nothing compared them. A state added to the engine's table
+could leave the table, the reader and the repair disagreeing, and the app
+would still build.
+
+**Root cause.** The lists had owners but no witnesses.
+
+**Fix.** One test compares them: every state the transition tables know is a
+state the engine owns, every state the tables can reach is a state the engine
+owns, and the colours carry exactly the tiers the engine rolls.
+
+**Verification.** `tests/words.test.ts`.

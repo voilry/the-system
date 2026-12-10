@@ -17,7 +17,8 @@
 import type { AwakeningOutput } from '../engine/types';
 import { AwakeningSchema } from '../engine/reviewSchema';
 import type { WorldState } from '../engine/world';
-import { completePlan, extractJson, type CompletionResult, type ProviderSettings } from './client';
+import { completePlan, extractJson, type CompletionResult } from './client';
+import type { ProviderSettings } from '../domain/settings';
 import { systemPromptFor } from './prompts/frozen';
 import { awakeningPrompt } from './prompts/tasks';
 

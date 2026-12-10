@@ -229,6 +229,25 @@ describe('the space', () => {
     expect(view.action).toBe('begin');
   });
 
+  it('says Planning while a call is in flight', () => {
+    // The flag is the app's own: a call in flight is true only while this
+    // process is alive, so it is passed to the Space and not read out of
+    // the user's saved world.
+    //
+    // A day that is already live keeps its own answer — the floors are
+    // still there while the next night is written.
+    expect(spaceView(active(), NOW, 'ok', true).line).toBe('2 floors today.');
+    expect(spaceView(createWorld(NOW), NOW, 'ok', true).line).toBe('Planning.');
+    expect(spaceView(createWorld(NOW), NOW, 'ok', true).coreState).toBe('planning');
+  });
+
+  it('does not keep a planning flag in the world', () => {
+    // The world is the user's history. A flag that says "the app is calling
+    // a model right now" used to be written into it, which rewrote the
+    // saved file twice a night to say that the app was busy.
+    expect(Object.keys(createWorld(NOW))).not.toContain('planning');
+  });
+
   it('says why it is holding back when an override is on', () => {
     const state = setOverride(active(), 'sick', new Date(2026, 0, 1, 7, 0).getTime());
     const view = spaceView(state, NOW);

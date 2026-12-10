@@ -13,7 +13,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { personaGuide, PERSONA_GUIDES, PERSONA_IDS } from '../src/ai/personas';
+import { personaGuide, PERSONA_GUIDES } from '../src/engine/personas';
+import { PERSONA_IDS } from '../src/engine/types';
 
 describe('the personas', () => {
   it('are the three the app offers', () => {

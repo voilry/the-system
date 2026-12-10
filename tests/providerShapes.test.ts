@@ -11,7 +11,8 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { complete, type ProviderSettings } from '../src/ai/client';
+import { complete } from '../src/ai/client';
+import type { ProviderSettings } from '../src/domain/settings';
 import { compat } from '../src/ai/providerCompat';
 
 function settings(overrides: Partial<ProviderSettings> = {}): ProviderSettings {

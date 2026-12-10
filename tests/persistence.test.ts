@@ -254,6 +254,20 @@ describe('the world on the device', () => {
     expect(effect?.chainId).toBeUndefined();
   });
 
+  it('takes the planning flag out of a world that was saved with it', async () => {
+    // "A call is in flight" is true only while this process is alive, so the
+    // flag belongs to the app and not to the user's file. A world saved
+    // before that still carries it, and it is dropped on the way in.
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
+    const saved = { ...world, planning: true } as unknown as typeof world;
+    devices.ordinary.set(WORLD_KEY, JSON.stringify(saved));
+
+    const { bundle } = await loadWorld();
+
+    expect(bundle).not.toBeNull();
+    expect(Object.keys(bundle?.world ?? {})).not.toContain('planning');
+  });
+
   it('repairs a world that is broken in a way no version wrote', async () => {
     // A purse that went negative, a card queued twice and a day record
     // keyed wrongly: the world is put back together when it is read, so a

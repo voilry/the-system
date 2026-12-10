@@ -8,10 +8,6 @@
  * and testable. Runtime state lives in src/state.
  */
 
-import type { Rarity } from '../theme/tokens';
-
-export type { Rarity };
-
 /* ------------------------------------------------------------------ *
  * States (plan.md 14.2) — owned by code, read by the AI.
  *
@@ -38,37 +34,66 @@ export const USER_OVERRIDES = ['sick', 'travel', 'exams', 'leave-me-alone'] as c
 export const WORLD_PHASES = ['awakening', 'calibration', 'growth', 'plateau', 'maintenance'] as const;
 export const INTENSITY_MODES = ['standard', 'hard', 'no-mercy'] as const;
 
-export type DayState = 'planned' | 'active' | 'closed' | 'missed';
-export type QuestState =
-  | 'offered'
-  | 'accepted'
-  | 'in-progress'
-  | 'completed'
-  | 'partial'
-  | 'declined'
-  | 'expired'
-  | 'rerolled';
-export type DungeonState =
-  | 'locked'
-  | 'discovered'
-  | 'open'
-  | 'entered'
-  | 'floor-cleared'
-  | 'boss'
-  | 'cleared'
-  | 'collapsed'
-  | 'abandoned';
-export type PlanState = 'drafting' | 'validated' | 'active' | 'amended' | 'closed' | 'reviewed';
+/**
+ * The rarity tiers (plan.md 9.3).
+ *
+ * The tiers are a rule of the Gate, not a choice of colour: the engine rolls
+ * them, the codex files them and the world counts them. The colours that draw
+ * them live in the theme, and the theme reads the list from here — so a tier
+ * the engine gains is a tier the theme has to draw, and the compiler says so.
+ *
+ * The type used to come from the theme's colour map, which meant the game's
+ * vocabulary was typed by the presentation layer.
+ */
+export const RARITIES = ['common', 'rare', 'epic', 'legendary'] as const;
+
+/**
+ * The states, one list each.
+ *
+ * plan.md 14.2 — code owns the states and the AI reads them. The lists are
+ * values here, so the transition tables have to cover every one of them and
+ * the readers that check a state have one list to read.
+ */
+export const DAY_STATES = ['planned', 'active', 'closed', 'missed'] as const;
+export const QUEST_STATES = [
+  'offered',
+  'accepted',
+  'in-progress',
+  'completed',
+  'partial',
+  'declined',
+  'expired',
+  'rerolled',
+] as const;
+export const DUNGEON_STATES = [
+  'locked',
+  'discovered',
+  'open',
+  'entered',
+  'floor-cleared',
+  'boss',
+  'cleared',
+  'collapsed',
+  'abandoned',
+] as const;
+export const PLAN_STATES = ['drafting', 'validated', 'active', 'amended', 'closed', 'reviewed'] as const;
+
+export type DayState = (typeof DAY_STATES)[number];
+export type QuestState = (typeof QUEST_STATES)[number];
+export type DungeonState = (typeof DUNGEON_STATES)[number];
+export type PlanState = (typeof PLAN_STATES)[number];
 export type DayType = (typeof DAY_TYPES)[number];
 export type UserOverride = (typeof USER_OVERRIDES)[number];
 export type WorldPhase = (typeof WORLD_PHASES)[number];
+export type Rarity = (typeof RARITIES)[number];
 
 /* ------------------------------------------------------------------ *
  * User-controlled choices
  * ------------------------------------------------------------------ */
 
 export type IntensityMode = (typeof INTENSITY_MODES)[number];
-export type PersonaId = 'system' | 'sarcastic' | 'cute';
+export const PERSONA_IDS = ['system', 'sarcastic', 'cute'] as const;
+export type PersonaId = (typeof PERSONA_IDS)[number];
 export type Rank = 'E' | 'D' | 'C' | 'B' | 'A' | 'S';
 
 /** plan.md 8 — once Hard or No Mercy is picked it cannot be dropped for 7 days. */
@@ -575,10 +600,14 @@ export interface CodexSet {
   authored?: boolean;
 }
 
+/** The states an interrupt moves through (plan.md 7.3). */
+export const INTERRUPT_STATES = ['armed', 'shown', 'accepted', 'declined', 'expired'] as const;
+export type InterruptState = (typeof INTERRUPT_STATES)[number];
+
 export interface InterruptRuntime {
   id: string;
   questId: string;
-  state: 'armed' | 'shown' | 'accepted' | 'declined' | 'expired';
+  state: InterruptState;
   firedAt?: number;
   cooldownUntil?: number;
 }

@@ -72,7 +72,13 @@ try {
       const autoRunMinutes = clockToMinutes(world.settings.autoRunTime);
       const currentMinutes = new Date(now).getHours() * 60 + new Date(now).getMinutes();
       if (currentMinutes < autoRunMinutes) {
-        await saveWorld(world, memory);
+        // Nothing to say, so nothing is written.
+        //
+        // The worker used to save the world back on this path. It had read
+        // the world a moment earlier and changed nothing, and the save put
+        // that older copy over the file the app may have written since — a
+        // quest the user cleared in the same minute, a setting they changed.
+        // The worker is not the owner of the file; the app is.
         return BackgroundTask.BackgroundTaskResult.Success;
       }
 
@@ -186,8 +192,27 @@ try {
         // from what this one decided instead of from the whole history. Every
         // day of the window is handed off, the starter ones included.
         for (const plan of plans) memory = journalPlan(memory, plan);
+
+        // The plans are written down on the world that was read again above,
+        // so this write is the one the app and the worker agree on.
+        await saveWorld(world, memory);
+        return BackgroundTask.BackgroundTaskResult.Success;
       }
 
+      /**
+       * No day was open, so the only thing the worker has to say is the days
+       * the user was away.
+       *
+       * They are marked on the world that is on the device now, not on the
+       * copy this task started with. The copy is a moment old, and the app
+       * may have written the world since — a quest cleared, a setting
+       * changed. Writing the old copy back would throw that away to say
+       * something the app already says.
+       */
+      const fresh = await loadWorld();
+      if (!fresh.bundle) return BackgroundTask.BackgroundTaskResult.Success;
+      world = markMissedDays(fresh.bundle.world, today).state;
+      memory = fresh.bundle.memory;
       await saveWorld(world, memory);
       return BackgroundTask.BackgroundTaskResult.Success;
     } catch {

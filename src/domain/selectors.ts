@@ -22,14 +22,14 @@ import {
 } from '../engine/world';
 import { dayShapeLine } from './lines';
 import { missingWorldLine, type WorldReadStatus } from './hydration';
-import type { CoreState } from '../components/core/Core';
+import type { CoreLook } from '../theme/motion';
 
 export type SpaceAction = 'begin' | 'resume' | 'close' | 'reload' | 'none';
 
 export interface SpaceView {
   /** The System line. Ten words or fewer. */
   line: string;
-  coreState: CoreState;
+  coreState: CoreLook;
   action: SpaceAction;
   actionLabel: string;
   questId?: string;
@@ -245,8 +245,16 @@ export function isReadyToClose(state: WorldState, plan: Plan | undefined, now: n
  * status of the read of the world is part of that answer: a world the app
  * could not read is not a day with nothing in it, and the Space says so and
  * offers the one thing that can be done about it.
+ *
+ * The planning flag is the app's own: a call in flight is true only while
+ * this process is alive, so it is passed in and not read out of the world.
  */
-export function spaceView(state: WorldState, now: number, status: WorldReadStatus = 'ok'): SpaceView {
+export function spaceView(
+  state: WorldState,
+  now: number,
+  status: WorldReadStatus = 'ok',
+  planning = false,
+): SpaceView {
   const missing = missingWorldLine(status);
   if (missing) {
     return {
@@ -347,7 +355,7 @@ export function spaceView(state: WorldState, now: number, status: WorldReadStatu
   }
 
   if (plan) {
-    const coreState: CoreState = plan.dayType === 'boss-day' ? 'boss' : plan.dayType === 'rest' ? 'resting' : 'idle';
+    const coreState: CoreLook = plan.dayType === 'boss-day' ? 'boss' : plan.dayType === 'rest' ? 'resting' : 'idle';
     return {
       line: state.settings.override ? override.systemLine : dayShapeLine(plan),
       coreState,
@@ -358,7 +366,7 @@ export function spaceView(state: WorldState, now: number, status: WorldReadStatu
     };
   }
 
-  if (state.planning) {
+  if (planning) {
     return {
       line: 'Planning.',
       coreState: 'planning',
