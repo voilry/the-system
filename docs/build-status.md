@@ -50,11 +50,29 @@ runs.
 **Release signing.** The release APK is signed with the keystore in the
 repository secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`,
 `ANDROID_KEY_PASSWORD`). Without them the release build falls back to the
-debug key so the pipeline always produces something installable. `minify`
-and `shrinkResources` are off and `lint.checkReleaseBuilds` is false, because
-the Usage Access permission is a special permission that the Android lint
-checks do not understand, and R8 on a new React Native version is a common
-source of release-day failures.
+debug key so the pipeline always produces something installable.
+
+**The release build is minified, and it is arm64 only.**
+`expo-build-properties` in `app.json` owns both settings:
+`android.buildArchs: ["arm64-v8a"]` and
+`android.enableMinifyInReleaseBuilds: true`. The app is Android only and
+runs on the phones people carry, so four architectures in the APK is four
+times the native build for one device — and one time, not four.
+
+Minification is R8, and R8 renames what it cannot see. The bridge's module
+class name is written into the module registry as a string, so a renamed
+class is a bridge the app silently cannot find. `plugins/withSystemNative.js`
+writes the keep rules for the two bridge classes into the generated
+`proguard-rules.pro`. React Native keeps every `NativeModule` implementor,
+Health Connect ships its own rules, and Expo's modules ship theirs, so the
+bridge, the health client and the modules are all covered.
+
+The resource shrinker is still off: `enableShrinkResourcesInReleaseBuilds`
+removes resources that are only ever reached by name, and the app draws its
+own icons in code, so the win is smaller than the risk.
+
+`lint.checkReleaseBuilds` is false, because the Usage Access permission is a
+special permission that the Android lint checks do not understand.
 
 ---
 
@@ -66,7 +84,7 @@ source of release-day failures.
 | Engine | `npm test` | 1523 tests, 78 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. **Not re-run on the current machine** — a Metro bundle is memory-hungry and this box has four gigabytes; the check belongs on GitHub. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
-| Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
+| Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte, the manifest parses with one root key, the keep rules are written once, and the Gradle properties say `arm64-v8a` and `enableMinifyInReleaseBuilds=true`. |
 | CI, TypeScript | GitHub Actions, `checks` job | **Passing** when it last ran. It now runs only on a dispatch. |
 | CI, Gradle | GitHub Actions, `apk` job | **Failing at the manifest**, not at the Kotlin. The reason is known and fixed — see section 3.4. |
 | On-device | Manual | Not yet run. No APK has ever installed. |
@@ -482,7 +500,9 @@ plain-code day loop all work without the Kotlin.
    about three minutes with a warm Gradle cache.
 3. When `assembleDebug` passes, dispatch with `target: both`, and confirm
    the debug APK installs on a real device: `adb install app-debug.apk`,
-   then `npx expo start --dev-client`.
+   then `npx expo start --dev-client`. The release APK in that run is the
+   minified one — install it too, because R8 is the one thing that can pass
+   a build and still break at runtime, and only a phone can say.
 4. On the device: grant Usage Access, grant Health Connect, allow the
    overlay, then play one full day — awaken, plan, complete, return.
 5. Run the pre-ship checklist (`docs/design.md` §21) on every screen at

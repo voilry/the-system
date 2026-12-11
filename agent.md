@@ -270,7 +270,7 @@ Every file, with a one-line purpose.
 
 | Path | Purpose |
 |---|---|
-| `plugins/withSystemNative.js` | The Expo config plugin: permissions, the Health Connect provider's visibility, the Gradle dependencies the bridge itself calls, release signing, lint gate, package registration, and the copy of `native/system-native/` into the generated project. **The manifest edits are a pure function of the manifest element** (`applyManifest`), because the manifest mod hands over the whole *document* and the manifest is one child of it: a permission written to the document lands outside the `<manifest>` element, where the `android` namespace is not in scope and the merger refuses to parse the file. |
+| `plugins/withSystemNative.js` | The Expo config plugin: permissions, the Health Connect provider's visibility, the Gradle dependencies the bridge itself calls, release signing, lint gate, package registration, the keep rules the minifier needs, and the copy of `native/system-native/` into the generated project. **The manifest edits are a pure function of the manifest element** (`applyManifest`), because the manifest mod hands over the whole *document* and the manifest is one child of it: a permission written to the document lands outside the `<manifest>` element, where the `android` namespace is not in scope and the merger refuses to parse the file. The minifier is not written here at all — `expo-build-properties` owns it, and a test says the plugin must not mention it. |
 
 ### `tests/`
 
@@ -432,7 +432,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 20. Screens and UI grammar | done | Every listed window exists and renders from the fixed component set. The title-unlock window opens on the Space when the weekly review earns a title, and the title waits in the state until the user has seen it. **Pass 38 made it a queue.** The unlocks earned in one night play one after the other, and the moment is keyed by the unlock so each one gets its own beat. |
 | 21. Parked and out of scope | done | Nothing from the parked list was built. |
 | 22. Open decisions | done | Each lean is implemented and logged in section 5. |
-| 23. Validation and build order | in progress | The build order was followed. The hand-simulated chat prototype of step 0 was not run: it needs a human to judge plan quality. The code itself is held by 1524 tests in 78 files. **The Android build stopped at the manifest, not at the Kotlin** — the permissions were written outside the `<manifest>` element, and the manifest merger could not parse the file. Fixed, and the test now asks where the permissions ended up instead of asking the plugin about a document the test invented. |
+| 23. Validation and build order | in progress | The build order was followed. The hand-simulated chat prototype of step 0 was not run: it needs a human to judge plan quality. The code itself is held by 1528 tests in 78 files. **The Android build stopped at the manifest, not at the Kotlin** — the permissions were written outside the `<manifest>` element, and the manifest merger could not parse the file. Fixed, and the test now asks where the permissions ended up instead of asking the plugin about a document the test invented. The release build is now arm64-only and minified. |
 | 24. Glossary | done | The terms are used consistently in the code. |
 
 ### `docs/design.md`
@@ -507,7 +507,7 @@ Choices the documents did not specify, or where a lean was needed.
 | 22 | `android/` is generated, never committed. | Expo's continuous native generation model. The CI runs the same prebuild the developer runs, so the two can never drift. `expo-doctor` also stops warning about unsynced config. |
 | 23 | `babel-preset-expo` is an explicit dev dependency. | Expo 58 nests it under `expo/node_modules`, so Babel could not resolve it from `babel.config.js` and the bundle failed with "Cannot find module 'babel-preset-expo'". This was a hard startup failure. |
 | 24 | Health Connect covers steps and sleep only. | plan.md 16.1 asks for the signal; exercise sessions add a third record type and a third permission for little planning value in v1. The shape of the bridge leaves room for more. |
-| 25 | The release build is not minified and lint does not gate it. | The Usage Access permission is a special permission that the Android lint checks do not understand, and R8 on a new React Native version is a common source of release-day failures. A larger APK that installs is worth more than a smaller one that does not. |
+| 25 | The release build is not minified and lint does not gate it. | The Usage Access permission is a special permission that the Android lint checks do not understand, and R8 on a new React Native version is a common source of release-day failures. A larger APK that installs is worth more than a smaller one that does not. **Superseded on the minifier by decision 515** — the owner asked for a minified release, and the risk is now carried by the keep rules and by a device pass. The lint gate stands. |
 | 26 | The release APK falls back to the debug signing key when no keystore is configured. | The pipeline always produces an installable artifact. A real keystore only changes the signature, not the build. |
 | 27 | Every day key is a local calendar date, never a UTC date. | The day loop runs on the user's wall clock: the plan is revealed at their wake time and the day closes at their Complete Day time. `new Date().toISOString().slice(0, 10)` returns the UTC date, which is the wrong day for every user whose offset is not zero. `dateKey` and `addDaysKey` in `src/engine/timers.ts` are the only way to make a day key now. |
 | 28 | `Profile.onboarded` records that the Awakening finished. | The first-run check used "the letter is empty", but the letter can be cleared later in Settings, which sent the user back to onboarding. A flag separates "has never been through the Awakening" from "has no letter". |
@@ -997,6 +997,9 @@ Choices the documents did not specify, or where a lean was needed.
 | 512 | The needs map is shown in the record, with its confidence. | plan.md 10.4 leaves open whether the needs view is surfaced. The map is the model's guess about the user, so it is shown as a guess: the weight, the confidence and the evidence behind it, in the place the user can see everything else the app wrote. |
 | 513 | A plugin writes into the element, not into the document it was handed. | The manifest mod hands over `{ manifest: { … } }`. A permission written to the document lands outside the `<manifest>` element, where the `android` namespace is not bound, and the build stops before a line of Kotlin is compiled. The edits are a pure function of the manifest element now, and a test asks where the permissions ended up. |
 | 514 | The APIs the bridge calls were checked against the published artifacts, not against memory. | `connect-client:1.1.0` was downloaded and its class files read: the permission contract, `readRecords`, the record request and `HealthPermission` are all as the bridge calls them, and none of them carries an experimental marker, so no opt-in flag is needed. The React Native APIs were checked against the sources in `node_modules`. |
+| 515 | The release build is minified, and it is arm64 only. | The owner asked for it. `expo-build-properties` owns both settings: `buildArchs: ["arm64-v8a"]` and `enableMinifyInReleaseBuilds: true`. The resource shrinker stays off — it removes resources reached only by name, and the app draws its own icons in code, so the win is smaller than the risk. The lint gate stays: the Usage Access permission is a special permission the lint checks do not understand. |
+| 516 | The minifier has one owner. | The plugin wrote the same Gradle property with the opposite value, and the last writer won: the configuration said minified and the build said not. The plugin does not write it any more, and a test says the plugin must not mention it. Two owners for one setting is how a build ends up doing the opposite of what it says. |
+| 517 | The bridge keeps its name under R8. | The module registry holds the module class's name as a string, and R8 renames what it cannot see. A renamed class is a bridge the app silently cannot find, and every feature that needs one quietly does nothing. The plugin writes the keep rules for the two bridge classes into the generated ProGuard file. |
 
 ---
 
@@ -1039,7 +1042,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 1524 tests, 78 files, all passing. |
+| Engine | `npm test` | 1528 tests, 78 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |

@@ -730,6 +730,8 @@ the history survives context loss.*
 | B-714 | ai/prompts | The prompt never taught the answer kinds, so the filing never fired | Fixed |
 | B-715 | plugins/withSystemNative | The permissions were written outside the `<manifest>` element | Fixed |
 | B-716 | tests/nativeSource | The test fed the plugin a document that is not the one Expo hands it | Fixed |
+| B-717 | plugins/withSystemNative | Two owners for the minifier, and the one that won turned it off | Fixed |
+| B-718 | plugins/withSystemNative | R8 would have renamed the bridge out of the module registry | Fixed |
 
 ---
 
@@ -17662,3 +17664,73 @@ was fixed: `connect-client:1.1.0` carries no experimental marker on
 `PermissionController`, `HealthConnectClient.permissionController` or
 `HealthPermission`, so no opt-in is needed, and every name the bridge uses
 is present in the jar.
+
+## B-717 — Two owners for the minifier, and the one that won turned it off
+
+**File:** `plugins/withSystemNative.js`, `app.json`
+**Status:** Fixed
+
+**Symptom.** The release build was going to be minified. The configuration
+said so — `expo-build-properties` in `app.json` now carries
+`enableMinifyInReleaseBuilds: true` — and the build would not have been:
+the plugin wrote the same Gradle property with the opposite value, and the
+last writer won. The app would have shipped an unminified APK while the
+configuration said it was minified, which is the kind of disagreement that
+is only noticed when somebody asks why the APK is four times the size they
+expected.
+
+**Root cause.** Two writers for one setting. The plugin set the property
+because the first release was deliberately not minified; the setting later
+moved to `expo-build-properties`, where every other build property lives,
+and the old writer stayed behind.
+
+**Fix.** The plugin does not write the property any more. The setting has
+one home — `expo-build-properties` in `app.json` — and a test says so: the
+plugin's source must not mention `enableMinifyInReleaseBuilds` or
+`enableShrinkResourcesInReleaseBuilds`.
+
+The same pass turned the build arm64 only
+(`android.buildArchs: ["arm64-v8a"]`). The app is Android only and runs on
+the phones people carry; four architectures in the APK is four times the
+native build for one device.
+
+**Verification.** `tests/nativeSource.test.ts` — the configuration says
+arm64 and minified, the plugin has one owner for the setting, and the
+generated `gradle.properties` agrees with both.
+
+## B-718 — R8 would have renamed the bridge out of the module registry
+
+**File:** `plugins/withSystemNative.js`
+**Status:** Fixed
+
+**Symptom.** The release build is minified now. The bridge registers itself
+with a `ReactModuleInfo`, and that info carries the module class's name
+**as a string**:
+
+```kotlin
+ReactModuleInfo(
+    SystemNativeModule.NAME,
+    SystemNativeModule::class.java.name,
+    ...
+)
+```
+
+R8 renames what it cannot see. A renamed class means a name in the registry
+that no longer resolves, and the bridge is absent from the app — with no
+error, no crash and no warning: the app simply has no native bridge, and
+every feature that needs one (the interrupt takeover, the Usage Access
+read, Health Connect) quietly does nothing.
+
+**Root cause.** The keep rules for the bridge were never written. React
+Native's own rules keep every `NativeModule` implementor with its members,
+but they do not keep the *name*, and the name is what the registry holds.
+
+**Fix.** The plugin writes the keep rules for the two bridge classes into
+the generated `proguard-rules.pro`, once, with a marker so a second
+prebuild does not double them. Health Connect ships its own rules, Expo's
+modules ship theirs, and React Native keeps the module implementors, so the
+bridge, the health client and the modules are all covered.
+
+**Verification.** `tests/nativeSource.test.ts` — the keep rules are in the
+plugin, and the generated ProGuard file was read back after
+`npx expo prebuild` with the rules in it, once.

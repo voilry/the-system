@@ -5,7 +5,6 @@ const {
   withAndroidManifest,
   withAppBuildGradle,
   withDangerousMod,
-  withGradleProperties,
   withMainApplication,
 } = require('expo/config-plugins');
 
@@ -160,22 +159,14 @@ const withSystemNative = (config) => {
     return cfg;
   });
 
-  // The first release is not minified: a smaller APK is worth less than a
-  // build that does not break on release day.
-  config = withGradleProperties(config, (cfg) => {
-    const properties = cfg.modResults;
-    const set = (key, value) => {
-      const existing = properties.find((entry) => entry.type === 'property' && entry.key === key);
-      if (existing) {
-        existing.value = value;
-        return;
-      }
-      properties.push({ type: 'property', key, value });
-    };
-    set('android.enableMinifyInReleaseBuilds', 'false');
-    set('android.enableShrinkResourcesInReleaseBuilds', 'false');
-    return cfg;
-  });
+  // The minifier and the resource shrinker are not set here.
+  //
+  // They were, and they were set to false: this plugin wrote the Gradle
+  // property and `expo-build-properties` wrote the same one, and the last
+  // writer won. Two owners for one setting is how a build ends up doing the
+  // opposite of what the configuration says. The setting has one home now —
+  // `expo-build-properties` in app.json — and this plugin keeps its hands
+  // off it.
 
   config = withMainApplication(config, (cfg) => {
     if (cfg.modResults.language !== 'kt') return cfg;
@@ -209,12 +200,43 @@ const withSystemNative = (config) => {
         if (!file.endsWith('.kt')) continue;
         fs.copyFileSync(path.join(SOURCE_DIR, file), path.join(target, file));
       }
+      writeProguardRules(cfg.modRequest.platformProjectRoot);
       return cfg;
     },
   ]);
 
   return config;
 };
+
+/**
+ * The keep rules for the bridge.
+ *
+ * The release build is minified, and R8 renames what it cannot see. The
+ * module's class name is written into the module registry as a string, so a
+ * renamed class is a module the registry cannot find, and the bridge is
+ * silently absent from the app.
+ */
+const PROGUARD_RULES = `
+# The System's bridge. The module's class name is written into the module
+# registry as a string, so R8 must not rename it, and its methods are called
+# from JavaScript by name.
+-keep class com.thesystem.app.SystemNativeModule { *; }
+-keep class com.thesystem.app.SystemNativePackage { *; }
+`;
+
+/**
+ * Add the keep rules to the generated ProGuard file.
+ *
+ * The file belongs to the template, so the rules are appended once and the
+ * marker tells the next prebuild that they are already there.
+ */
+function writeProguardRules(platformProjectRoot) {
+  const file = path.join(platformProjectRoot, 'app', 'proguard-rules.pro');
+  if (!fs.existsSync(file)) return;
+  const contents = fs.readFileSync(file, 'utf8');
+  if (contents.includes('com.thesystem.app.SystemNativeModule')) return;
+  fs.writeFileSync(file, `${contents.trimEnd()}\n${PROGUARD_RULES}`);
+}
 
 module.exports = withSystemNative;
 module.exports.applyManifest = applyManifest;

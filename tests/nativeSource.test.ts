@@ -334,3 +334,48 @@ describe('rule seven: the plugin asks for what the bridge needs', () => {
     expect(contents).toContain('kotlinx-coroutines-android');
   });
 });
+
+describe('rule eight: the release build', () => {
+  const appJson = JSON.parse(
+    readFileSync(join(ROOT, 'app.json'), 'utf8'),
+  ) as {
+    expo: {
+      plugins: (string | [string, Record<string, unknown>])[];
+    };
+  };
+
+  const pluginSource = readFileSync(
+    join(ROOT, 'plugins', 'withSystemNative.js'),
+    'utf8',
+  );
+
+  const buildProperties = appJson.expo.plugins.find(
+    (entry): entry is [string, Record<string, unknown>] =>
+      Array.isArray(entry) && entry[0] === 'expo-build-properties',
+  )?.[1] as { android?: Record<string, unknown> } | undefined;
+
+  it('is arm64 only', () => {
+    // The app is Android only and runs on the phones people carry. Four
+    // architectures is four times the native build for one device.
+    expect(buildProperties?.android?.buildArchs).toEqual(['arm64-v8a']);
+  });
+
+  it('is minified', () => {
+    expect(buildProperties?.android?.enableMinifyInReleaseBuilds).toBe(true);
+  });
+
+  it('has one owner for the minifier', () => {
+    // The plugin wrote the same Gradle property once, and the last writer
+    // won: the configuration said one thing and the build did another.
+    expect(pluginSource).not.toContain('enableMinifyInReleaseBuilds');
+    expect(pluginSource).not.toContain('enableShrinkResourcesInReleaseBuilds');
+  });
+
+  it('keeps the bridge under the minifier', () => {
+    // R8 renames what it cannot see. The module's class name is written
+    // into the module registry as a string, so a renamed class is a bridge
+    // the app cannot find.
+    expect(pluginSource).toContain('-keep class com.thesystem.app.SystemNativeModule');
+    expect(pluginSource).toContain('-keep class com.thesystem.app.SystemNativePackage');
+  });
+});
