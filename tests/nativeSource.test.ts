@@ -169,6 +169,25 @@ describe('rule six: usage access is the user’s grant', () => {
 });
 
 describe('rule seven: the plugin asks for what the bridge needs', () => {
+  /**
+   * The document Expo hands the mod.
+   *
+   * The manifest is one child of the document — `{ manifest: { … } }` — and
+   * a test that pretends the document *is* the manifest passes while the
+   * real build writes the permissions outside the `<manifest>` element, where
+   * the android namespace is not in scope and the merger refuses to parse
+   * the file. The shape here is the shape the build gets.
+   */
+  const DOCUMENT = () => ({
+    manifest: {
+      $: {
+        'xmlns:android': 'http://schemas.android.com/apk/res/android',
+        'xmlns:tools': 'http://schemas.android.com/tools',
+      },
+      'uses-permission': [] as { $?: { 'android:name'?: string } }[],
+    },
+  });
+
   it('makes the Health Connect provider visible', async () => {
     const plugin = require('../plugins/withSystemNative.js') as (
       config: Record<string, unknown>,
@@ -188,26 +207,61 @@ describe('rule seven: the plugin asks for what the bridge needs', () => {
     };
 
     const config = plugin({ name: 'The System', slug: 'the-system' });
-    const manifest = await config.mods.android.manifest({
-      modResults: { 'uses-permission': [] },
+    const document = await config.mods.android.manifest({
+      modResults: DOCUMENT(),
       modRequest: { platformProjectRoot: '/tmp/the-system', projectRoot: '/tmp/the-system' },
     });
 
-    const queries = manifest.modResults.queries as
-      | { package?: { $?: { 'android:name'?: string } }[] }[]
-      | undefined;
-    const names = (queries ?? []).flatMap((entry) =>
+    const manifest = document.modResults.manifest as {
+      'uses-permission': { $?: { 'android:name'?: string } }[];
+      queries?: { package?: { $?: { 'android:name'?: string } }[] }[];
+    };
+
+    const queries = manifest.queries ?? [];
+    const names = queries.flatMap((entry) =>
       (entry.package ?? []).map((pkg) => pkg.$?.['android:name']),
     );
     expect(names).toContain('com.google.android.apps.healthdata');
 
     // The permissions the bridge needs are there too.
-    const permissions = (
-      manifest.modResults['uses-permission'] as { $?: { 'android:name'?: string } }[]
-    ).map((entry) => entry.$?.['android:name']);
+    const permissions = manifest['uses-permission'].map((entry) => entry.$?.['android:name']);
     expect(permissions).toContain('android.permission.PACKAGE_USAGE_STATS');
     expect(permissions).toContain('android.permission.health.READ_STEPS');
     expect(permissions).toContain('android.permission.health.READ_SLEEP');
+  });
+
+  it('writes inside the manifest and not beside it', async () => {
+    // The bug that stopped the build: a permission written to the document
+    // lands outside the `<manifest>` element, and the manifest merger cannot
+    // parse the file. The android namespace is declared on the manifest, so
+    // an `android:` attribute outside it is a prefix that is not bound.
+    const plugin = require('../plugins/withSystemNative.js') as (
+      config: Record<string, unknown>,
+    ) => {
+      mods: {
+        android: {
+          manifest: (config: {
+            modResults: Record<string, unknown>;
+            modRequest: Record<string, unknown>;
+          }) => Promise<{ modResults: Record<string, unknown> }>;
+        };
+      };
+    };
+
+    const config = plugin({ name: 'The System', slug: 'the-system' });
+    const document = await config.mods.android.manifest({
+      modResults: DOCUMENT(),
+      modRequest: { platformProjectRoot: '/tmp/the-system', projectRoot: '/tmp/the-system' },
+    });
+
+    // Nothing was added to the document itself.
+    expect(document.modResults['uses-permission']).toBeUndefined();
+    expect(document.modResults.queries).toBeUndefined();
+
+    // Everything is inside the manifest.
+    const manifest = document.modResults.manifest as Record<string, unknown>;
+    expect(manifest['uses-permission']).toBeDefined();
+    expect(manifest.queries).toBeDefined();
   });
 
   it('is the same every time it is run', async () => {
@@ -226,16 +280,15 @@ describe('rule seven: the plugin asks for what the bridge needs', () => {
 
     const config = plugin({ name: 'The System', slug: 'the-system' });
     const first = await config.mods.android.manifest({
-      modResults: { 'uses-permission': [] },
+      modResults: DOCUMENT(),
       modRequest: { platformProjectRoot: '/tmp/the-system', projectRoot: '/tmp/the-system' },
     });
     const second = await config.mods.android.manifest({
       modResults: first.modResults,
-      modRequest: { platformProjectRoot: '/tmp/the-system', projectRoot: '/tmp/the-system' },
+      modRequest: { platformRegisterRoot: '/tmp/the-system', projectRoot: '/tmp/the-system' },
     });
 
-    expect(second.modResults.queries).toEqual(first.modResults.queries);
-    expect(second.modResults['uses-permission']).toEqual(first.modResults['uses-permission']);
+    expect(second.modResults.manifest).toEqual(first.modResults.manifest);
   });
 
   it('pins the coroutines the bridge calls', async () => {

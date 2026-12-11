@@ -68,7 +68,7 @@ source of release-day failures.
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
 | CI, TypeScript | GitHub Actions, `checks` job | **Passing** when it last ran. It now runs only on a dispatch. |
-| CI, Gradle | GitHub Actions, `apk` job | **Failing.** See section 4. |
+| CI, Gradle | GitHub Actions, `apk` job | **Failing at the manifest**, not at the Kotlin. The reason is known and fixed — see section 3.4. |
 | On-device | Manual | Not yet run. No APK has ever installed. |
 
 **The background is a Skia canvas and a generated PNG tile.**
@@ -282,6 +282,37 @@ the workflow command was written as `::error ::message`. GitHub wants
 The `build-logs` artifact was produced (8.9 KB) but downloading an artifact
 also requires authentication, even on a public repository.
 
+### Run 4 — the errors were read, and the build was never the Kotlin's fault
+
+The full log of run 3 was read. The build did not fail on the Kotlin at all:
+it failed one task earlier, on the manifest.
+
+```
+Execution failed for task ':app:processDebugMainManifest'.
+> com.android.manifmerger.ManifestMerger2$MergeFailureException:
+  Error parsing android/app/src/main/AndroidManifest.xml
+
+Caused by: org.xml.sax.SAXParseException; lineNumber: 43; columnNumber: 111;
+The prefix "android" for attribute "android:name" associated with an element
+type "uses-permission" is not bound.
+```
+
+The plugin wrote the three permissions and the Health Connect `<queries>`
+entry **outside** the `<manifest>` element, because the manifest mod hands
+over the whole document and the plugin wrote to the document. The `android`
+namespace is declared on the manifest, so an `android:` attribute outside it
+is a prefix that is not bound.
+
+**Fixed.** The manifest edits are a pure function of the manifest element now
+(`applyManifest`), and the test asks where the permissions ended up instead
+of asking the plugin about the object the test invented (B-715, B-716). The
+generated manifest was read back after `npx expo prebuild` and parses with
+one root key.
+
+**What this means.** The Kotlin has still never been compiled: the manifest
+task runs before it. The next dispatch is the first one that reaches the
+Kotlin.
+
 ---
 
 ## 4. The open issue
@@ -352,12 +383,35 @@ not apply. `currentActivity` did not resolve. The context's own getter does,
 because `ReactContext` is still Java — which is how React Native's own
 modules read it (`reactApplicationContext.getCurrentActivity()`).
 
-### 5.2 What a compiler might still refuse
+### 5.2 What is now known, and what a compiler might still refuse
+
+**The Health Connect API was checked against the published artifact.** The
+jar `androidx.health.connect:connect-client:1.1.0` was downloaded and its
+class files read: `PermissionController.createRequestPermissionResultContract()`
+exists with the no-argument overload and returns
+`ActivityResultContract<Set<String>, Set<String>>`; `PermissionController`,
+`HealthConnectClient.permissionController` and `HealthPermission` carry **no**
+experimental marker, so no `-opt-in` flag is needed; `readRecords` returns
+`ReadRecordsResponse` and its `records` property is the list the bridge
+sums over; `ReadRecordsRequest` takes a `KClass` and its parameters are
+named `recordType` and `timeRangeFilter`, as the bridge names them; and
+`HealthPermission.getReadPermission` takes a `KClass` too. The bridge's
+Health Connect code is right for this version.
+
+The React Native API was checked the same way, against the sources in
+`node_modules`: `ActivityEventListener` is a Kotlin interface with
+`onActivityResult(activity, requestCode, resultCode, data: Intent?)` and a
+default `onUserLeaveHint`, which is what the bridge overrides;
+`ReactModuleInfo` has a six-argument constructor and the bridge's six
+arguments bind to it; `ReactModuleInfoProvider` is a `fun interface`, so
+the lambda the bridge passes is a valid implementation; `ReactContext` is
+still Java, so `reactContext.currentActivity` is a property; and
+`BaseJavaModule.invalidate()` is a public Java method the bridge may
+override.
 
 The Kotlin was written against the published AndroidX and React Native
-references, and every API used was checked against the sources in
-`node_modules` — but **no compiler has ever seen it**. These are the places
-most likely to fail, in the order I would bet on them:
+references — but **no compiler has ever seen it**. These are the places most
+likely to fail:
 
 1. **`Health Connect` suspend calls.** `client.readRecords(...)` is a
    suspend function and is called inside `runBlocking`. The coroutines
@@ -420,8 +474,10 @@ plain-code day loop all work without the Kotlin.
 
 ## 6. Next steps, in order
 
-1. Dispatch the workflow by hand, with `target: debug`, and read the
-   compiler error from the job summary. The log channels are in place.
+1. Dispatch the workflow by hand, with `target: debug`. The manifest is
+   fixed, so this is the first run that reaches the Kotlin: read the
+   compiler error from the job summary, or paste the `build-debug.log`
+   artifact here.
 2. Fix the Kotlin, push, repeat. Expect one or two rounds. Each round is
    about three minutes with a warm Gradle cache.
 3. When `assembleDebug` passes, dispatch with `target: both`, and confirm

@@ -56,38 +56,57 @@ const GRADLE_DEPENDENCIES = [
  */
 const HEALTH_CONNECT_PACKAGE = 'com.google.android.apps.healthdata';
 
+/**
+ * The manifest edits, as a pure function of the manifest element.
+ *
+ * The manifest mod hands over the whole document — `{ manifest: { … } }` —
+ * and the manifest is one child of it. A permission written to the document
+ * instead of to the manifest lands *outside* the `<manifest>` element, where
+ * the `android` namespace is not in scope: the merger then refuses to parse
+ * the file, and the build stops before a line of Kotlin is compiled.
+ *
+ * The function is exported so a test can ask where the permissions went.
+ */
+function applyManifest(manifest) {
+  const existing = new Set(
+    (manifest['uses-permission'] || []).map((entry) => entry.$ && entry.$['android:name']),
+  );
+  const list = manifest['uses-permission'] || [];
+  for (const name of PERMISSIONS) {
+    if (existing.has(name)) continue;
+    list.push({
+      $: {
+        'android:name': name,
+        'tools:ignore': 'ProtectedPermissions',
+      },
+    });
+  }
+  manifest['uses-permission'] = list;
+
+  // The Health Connect provider has to be visible to the app. The package
+  // goes into the `<queries>` the manifest already has, so there is one
+  // `<queries>` element and not two.
+  const queries = manifest.queries || [];
+  const holder = queries[0] || {};
+  const packages = holder.package || [];
+  const visible = packages.some(
+    (pkg) => pkg.$ && pkg.$['android:name'] === HEALTH_CONNECT_PACKAGE,
+  );
+  if (!visible) {
+    packages.push({ $: { 'android:name': HEALTH_CONNECT_PACKAGE } });
+  }
+  holder.package = packages;
+  queries[0] = holder;
+  manifest.queries = queries;
+
+  return manifest;
+}
+
 const withSystemNative = (config) => {
   config = withAndroidManifest(config, (cfg) => {
-    const manifest = cfg.modResults;
-    const existing = new Set(
-      (manifest['uses-permission'] || []).map((entry) => entry.$ && entry.$['android:name']),
-    );
-    const list = manifest['uses-permission'] || [];
-    for (const name of PERMISSIONS) {
-      if (existing.has(name)) continue;
-      list.push({
-        $: {
-          'android:name': name,
-          'tools:ignore': 'ProtectedPermissions',
-        },
-      });
-    }
-    manifest['uses-permission'] = list;
-
-    // The Health Connect provider has to be visible to the app.
-    const queries = manifest.queries || [];
-    const visible = queries.some((entry) =>
-      (entry.package || []).some(
-        (pkg) => pkg.$ && pkg.$['android:name'] === HEALTH_CONNECT_PACKAGE,
-      ),
-    );
-    if (!visible) {
-      queries.push({
-        package: [{ $: { 'android:name': HEALTH_CONNECT_PACKAGE } }],
-      });
-    }
-    manifest.queries = queries;
-
+    const root = cfg.modResults;
+    if (!root || !root.manifest) return cfg;
+    applyManifest(root.manifest);
     return cfg;
   });
 
@@ -198,3 +217,4 @@ const withSystemNative = (config) => {
 };
 
 module.exports = withSystemNative;
+module.exports.applyManifest = applyManifest;

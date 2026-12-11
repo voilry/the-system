@@ -728,6 +728,8 @@ the history survives context loss.*
 | B-712 | state/persistence | The model's lines were lost when the world was read | Fixed |
 | B-713 | memory/journal | An answer filed to a file the app rewrites was wiped by the next write | Fixed |
 | B-714 | ai/prompts | The prompt never taught the answer kinds, so the filing never fired | Fixed |
+| B-715 | plugins/withSystemNative | The permissions were written outside the `<manifest>` element | Fixed |
+| B-716 | tests/nativeSource | The test fed the plugin a document that is not the one Expo hands it | Fixed |
 
 ---
 
@@ -17592,3 +17594,71 @@ everything else.
 
 **Verification.** `tests/prompts.test.ts` — the planning prompt carries the
 rule.
+
+## B-715 — The permissions were written outside the `<manifest>` element
+
+**File:** `plugins/withSystemNative.js`
+**Status:** Fixed
+
+**Symptom.** The build stopped before a line of Kotlin was compiled:
+
+```
+Execution failed for task ':app:processDebugMainManifest'.
+> com.android.manifmerger.ManifestMerger2$MergeFailureException:
+  Error parsing android/app/src/main/AndroidManifest.xml
+...
+Caused by: org.xml.sax.SAXParseException; lineNumber: 43; columnNumber: 111;
+The prefix "android" for attribute "android:name" associated with an element
+type "uses-permission" is not bound.
+```
+
+The generated manifest had the three permissions the bridge needs — the Usage
+Access permission and the two Health Connect ones — and the `<queries>` entry
+for the Health Connect provider **outside** the `<manifest>` element, as
+siblings of it. The `android` namespace is declared on the manifest, so an
+`android:` attribute outside it is a prefix that is not bound, and the
+merger refuses to parse the file.
+
+**Root cause.** The manifest mod hands over the whole *document* —
+`{ manifest: { … } }` — and the manifest is one child of it. The plugin
+wrote to the document, so every permission it added landed beside the
+manifest instead of inside it. A second symptom confirmed it: the written
+file was wrapped in a `<root>` element. xml2js only emits that wrapper when
+the document has more than one top-level key, so the document had grown a
+key it should never have had.
+
+**Fix.** The manifest edits are now a pure function of the manifest element,
+`applyManifest(manifest)`, and the mod hands it `cfg.modResults.manifest`.
+The permissions go into the manifest's own `uses-permission` list, and the
+Health Connect package goes into the `<queries>` the manifest already has —
+one `<queries>` element, not two.
+
+**Verification.** `tests/nativeSource.test.ts` — the permissions are inside
+the manifest and the document is untouched, the provider is visible, and the
+plugin is the same every time it is run. The generated manifest was read
+back after `npx expo prebuild` and parses with a single root key.
+
+## B-716 — The test fed the plugin a document that is not the one Expo hands it
+
+**File:** `tests/nativeSource.test.ts`
+**Status:** Fixed
+
+**Symptom.** The plugin test passed while the build failed. It called the
+manifest mod with `modResults: { 'uses-permission': [] }` — a document whose
+top-level key *is* `uses-permission`. The real document is
+`{ manifest: { 'uses-permission': [...] } }`. The test therefore asserted
+the plugin's own mistake: it asked "did the permissions land in the object I
+handed in?" and the answer was yes, because the plugin wrote to that object.
+
+**Root cause.** A test that invents its own input cannot catch a plugin that
+misunderstands its input. The shape of the input is the contract, and the
+contract was made up.
+
+**Fix.** The test builds the document the way Expo builds it — the manifest
+inside it — and asks where the permissions ended up. There is now a test
+that fails when the plugin writes to the document instead of the manifest.
+The Health Connect API was checked against the published artifact while this
+was fixed: `connect-client:1.1.0` carries no experimental marker on
+`PermissionController`, `HealthConnectClient.permissionController` or
+`HealthPermission`, so no opt-in is needed, and every name the bridge uses
+is present in the jar.

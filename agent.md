@@ -270,7 +270,7 @@ Every file, with a one-line purpose.
 
 | Path | Purpose |
 |---|---|
-| `plugins/withSystemNative.js` | The Expo config plugin: permissions, the Health Connect provider's visibility, the Gradle dependencies the bridge itself calls, release signing, lint gate, package registration, and the copy of `native/system-native/` into the generated project. |
+| `plugins/withSystemNative.js` | The Expo config plugin: permissions, the Health Connect provider's visibility, the Gradle dependencies the bridge itself calls, release signing, lint gate, package registration, and the copy of `native/system-native/` into the generated project. **The manifest edits are a pure function of the manifest element** (`applyManifest`), because the manifest mod hands over the whole *document* and the manifest is one child of it: a permission written to the document lands outside the `<manifest>` element, where the `android` namespace is not in scope and the merger refuses to parse the file. |
 
 ### `tests/`
 
@@ -432,7 +432,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 20. Screens and UI grammar | done | Every listed window exists and renders from the fixed component set. The title-unlock window opens on the Space when the weekly review earns a title, and the title waits in the state until the user has seen it. **Pass 38 made it a queue.** The unlocks earned in one night play one after the other, and the moment is keyed by the unlock so each one gets its own beat. |
 | 21. Parked and out of scope | done | Nothing from the parked list was built. |
 | 22. Open decisions | done | Each lean is implemented and logged in section 5. |
-| 23. Validation and build order | in progress | The build order was followed. The hand-simulated chat prototype of step 0 was not run: it needs a human to judge plan quality. The code itself is held by 1523 tests in 78 files. |
+| 23. Validation and build order | in progress | The build order was followed. The hand-simulated chat prototype of step 0 was not run: it needs a human to judge plan quality. The code itself is held by 1524 tests in 78 files. **The Android build stopped at the manifest, not at the Kotlin** — the permissions were written outside the `<manifest>` element, and the manifest merger could not parse the file. Fixed, and the test now asks where the permissions ended up instead of asking the plugin about a document the test invented. |
 | 24. Glossary | done | The terms are used consistently in the code. |
 
 ### `docs/design.md`
@@ -995,6 +995,8 @@ Choices the documents did not specify, or where a lean was needed.
 | 510 | The review is given the files it needs, in order, and the whole is bounded. | The review was handed every file the app had, whole — the raw archive of forty kilobytes included. plan.md 12.1 says the brain loads what it needs. The ten files that matter come first, each has room, and the week stops when its room is gone. A file that does not fit is cut and says so. |
 | 511 | An answer is filed only where it will survive. | The profile file and the needs map are the mirror of the world, and the app rewrites them. An answer filed there was wiped by the next write. Only the goals file and the answers log receive answers now, and the prompt teaches the two kinds the app honours. |
 | 512 | The needs map is shown in the record, with its confidence. | plan.md 10.4 leaves open whether the needs view is surfaced. The map is the model's guess about the user, so it is shown as a guess: the weight, the confidence and the evidence behind it, in the place the user can see everything else the app wrote. |
+| 513 | A plugin writes into the element, not into the document it was handed. | The manifest mod hands over `{ manifest: { … } }`. A permission written to the document lands outside the `<manifest>` element, where the `android` namespace is not bound, and the build stops before a line of Kotlin is compiled. The edits are a pure function of the manifest element now, and a test asks where the permissions ended up. |
+| 514 | The APIs the bridge calls were checked against the published artifacts, not against memory. | `connect-client:1.1.0` was downloaded and its class files read: the permission contract, `readRecords`, the record request and `HealthPermission` are all as the bridge calls them, and none of them carries an experimental marker, so no opt-in flag is needed. The React Native APIs were checked against the sources in `node_modules`. |
 
 ---
 
@@ -1037,7 +1039,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 1523 tests, 78 files, all passing. |
+| Engine | `npm test` | 1524 tests, 78 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |
