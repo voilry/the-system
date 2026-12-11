@@ -400,7 +400,7 @@ export function createMemoryFiles(now: number): MemoryFile[] {
     ],
     [
       'user/profile.md',
-      'Who the user is: goals, constraints, patterns, what works and what fails.',
+      'Who the user is: their goals, the constraints, what works, what fails and what to avoid.',
       '## goals\n\n## constraints\n\n## works\n\n## fails\n\n## avoid\n\n## observations\n\n## baseline\n\n## schedule\n',
     ],
     ['user/needs-map.md', 'Adaptive needs map: each area has a weight, a confidence and the evidence behind it.', '## map\n'],
@@ -410,7 +410,11 @@ export function createMemoryFiles(now: number): MemoryFile[] {
       'The votes the user cast: every cleared quest and who it says they are becoming.',
       '## identity\n',
     ],
-    ['user/goals.md', 'The user goals that stay in charge of every plan.', '## goals\n'],
+    [
+      'user/goals.md',
+      'The goals the user named when the System asked: they stay in charge of every plan.',
+      '## goals\n',
+    ],
     [
       'user/answers.md',
       'What the user answered when the System asked, and what each answer was about.',

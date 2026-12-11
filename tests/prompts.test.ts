@@ -407,6 +407,14 @@ describe('the plan template', () => {
     expect((template.questionCards[0]?.options?.length ?? 0)).toBeGreaterThanOrEqual(2);
     expect((template.sealed[0]?.question?.options?.length ?? 0)).toBeGreaterThanOrEqual(2);
   });
+
+  it('teaches the kinds the answer is filed by', () => {
+    // plan.md 7.4 — the hidden reason says where the answer is filed. The
+    // prompt showed one example and the model wrote that one every time.
+    expect(nightly).toContain('"goal"');
+    expect(nightly).toContain('"learning"');
+    expect(nightly).toContain('The hidden reason of a card is');
+  });
 });
 
 describe('the weekly review prompt', () => {

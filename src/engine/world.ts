@@ -115,24 +115,75 @@ export interface NeedArea {
   evidence: string[];
 }
 
-export interface Profile {
-  id: string;
+/**
+ * What the model read out of the letter.
+ *
+ * plan.md 10.1 — "The user can rewrite it every few months, since people
+ * change." A reading of a letter the user has replaced is a reading of
+ * something that is no longer true, so the lines the model wrote are kept
+ * apart from the user's own words and carry the letter they were made from.
+ *
+ * The reading is the System's picture of the user. The user's own words are
+ * on the profile itself. The two are never written over each other.
+ */
+export interface ProfileReading {
+  /** The letter the reading was made from. */
   letter: string;
   goals: string[];
   baseline: string;
   schedule: string;
+  constraints: string[];
+  works: string[];
+  fails: string[];
+  avoid: string[];
+  observations: string[];
+}
+
+/** The parts of the System's picture of the user. */
+export type ProfileLineKind =
+  | 'goals'
+  | 'baseline'
+  | 'schedule'
+  | 'constraints'
+  | 'works'
+  | 'fails'
+  | 'avoid'
+  | 'observations';
+
+export interface Profile {
+  id: string;
+  letter: string;
+  /**
+   * The goals the user wrote.
+   *
+   * The model reads the goals out of the letter and adds its own to the
+   * list the planner reads. The two are kept apart: the user's own are here,
+   * the model's are in the reading, and the list the planner reads is the
+   * two together.
+   */
+  goals: string[];
+  /**
+   * What the model read out of the letter.
+   *
+   * The reading belongs to one letter. When the user writes a new one, the
+   * reading is made again and the old lines go with it.
+   */
+  reading?: ProfileReading;
+  /** Where the user starts, in their own words. */
+  baseline: string;
+  /** When the day can happen, in their own words. */
+  schedule: string;
+  /** What has failed before, in their own words. */
   failures: string;
   /**
    * plan.md 10.3 — "A profile on the user, written slowly and used
    * constantly: goals, constraints, patterns, what works, what fails, what
    * to avoid."
+   *
+   * The constraints, the works, the fails, the avoid list and the
+   * observations are the model's lines, and they live in the reading.
    */
-  constraints: string[];
-  works: string[];
-  fails: string[];
-  avoid: string[];
   needsMap: NeedArea[];
-  observations: string[];
   persona: PersonaId;
   mode: IntensityMode;
   /**
@@ -367,18 +418,81 @@ export function defaultProfile(now: number): Profile {
     baseline: '',
     schedule: '',
     failures: '',
-    constraints: [],
-    works: [],
-    fails: [],
-    avoid: [],
     needsMap: [],
-    observations: [],
     persona: 'system',
     mode: 'standard',
     worldPhase: 'awakening',
     onboarded: false,
     createdAt: new Date(now).toISOString(),
   };
+}
+
+/**
+ * The System's picture of the user, or an empty one.
+ *
+ * A profile that has never been read has no picture yet, and the callers
+ * that read it should not have to ask whether there is one.
+ */
+export function profileReading(profile: Profile): ProfileReading {
+  return (
+    profile.reading ?? {
+      letter: '',
+      goals: [],
+      baseline: '',
+      schedule: '',
+      constraints: [],
+      works: [],
+      fails: [],
+      avoid: [],
+      observations: [],
+    }
+  );
+}
+
+/**
+ * Is the reading of a letter the user has replaced?
+ *
+ * plan.md 10.1 — "The user can rewrite it every few months, since people
+ * change." A reading made from the old letter is a picture of the person the
+ * user used to be, and the app says so rather than pretending it is current.
+ */
+export function readingIsStale(profile: Profile): boolean {
+  if (!profile.reading) return false;
+  return profile.reading.letter !== profile.letter;
+}
+
+/**
+ * The goals the planner reads: the user's own and the ones the model read.
+ *
+ * The user's goals come first. The model's are added after, and a goal both
+ * wrote is one goal.
+ */
+export function profileGoals(profile: Profile): string[] {
+  return [...new Set([...profile.goals, ...profileReading(profile).goals])];
+}
+
+/**
+ * Where the user starts, as the planner reads it.
+ *
+ * The user's own words are the baseline. The model's reading of the letter
+ * fills in what the user left empty, and nothing more: a baseline the user
+ * wrote is never replaced by one the model inferred.
+ */
+export function profileBaseline(profile: Profile): string {
+  const own = profile.baseline.trim();
+  if (own.length > 0) return profile.baseline;
+  return profileReading(profile).baseline;
+}
+
+/**
+ * When the day can happen, as the planner reads it.
+ *
+ * The same rule as the baseline: the user's own words win.
+ */
+export function profileSchedule(profile: Profile): string {
+  const own = profile.schedule.trim();
+  if (own.length > 0) return profile.schedule;
+  return profileReading(profile).schedule;
 }
 
 export function defaultSettings(): Settings {
@@ -3018,40 +3132,82 @@ export function applyAwakening(
 ): WorldState {
   let next = state;
 
+  /**
+   * A letter that has been rewritten is a new reading.
+   *
+   * plan.md 10.1 — "The user can rewrite it every few months, since people
+   * change." The lines the model read out of the old letter are a reading of
+   * a letter the user has replaced: they go, and the user's own words stay.
+   * A reading of the same letter is added to what is already there.
+   */
+  const previous = next.profile.reading;
+  const rewritten = previous !== undefined && previous.letter !== next.profile.letter;
+
+  /** The lines the model wrote, cleaned and emptied of blanks. */
+  const modelLines = (added: string[] | undefined): string[] =>
+    (added ?? []).map((line) => line.trim()).filter(Boolean);
+
+  /**
+   * The user's own words are the source. The model may add to them, never
+   * replace them with nothing.
+   */
+  const mergeLines = (existing: string[], added: string[] | undefined): string[] => {
+    const lines = modelLines(added);
+    if (lines.length === 0) return existing;
+    return [...new Set([...existing, ...lines])];
+  };
+
+  /**
+   * The lines the model wrote about the current letter.
+   *
+   * A letter that has been rewritten is a new reading, so the lines of the
+   * old one do not go into it. A reading of the same letter is added to.
+   */
+  const kept = (lines: string[] | undefined): string[] =>
+    rewritten ? [] : (lines ?? []);
+
   if (output.profile) {
     const distilled = output.profile;
-    // The user's own words are the source. The model may add to them, never
-    // replace them with nothing.
-    const mergeLines = (existing: string[], added: string[] | undefined): string[] | undefined => {
-      if (!added || added.length === 0) return undefined;
-      const lines = added.map((line) => line.trim()).filter(Boolean);
-      if (lines.length === 0) return undefined;
-      return [...new Set([...existing, ...lines])];
+
+    /**
+     * The reading is the System's picture, and it is written whole.
+     *
+     * The user's own words are never in it: the goals, the baseline and the
+     * schedule on the profile are the user's, and the model's version of
+     * each is kept here so the record sheet can show it and the planner can
+     * read it.
+     */
+    const reading: ProfileReading = {
+      letter: next.profile.letter,
+      goals: mergeLines(kept(previous?.goals), distilled.goals),
+      baseline: distilled.baseline?.trim() ?? '',
+      schedule: distilled.schedule?.trim() ?? '',
+      constraints: mergeLines(kept(previous?.constraints), distilled.constraints),
+      works: mergeLines(kept(previous?.works), distilled.works),
+      fails: mergeLines(kept(previous?.fails), distilled.fails),
+      avoid: mergeLines(kept(previous?.avoid), distilled.avoid),
+      observations: mergeLines(kept(previous?.observations), distilled.observations),
     };
 
-    const goals = mergeLines(next.profile.goals, distilled.goals);
-    const constraints = mergeLines(next.profile.constraints, distilled.constraints);
-    const works = mergeLines(next.profile.works, distilled.works);
-    const fails = mergeLines(next.profile.fails, distilled.fails);
-    const avoid = mergeLines(next.profile.avoid, distilled.avoid);
-    const observations = mergeLines(next.profile.observations, distilled.observations);
-
+    next = { ...next, profile: { ...next.profile, reading } };
+  } else if (rewritten) {
+    // The model answered without a profile. The old reading still belongs to
+    // the old letter, so it goes.
     next = {
       ...next,
       profile: {
         ...next.profile,
-        ...(goals ? { goals } : {}),
-        ...(constraints ? { constraints } : {}),
-        ...(works ? { works } : {}),
-        ...(fails ? { fails } : {}),
-        ...(avoid ? { avoid } : {}),
-        ...(observations ? { observations } : {}),
-        ...(distilled.baseline && distilled.baseline.trim().length > 0
-          ? { baseline: distilled.baseline.trim() }
-          : {}),
-        ...(distilled.schedule && distilled.schedule.trim().length > 0
-          ? { schedule: distilled.schedule.trim() }
-          : {}),
+        reading: {
+          letter: next.profile.letter,
+          goals: [],
+          baseline: '',
+          schedule: '',
+          constraints: [],
+          works: [],
+          fails: [],
+          avoid: [],
+          observations: [],
+        },
       },
     };
   }
@@ -3952,7 +4108,73 @@ export function updateProfile(state: WorldState, patch: Partial<Profile>): World
   const next: Profile = { ...state.profile, ...patch };
   next.mode = state.profile.mode;
   next.modeLockedUntil = state.profile.modeLockedUntil;
+  /**
+   * The goals the user writes are the user's own.
+   *
+   * The list is replaced whole, and it is the user's list: the model's
+   * reading of the goals is in the reading and is not touched by a list the
+   * user typed.
+   */
+  if (patch.goals) next.goals = [...patch.goals];
+  /**
+   * A new letter is read again.
+   *
+   * plan.md 10.1 — "The user can rewrite it every few months, since people
+   * change." The mark that says the letter has been distilled is taken off
+   * here, so the reading is made again and the picture belongs to the letter
+   * the user wrote now.
+   */
+  if (patch.letter !== undefined && patch.letter !== state.profile.letter) {
+    next.distilledAt = undefined;
+  }
   return { ...state, profile: next };
+}
+
+/**
+ * The user rewrites the letter.
+ *
+ * plan.md 10.1 — the letter can be rewritten every few months. The user's own
+ * words stay; the reading belongs to the letter it was made from, so it is
+ * marked as belonging to an earlier letter and the model reads the new one
+ * again as soon as it can.
+ */
+export function rewriteLetter(state: WorldState, letter: string): WorldState {
+  return updateProfile(state, { letter, distilledAt: undefined });
+}
+
+/**
+ * The user removes one of the System's lines.
+ *
+ * The System's picture of the user is the app's record, and a record the
+ * user cannot correct is a record they cannot trust. The line goes, the rest
+ * of the reading stays, and the line is not read again: the distillation is
+ * not run because of a removal, so the letter is not read twice.
+ */
+export function forgetProfileLine(
+  state: WorldState,
+  kind: ProfileLineKind,
+  index: number,
+): WorldState {
+  const reading = state.profile.reading;
+  if (!reading) return state;
+  if (!Number.isInteger(index) || index < 0) return state;
+
+  if (kind === 'baseline' || kind === 'schedule') {
+    const value = reading[kind];
+    if (index !== 0 || value.trim().length === 0) return state;
+    return {
+      ...state,
+      profile: { ...state.profile, reading: { ...reading, [kind]: '' } },
+    };
+  }
+
+  const lines = reading[kind];
+  if (!lines || index >= lines.length) return state;
+  const next = lines.filter((_, position) => position !== index);
+  return {
+    ...state,
+    profile: { ...state.profile, reading: { ...reading, [kind]: next } },
+  };
 }
 
 /**

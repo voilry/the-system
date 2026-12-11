@@ -22,7 +22,7 @@ import { plansForWindow, stagePlans } from '../engine/planBook';
 import { lastOpenDate } from '../domain/selectors';
 import { clockToMinutes, dateKey, dateWindow, nextDayKey } from '../engine/timers';
 import type { Plan } from '../engine/types';
-import { closeDay, markMissedDays, type WorldState } from '../engine/world';
+import { closeDay, markMissedDays, profileGoals, type WorldState } from '../engine/world';
 import { journalDay, journalPlan } from '../memory/journal';
 import type { MemoryFile } from '../memory/files';
 import { loadProviderSettings, loadWorld, saveWorld } from '../state/persistence';
@@ -176,7 +176,9 @@ try {
         // store fills them in: the night written in the background is the
         // night the app would have written.
         plans = plansForWindow(plans, dates, {
-          ...world.profile,
+          goals: profileGoals(world.profile),
+          persona: world.profile.persona,
+          mode: world.profile.mode,
           // The starter dungeon is ranked where the user stands.
           rank: world.economy.rank,
         });

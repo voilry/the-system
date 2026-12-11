@@ -18,6 +18,7 @@ import { Input, Sheet } from '../src/components/Forms';
 import { Notice, SelectableShape, Switch, RadioGroup } from '../src/components/Surfaces';
 import { Text } from '../src/components/Text';
 import { OVERRIDE_CHOICES } from '../src/engine/overrides';
+import { readingIsStale } from '../src/engine/world';
 import {
   isBatteryOptimizationExempt,
   isOverlayGranted,
@@ -30,6 +31,7 @@ import {
 import { useAppForeground } from '../src/hooks/useAppForeground';
 import { useSignalSync } from '../src/hooks/useSignalSync';
 import { MODE_CHOICES, PERSONA_CHOICES, settingsSummary } from '../src/domain/settings';
+import { recordGroups } from '../src/domain/profile';
 import { leaveScreen } from '../src/services/navigation';
 import { exactAlarmGranted, requestExactAlarmPermission } from '../src/services/notifications';
 import { isAutoRunRegistered, setAutoRun } from '../src/services/scheduler';
@@ -48,6 +50,10 @@ export default function SettingsScreen(): React.ReactElement {
   const [modeOpen, setModeOpen] = useState(false);
   const [modeNote, setModeNote] = useState<string | undefined>(undefined);
   const [personaOpen, setPersonaOpen] = useState(false);
+  const [recordOpen, setRecordOpen] = useState(false);
+  // The System's picture of the user, read once for the row and once for
+  // the sheet behind it.
+  const record = recordGroups(state.profile);
   const [closeTimeOpen, setCloseTimeOpen] = useState(false);
   const [wakeTimeOpen, setWakeTimeOpen] = useState(false);
   const [autoRunTimeOpen, setAutoRunTimeOpen] = useState(false);
@@ -204,6 +210,15 @@ export default function SettingsScreen(): React.ReactElement {
           <Row label="Goals" value={summary.goals} onPress={() => setGoalsOpen(true)} />
           <Row label="Mode" value={summary.mode} onPress={() => setModeOpen(true)} />
           <Row label="Persona" value={summary.persona} onPress={() => setPersonaOpen(true)} />
+          {/* The app's record of the user. plan.md 10.3 — "A profile on the
+              user, written slowly and used constantly" — and 16.4: the user
+              can see what the app knows. A record the user cannot read is a
+              record they cannot trust. */}
+          <Row
+            label="What the System knows"
+            value={summary.record}
+            onPress={() => setRecordOpen(true)}
+          />
         </View>
 
         <View style={styles.group}>
@@ -467,11 +482,76 @@ export default function SettingsScreen(): React.ReactElement {
           onPress={() => {
             // plan.md 10.1 — "The user can rewrite it every few months,
             // since people change." A new letter is read again.
-            actions.updateProfile({ letter, distilledAt: undefined });
+            actions.rewriteLetter(letter);
             setLetterOpen(false);
           }}
           variant="primary"
         />
+        <View style={styles.sheetSpacer} />
+      </Sheet>
+
+      {/* The System's picture of the user. Every line in it can be removed:
+          the record is the app's, and the user is the one who says what is
+          true. */}
+      <Sheet
+        visible={recordOpen}
+        onClose={() => setRecordOpen(false)}
+        title="What the System knows"
+        scroll
+      >
+        {record.length === 0 ? (
+          <Text variant="body" color={colors['text-2']}>
+            The System has not read anything about you yet. Write your letter and it will.
+          </Text>
+        ) : null}
+        {readingIsStale(state.profile) ? (
+          <Text variant="caption" color={colors['text-2']}>
+            Read from an earlier letter. Save your letter again and it is read afresh.
+          </Text>
+        ) : null}
+        {record.map((group) => (
+          <View key={group.kind} style={styles.recordGroup}>
+            <Text variant="caption" color={colors['text-3']}>
+              {group.label}
+            </Text>
+            {group.lines.map((line, index) => (
+              <View key={`${group.kind}-${index}`} style={styles.recordLine}>
+                <Text variant="body" style={styles.recordText}>
+                  {line}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Forget this line: ${line}`}
+                  onPress={() => actions.forgetProfileLine(group.kind, index)}
+                  hitSlop={12}
+                  style={styles.recordForget}
+                >
+                  <Glyph name="close" size={sizes.glyphSmall} color={colors['text-3']} />
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        ))}
+        {state.profile.needsMap.length > 0 ? (
+          <View style={styles.recordGroup}>
+            <Text variant="caption" color={colors['text-3']}>
+              Needs
+            </Text>
+            {state.profile.needsMap.map((area) => (
+              <View key={area.id} style={styles.recordArea}>
+                <Text variant="body-l">{area.name}</Text>
+                <Text variant="caption" color={colors['text-2']}>
+                  weight {area.weight.toFixed(2)}, confidence {area.confidence.toFixed(2)}
+                </Text>
+                {area.evidence.map((line, index) => (
+                  <Text key={`${area.id}-${index}`} variant="caption" color={colors['text-3']}>
+                    {line}
+                  </Text>
+                ))}
+              </View>
+            ))}
+          </View>
+        ) : null}
         <View style={styles.sheetSpacer} />
       </Sheet>
 
@@ -786,6 +866,36 @@ const styles = StyleSheet.create({
   },
   sheetSpacer: {
     height: spacing.x4,
+  },
+  recordGroup: {
+    gap: spacing.x2,
+    marginBottom: spacing.x4,
+  },
+  recordLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x3,
+    backgroundColor: colors['surface-1'],
+    borderRadius: radii['r-md'],
+    paddingHorizontal: spacing.x4,
+    paddingVertical: spacing.x3,
+    minHeight: sizes.touchMin,
+  },
+  recordText: {
+    flex: 1,
+  },
+  recordForget: {
+    width: sizes.touchMin,
+    height: sizes.touchMin,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recordArea: {
+    gap: spacing.x1,
+    backgroundColor: colors['surface-1'],
+    borderRadius: radii['r-md'],
+    paddingHorizontal: spacing.x4,
+    paddingVertical: spacing.x3,
   },
   modeNote: {
     paddingHorizontal: spacing.x4,

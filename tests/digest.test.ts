@@ -119,9 +119,24 @@ describe('the weekly review', () => {
       memory: [{ path: 'user/patterns.md', body: '## patterns\n- mornings work best' }],
     });
 
-    expect(prompt).toContain('Memory files to compact');
+    expect(prompt).toContain('The files you are reading');
     expect(prompt).toContain('user/patterns.md');
     expect(prompt).toContain('mornings work best');
+  });
+
+  it('says what happens to what it writes', () => {
+    // The review was asked to compact memory, and the answer was thrown
+    // away: only the patterns survived. The prompt now says what the app
+    // keeps, so the model is not asked for work that is discarded.
+    const prompt = weeklyReviewPrompt({
+      mode: 'standard',
+      persona: 'system',
+      daysSinceReview: 7,
+      memory: [{ path: 'user/patterns.md', body: '## patterns\n- mornings work best' }],
+    });
+
+    expect(prompt).toContain('The patterns you write replace the pattern file');
+    expect(prompt).not.toContain('compact memory');
   });
 
   it('does not read the frozen core back to the model', () => {

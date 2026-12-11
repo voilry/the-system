@@ -230,6 +230,7 @@ ${MODE_RULES[options.mode].rankCanDrop ? '- This mode can drop a rank. A stake t
 - Every quest needs a set of reply lines in the replyLines map, keyed by the quest id. A quest sealed behind an event needs them there too.
 - A sealed event that carries a quest carries a whole quest object: target, timer, reward, stakes, cue, two-minute version, identity vote and need tag. Its id is its own, and its reply lines sit in the replyLines map under that id.
 - A sealed event that carries a question carries a whole card object: type, prompt, options, bounds, unit and the hidden reason. A choice or a ranking card needs at least two options and at most ${PLAN_LIMITS.maxQuestionOptions}, a slider needs a min below its max, a step and a unit, and the card is shown on the same sheet as any other card.
+- The hidden reason of a card is "kind: topic". The kind decides where the answer is filed: "goal" when the answer is about something the user wants to achieve, and "learning" for everything else. The topic is what the answer is about, in a few words.
 - An interrupt carries a system line: one or two short sentences with a fact in them ("You have been scrolling for 47 minutes."). No filler, no announcement that the System noticed something.
 - An interrupt that waits on the user's usage does not write the number itself. Code writes the real minutes into the line, so the line says what happened, not what you hoped would happen.
 - The day prediction must match the average of the quest predictions.
@@ -615,7 +616,8 @@ export function weeklyReviewPrompt(options: {
   const memory =
     options.memory && options.memory.length > 0
       ? [
-          '# Memory files to compact',
+          '# The files you are reading',
+          'These are the files the app keeps about the user. A file marked [cut] was longer than the room it had; you are reading the beginning of it.',
           options.memory
             .filter((file) => !file.path.startsWith('core/') && file.body.trim().length > 0)
             .map((file) => `## ${file.path}\n${file.body.trim()}`)
@@ -628,7 +630,9 @@ export function weeklyReviewPrompt(options: {
 Intensity mode: ${options.mode}. Persona: ${options.persona}. Days since the last review: ${options.daysSinceReview}.
 The mode's target completion is ${MODE_RULES[options.mode].targetCompletion}. Retune the difficulty toward it.
 ${options.calibration ? `\n# How far off you were\n\n${options.calibration}\n` : ''}${evidence.length > 0 ? `\n${evidence.join('\n')}\n` : ''}${memory.length > 0 ? `\n${memory.join('\n')}\n` : ''}
-Rewrite patterns, compact memory, merge near-duplicate observations, check the balance of needs, review which quest types and timings worked, retune how much of the mode's ceiling to use, and decide whether to unlock a new stat, title, set or class.
+Rewrite the patterns, merge the near-duplicate observations, check the balance of needs, review which quest types and timings worked, retune how much of the mode's ceiling to use, and decide whether to unlock a new stat, title, set or class.
+
+What you write is what the app keeps. The patterns you write replace the pattern file, so write the patterns the next week should be read with and leave the near-duplicates out. The app trims its own logs, so you do not have to shorten them yourself.
 
 Output one JSON object. No prose. No markdown fence.
 
@@ -709,6 +713,14 @@ schedule is when the day can happen, constraints are what the user cannot do,
 works are what has worked, fails are what has failed, and avoid is what the
 System must never ask for. Keep each line to one short sentence, and leave a
 line out rather than inventing it.
+
+The user wrote the goals, the baseline and the schedule themselves, and their
+words stay theirs. What you write is your reading of the letter: the goals
+you found in it, where you think they start, when the day can happen, the
+constraints, the works, the fails, the avoid list and what you observed. The
+app keeps your reading apart from their words, and the user can read it and
+take back the lines that are wrong. So write only what the letter supports,
+and write it as your reading of them, not as a correction of them.
 
 The answer carries at least one thing: a profile, a needs map, a stat, a title,
 a set or a handoff. An answer with nothing in it is refused.`;

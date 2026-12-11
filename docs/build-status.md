@@ -63,7 +63,7 @@ source of release-day failures.
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries `--noUnusedLocals --noUnusedParameters`, so CI and the local machine ask the same question. |
-| Engine | `npm test` | 1497 tests, 77 files, all passing. |
+| Engine | `npm test` | 1523 tests, 78 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. **Not re-run on the current machine** — a Metro bundle is memory-hungry and this box has four gigabytes; the check belongs on GitHub. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
@@ -76,6 +76,12 @@ source of release-day failures.
 Metro as an ordinary asset. Nothing native changed for it, so the prebuild
 and the Gradle build are unaffected; the bundle check is the one that has to
 carry it, and the tile has to survive the packaging as a PNG.
+
+**Pass 62 did not touch the native project either.** The record of
+the user is TypeScript: the profile, the reading, the prompt and the Settings
+sheet. No Kotlin moved, no permission changed and the manifest did not, so
+the only new risk on the Gradle side is none. The Kotlin changes the next
+dispatch has to carry are still the ones from pass 30 and pass 43.
 
 **The Kotlin changed in pass 30, and CI is the only compiler here.**
 Four lines of `native/system-native/` moved: the sleep is measured in

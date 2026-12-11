@@ -16,6 +16,7 @@
 
 import { overrideLabel } from '../engine/overrides';
 import { countNoun } from '../engine/copy';
+import { recordSize } from './profile';
 import { storageNote, storageWord, type WorldReadStatus } from './hydration';
 import type { IntensityMode, PersonaId } from '../engine/types';
 import type { WorldState } from '../engine/world';
@@ -88,6 +89,8 @@ export interface SettingsFacts {
 export interface SettingsSummary {
   letter: string;
   goals: string;
+  /** How much the System has written down about the user. */
+  record: string;
   mode: string;
   persona: string;
   planLength: string;
@@ -134,6 +137,15 @@ export function settingsSummary(facts: SettingsFacts): SettingsSummary {
 
   const letter = state.profile.letter.trim().length > 0 ? 'Written' : 'Empty';
   const goals = goalsValue(state.profile.goals);
+  /**
+   * What the System has written down about the user.
+   *
+   * The row is one line, and a count is what a row can honestly carry. The
+   * words are in the sheet behind it, where the user can read them and take
+   * back the ones that are wrong.
+   */
+  const recordLines = recordSize(state.profile);
+  const record = recordLines > 0 ? countNoun(recordLines, 'line') : 'Nothing yet';
   const mode =
     MODE_CHOICES.find((entry) => entry.id === state.profile.mode)?.name ?? 'Standard';
   const persona =
@@ -185,6 +197,7 @@ export function settingsSummary(facts: SettingsFacts): SettingsSummary {
   return {
     letter,
     goals,
+    record,
     mode,
     persona,
     planLength,

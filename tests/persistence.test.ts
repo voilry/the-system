@@ -108,6 +108,42 @@ describe('the world on the device', () => {
     expect(bundle?.memory.length ?? 0).toBeGreaterThan(0);
   });
 
+  it('moves the old lines into the reading', async () => {
+    // The System's picture of the user used to sit in the profile itself,
+    // next to the user's own words. A world saved before that carries the
+    // model's lines in the old places, and they are moved into the reading
+    // on the way in — not lost, and not thrown away with the user's words.
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
+    const old = {
+      ...world,
+      profile: {
+        ...world.profile,
+        letter: 'I want to run again.',
+        goals: ['Run a 5k'],
+        constraints: ['Works until six.'],
+        works: ['Evening walks.'],
+        fails: ['Early mornings.'],
+        avoid: ['Anything before seven.'],
+        observations: ['Responds better to afternoon sessions.'],
+      },
+    };
+    devices.ordinary.set(WORLD_KEY, JSON.stringify(old));
+    devices.ordinary.set(MEMORY_KEY, JSON.stringify([]));
+
+    const { bundle } = await loadWorld();
+
+    expect(bundle?.world.profile.reading?.constraints).toEqual(['Works until six.']);
+    expect(bundle?.world.profile.reading?.works).toEqual(['Evening walks.']);
+    expect(bundle?.world.profile.reading?.fails).toEqual(['Early mornings.']);
+    expect(bundle?.world.profile.reading?.avoid).toEqual(['Anything before seven.']);
+    expect(bundle?.world.profile.reading?.observations).toEqual([
+      'Responds better to afternoon sessions.',
+    ]);
+    // The user's own words are where they were.
+    expect(bundle?.world.profile.goals).toEqual(['Run a 5k']);
+    expect(bundle?.world.profile.letter).toBe('I want to run again.');
+  });
+
   it('starts fresh when the world cannot be read', async () => {
     // The save is there and it cannot be understood. The app starts fresh,
     // and it says so: a first run and a lost history are two different

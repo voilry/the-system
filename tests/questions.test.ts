@@ -107,6 +107,19 @@ describe('the filing', () => {
     const after = filed.find((file) => file.path === 'user/answers.md')?.body ?? '';
     expect(after.startsWith(before.trim())).toBe(true);
   });
+
+  it('keeps an answer that names a file the app rewrites', () => {
+    // The profile file and the needs map are the mirror of the world, and
+    // the app rewrites them. An answer filed there was wiped by the next
+    // write, so it goes to the answers log instead.
+    const files = createMemoryFiles(NOW);
+    const card: QuestionCard = { ...choice, reason: 'works: evening walks' };
+    const filed = journalAnswer(files, card, 'Evening walks', NOW);
+    const answers = filed.find((file) => file.path === 'user/answers.md');
+    expect(answers?.body).toContain('- evening walks: Evening walks');
+    const profile = filed.find((file) => file.path === 'user/profile.md');
+    expect(profile?.body).not.toContain('Evening walks');
+  });
 });
 
 describe('the card', () => {

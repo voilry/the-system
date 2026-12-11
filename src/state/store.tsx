@@ -34,6 +34,7 @@ import { rankIndex } from '../engine/economy';
 import { DAY_BUDGET_LIMITS, type LiveBudget } from '../engine/budgets';
 import { runAwakening } from '../ai/awakening';
 import { memoryTools } from '../memory/tools';
+import { reviewMemory } from '../memory/review';
 import {
   acceptInterrupt,
   activatePlan,
@@ -65,10 +66,14 @@ import {
   setMode,
   setPersona,
   updateProfile,
+  rewriteLetter,
+  forgetProfileLine,
+  profileGoals,
   updateSettings,
   usageFactsFrom,
   type MarketPurchaseResult,
   type ModeChangeResult,
+  type ProfileLineKind,
   type WorldState,
 } from '../engine/world';
 import { buildStarterPlan } from '../engine/starterPlan';
@@ -80,6 +85,7 @@ import { staleOpenDate, planWaits } from '../domain/selectors';
 import { answerVerb, dayCanClose, overrideVerb } from '../domain/verbs';
 import { canRequestPlan, canRequestReplan, planWindow } from '../domain/planning';
 import { providerAfterWrite } from '../domain/settings';
+import { profileRecord } from '../domain/profile';
 import { worldIsPresent, type WorldReadStatus } from '../domain/hydration';
 import { hasHealthPermissions, isUsageAccessGranted } from '../native';
 import { journalAnswer, journalCodex, journalDay, journalLore, journalPlan, journalProfile, journalReview, journalTitles, journalWorld } from '../memory/journal';
@@ -226,6 +232,10 @@ export interface StoreValue {
     setOverride: (override: WorldState['settings']['override']) => void;
     updateSettings: (patch: Partial<WorldState['settings']>) => void;
     updateProfile: (patch: Partial<WorldState['profile']>) => void;
+    /** plan.md 10.1 — the user rewrites the letter. It is read again. */
+    rewriteLetter: (letter: string) => void;
+    /** The user corrects one of the System's lines about them. */
+    forgetProfileLine: (kind: ProfileLineKind, index: number) => void;
     requestPlan: (date: string, daysMissed?: number) => Promise<void>;
     /** Make sure today has a plan. Falls back to the starter plan. */
     ensureTodayPlan: () => Promise<void>;
@@ -601,7 +611,7 @@ export function StoreProvider({
   // night. An empty page under a description is a lie the planner reads.
   useEffect(() => {
     if (!ready) return;
-    setMemory((files) => journalProfile(files, state.profile, state.stats));
+    setMemory((files) => journalProfile(files, profileRecord(state.profile), state.stats));
   }, [ready, state.profile, state.stats]);
 
   // plan.md 12.3 — the world bible holds the sets the System invented.
@@ -668,8 +678,10 @@ export function StoreProvider({
           state: stateRef.current,
           settings: providerRef.current,
           daysSinceReview,
-          // The review compacts memory, so it reads the memory.
-          memory: memoryRef.current.map((file) => ({ path: file.path, body: file.body })),
+          // The review compacts memory, so it reads the memory — but only
+          // the files it needs, and only as much of them as the week can
+          // carry. The whole brain went out before, raw archive included.
+          memory: reviewMemory(memoryRef.current),
         });
         if (result.ok && result.output) {
           const output = result.output;
@@ -857,7 +869,9 @@ export function StoreProvider({
             result.plans ?? (result.plan ? [result.plan] : []),
             dates,
             {
-              ...current.profile,
+              goals: profileGoals(current.profile),
+              persona: current.profile.persona,
+              mode: current.profile.mode,
               // The starter dungeon is ranked where the user stands.
               rank: current.economy.rank,
             },
@@ -943,7 +957,7 @@ export function StoreProvider({
           const starters = dates.map((day) =>
             buildStarterPlan({
               date: day,
-              goals: current.profile.goals,
+              goals: profileGoals(current.profile),
               persona: current.profile.persona,
               mode: current.profile.mode,
               rank: current.economy.rank,
@@ -1232,6 +1246,24 @@ export function StoreProvider({
       },
       updateSettings: (patch) => update((previous) => updateSettings(previous, patch)),
       updateProfile: (patch) => update((previous) => updateProfile(previous, patch)),
+      /**
+       * plan.md 10.1 — "The user can rewrite it every few months, since
+       * people change."
+       *
+       * The user's own words are the letter. The reading belongs to the
+       * letter it was made from, so a new letter is read again as soon as
+       * there is a model to read it with.
+       */
+      rewriteLetter: (letter: string) => update((previous) => rewriteLetter(previous, letter)),
+      /**
+       * The user corrects the System's picture of them.
+       *
+       * The line goes and the rest of the reading stays. The letter is not
+       * read again for this: a correction is not a change, and the reading
+       * the user corrected is the reading the app keeps.
+       */
+      forgetProfileLine: (kind: ProfileLineKind, index: number) =>
+        update((previous) => forgetProfileLine(previous, kind, index)),
       requestPlan,
       ensureTodayPlan: async () => {
         try {
@@ -1264,7 +1296,7 @@ export function StoreProvider({
           // No provider configured: the starter plan keeps the day running.
           const starter = buildStarterPlan({
             date: today,
-            goals: current.profile.goals,
+            goals: profileGoals(current.profile),
             persona: current.profile.persona,
             mode: current.profile.mode,
             rank: current.economy.rank,

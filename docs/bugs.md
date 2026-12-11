@@ -717,6 +717,17 @@ the history survives context loss.*
 | B-701 | ai/prompts | The model was never told that an empty answer is refused | Fixed |
 | B-702 | ai/shapes | The shapes carried keywords a provider may refuse | Fixed |
 | B-703 | ai/planner | The review's answer was handed on untyped and cast at the far end | Fixed |
+| B-704 | engine/world | The model's reading of the letter outlived the letter | Fixed |
+| B-705 | engine/world | The model replaced the user's own baseline and schedule | Fixed |
+| B-706 | engine/world | The user's goals and the model's goals were one list | Fixed |
+| B-707 | ai/planner | The whole profile went to the provider every night | Fixed |
+| B-708 | engine/world | Nothing the System wrote about the user was visible or removable | Fixed |
+| B-709 | engine/world | A rewritten letter kept the old reading and never said it was old | Fixed |
+| B-710 | memory/review | The weekly review sent the entire brain to the provider | Fixed |
+| B-711 | ai/prompts | The review was asked to compact memory, and the answer was thrown away | Fixed |
+| B-712 | state/persistence | The model's lines were lost when the world was read | Fixed |
+| B-713 | memory/journal | An answer filed to a file the app rewrites was wiped by the next write | Fixed |
+| B-714 | ai/prompts | The prompt never taught the answer kinds, so the filing never fired | Fixed |
 
 ---
 
@@ -17335,3 +17346,249 @@ cast. The awakening's answer is cast no more either.
 
 **Verification.** `npm run typecheck` — the schema's output and the
 engine's type are one thing, and the compiler says so.
+
+## B-704 — The model's reading of the letter outlived the letter
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The model reads the letter once and writes down what it learned:
+the constraints, what works, what fails, what to avoid, the observations. The
+user can rewrite the letter every few months — plan.md 10.1 says so — and the
+lines the model read out of the *old* letter stayed in the profile. The app
+was holding a picture of the person the user used to be, with nothing on the
+screen to say so.
+
+**Root cause.** The model's lines and the user's own words were written into
+the same fields, and nothing remembered which letter a line came from.
+
+**Fix.** The model's picture is now a reading of its own: `ProfileReading`
+holds the letter it was made from and every line the model wrote. The
+profile holds the user's own words. A reading of a letter the user has
+replaced is marked as belonging to an earlier letter, and the next
+distillation replaces it instead of adding to it.
+
+**Verification.** `tests/record.test.ts` — a rewritten letter marks the
+reading as stale, the user's own words stay, and the next reading replaces
+the old one.
+
+## B-705 — The model replaced the user's own baseline and schedule
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The Awakening asked the user where they start and when the day
+can happen. The model was asked the same two questions, and its answer
+replaced the user's: `applyAwakening` wrote the model's baseline over the
+one the user had typed. The user's own words were lost to a paraphrase of
+them.
+
+**Root cause.** Two writers for one field, and the model's answer arrived
+last.
+
+**Fix.** The baseline and the schedule are the user's, and only the user's.
+The model's version is a reading of the letter and lives in the reading. The
+planner reads the user's words, and falls back to the model's only where the
+user wrote nothing at all.
+
+**Verification.** `tests/record.test.ts`, `tests/awakening.test.ts` — the
+model never replaces a baseline the user wrote, and it fills in only what
+was left empty.
+
+## B-706 — The user's goals and the model's goals were one list
+
+**File:** `src/engine/world.ts`, `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The Goals sheet offered the merged list as the user's own: the
+user's goals and the goals the model had read out of the letter, in one box.
+Saving it wrote all of them back as the user's, so the model's lines became
+the user's words the first time the sheet was opened and closed.
+
+**Root cause.** One list for two writers, and no way to tell whose lines
+were whose.
+
+**Fix.** The profile's goals are the user's own. The model's goals are in
+the reading. The list the planner reads is the two together, and the Goals
+sheet edits only the user's.
+
+**Verification.** `tests/record.test.ts` — the two are apart, the planner
+gets both, and editing the user's goals leaves the reading alone.
+
+## B-707 — The whole profile went to the provider every night
+
+**File:** `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** The nightly prompt carried the profile as it was stored: the
+id, the moment the profile was created, the moment it was distilled, the
+lock on the mode, the flag that says the Awakening is over, the mode and the
+persona — all of it, in a JSON block, every night. None of it means
+anything to a model that writes a day, and the mode and the persona were
+already in the prompt twice over.
+
+**Root cause.** The prompt was handed the world's object instead of the
+part of it the model reads.
+
+**Fix.** `profileForModel` builds the profile the model reads: the letter,
+the goals, the baseline, the schedule, the failures, the model's lines and
+the needs map. The bookkeeping stays on the device.
+
+**Verification.** `tests/record.test.ts` — the profile that leaves the
+phone carries no id, no timestamps and no flags.
+
+## B-708 — Nothing the System wrote about the user was visible or removable
+
+**File:** `src/engine/world.ts`, `src/domain/profile.ts`, `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The app kept a picture of the user — the constraints, what
+works, what fails, what to avoid, the observations, the needs map — and the
+user could not see any of it and could not take back a line that was wrong.
+plan.md 10.3 says the profile is "used constantly"; plan.md 16.4 says the
+user can see what the app knows. Neither was true of the parts the model
+wrote.
+
+**Root cause.** The record was written for the planner and never for the
+user.
+
+**Fix.** Settings carries a row, "What the System knows", and a sheet
+behind it: every line the model wrote, grouped, each one with a button that
+takes it back, and the needs map with its weights and its confidence. The
+engine's `forgetProfileLine` removes the line from the reading, and the
+reading is the only place it lives — so a line the user takes back is gone
+from the planner's view too.
+
+**Verification.** `tests/record.test.ts` — the groups are the ones the
+screen draws, one line goes and the rest stays, and nothing happens when
+there is no reading.
+
+## B-709 — A rewritten letter kept the old reading and never said it was old
+
+**File:** `src/engine/world.ts`
+**Status:** Fixed
+
+**Symptom.** The letter was rewritten and the app said nothing about the
+reading that was still in the profile. The picture on the record sheet was
+of a letter the user had replaced, and the sheet did not say so.
+
+**Root cause.** Nothing compared the letter with the letter the reading was
+made from.
+
+**Fix.** `readingIsStale` asks the question, and the record sheet says
+"Read from an earlier letter" when the answer is yes. The mark that says the
+letter has been read is taken off when the letter is rewritten, so the
+distillation runs again as soon as there is a model to run it with.
+
+**Verification.** `tests/record.test.ts` — the reading is fresh after a
+read and stale after a rewrite, and the user's own words are where they
+were.
+
+## B-710 — The weekly review sent the entire brain to the provider
+
+**File:** `src/memory/review.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The review was handed every file the app had, whole: the raw
+archive of forty kilobytes, the codex, the lore, the whole event log, the
+answers, the identity file. A week of review cost more than a week of
+planning, and the raw archive — the file the frozen prompt says is almost
+never opened — went out to the provider for nothing.
+
+**Root cause.** The store passed the memory as it was, and nothing bounded
+it.
+
+**Fix.** The review is given the files it needs, in the order it needs
+them, and the whole is bounded: `reviewMemory` picks the ten files that
+matter, gives each of them room, and stops when the week's room is gone. A
+file that does not fit is cut and says so, because a model that reads half
+a file and does not know it is a model that draws the wrong conclusion
+from it.
+
+**Verification.** `tests/record.test.ts` — the archive and the core are not
+sent, the whole is bounded, and a cut file says it was cut.
+
+## B-711 — The review was asked to compact memory, and the answer was thrown away
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The review prompt said "Rewrite patterns, compact memory, merge
+near-duplicate observations". Only the patterns were written back: the model
+was asked to compact the rest of the brain and the app threw that part of
+the answer away. The same rule as B-699, in the same prompt: the model was
+asked for work the app discards.
+
+**Root cause.** The prompt was written from the plan's description of the
+review rather than from what the app does with the answer.
+
+**Fix.** The prompt says what the app keeps: the patterns it writes replace
+the pattern file, the app trims its own logs, and the model does not have
+to shorten anything itself.
+
+**Verification.** `tests/digest.test.ts` — the prompt says what survives,
+and it no longer asks for compaction it does not use.
+
+## B-712 — The model's lines were lost when the world was read
+
+**File:** `src/state/persistence.ts`
+**Status:** Fixed
+
+**Symptom.** The model's lines moved into the reading (B-704), and a world
+saved before that move carried them in the old places. The read took the
+saved profile as it came: the old fields were spread into the profile, and
+the reading was never made. The lines the model had written were gone the
+first time the app was opened after the update.
+
+**Root cause.** The read fills in what a newer version added and never takes
+away what it moved.
+
+**Fix.** The migration takes the old fields out of the profile and puts them
+in the reading, once, on the way in. The user's own words stay where they
+were.
+
+**Verification.** `tests/persistence.test.ts` — a world saved in the old
+shape comes back with the model's lines in the reading and the user's words
+untouched.
+
+## B-713 — An answer filed to a file the app rewrites was wiped by the next write
+
+**File:** `src/memory/journal.ts`
+**Status:** Fixed
+
+**Symptom.** A question card whose hidden reason was about a need, a work, a
+fail or a constraint was filed into `user/needs-map.md` or
+`user/profile.md`. Those files are the mirror of the world, and the app
+rewrites them from the world: the answer was read once by the planner and
+then wiped by the next write. The filing was a promise the app did not keep.
+
+**Root cause.** The filing map pointed at files that two writers owned.
+
+**Fix.** Only the goals file and the answers log receive answers now. The
+goals file holds the goals the user named and never gives one up; everything
+else goes to the answers log, which holds the learning and is trimmed the
+way a log is.
+
+**Verification.** `tests/questions.test.ts` — a goal is still filed to the
+goals file, and the kinds that were mapped to a rewritten file are gone.
+
+## B-714 — The prompt never taught the answer kinds, so the filing never fired
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** The card's hidden reason is "kind: topic" — plan.md 7.4 says
+the kind decides where the answer is filed — and the prompt only ever
+showed one example, "learning: what this answer teaches". The model wrote
+"learning" every time, so every answer went to the answers log and the
+kinds the app knew about never fired.
+
+**Root cause.** The prompt taught the shape of the field and not the values
+it holds.
+
+**Fix.** The prompt teaches the two kinds the app honours: "goal" when the
+answer is about something the user wants to achieve, and "learning" for
+everything else.
+
+**Verification.** `tests/prompts.test.ts` — the planning prompt carries the
+rule.

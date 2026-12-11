@@ -48,12 +48,12 @@ function output(overrides: Partial<AwakeningOutput> = {}): AwakeningOutput {
 describe('the awakening distillation', () => {
   it('writes the profile down', () => {
     const state = applyAwakening(createWorld(NOW), output(), NOW);
-    expect(state.profile.baseline).toBe('Has not run in two years.');
-    expect(state.profile.constraints).toContain('Works until six.');
-    expect(state.profile.works).toContain('Evening walks.');
-    expect(state.profile.fails).toContain('Early mornings.');
-    expect(state.profile.avoid).toContain('Anything before seven.');
-    expect(state.profile.observations).toContain('Responds better to afternoon sessions.');
+    const reading = state.profile.reading;
+    expect(reading?.constraints).toContain('Works until six.');
+    expect(reading?.works).toContain('Evening walks.');
+    expect(reading?.fails).toContain('Early mornings.');
+    expect(reading?.avoid).toContain('Anything before seven.');
+    expect(reading?.observations).toContain('Responds better to afternoon sessions.');
   });
 
   it('keeps the goals the user typed', () => {
@@ -63,6 +63,14 @@ describe('the awakening distillation', () => {
     expect(state.profile.goals).toContain('Run a 5k');
   });
 
+  it('keeps the model out of the user\'s own goals', () => {
+    // The model reads goals out of the letter. Those are its lines, and they
+    // live in the reading: the user's own list holds what the user wrote.
+    const state = applyAwakening(createWorld(NOW), output(), NOW);
+    expect(state.profile.goals).toEqual([]);
+    expect(state.profile.reading?.goals).toContain('Run a 5k');
+  });
+
   it('never empties a field the user filled in', () => {
     const before = createWorld(NOW);
     before.profile.baseline = 'The user wrote this.';
@@ -70,11 +78,31 @@ describe('the awakening distillation', () => {
     expect(state.profile.baseline).toBe('The user wrote this.');
   });
 
-  it('keeps the constraints the user already had', () => {
+  it('never replaces the baseline the user wrote', () => {
+    // The model's baseline is its reading of the letter. The user's own
+    // words are not replaced by them.
     const before = createWorld(NOW);
-    before.profile.constraints = ['Knee. No jumping.'];
+    before.profile.baseline = 'The user wrote this.';
+    const state = applyAwakening(before, output(), NOW);
+    expect(state.profile.baseline).toBe('The user wrote this.');
+    expect(state.profile.reading?.baseline).toBe('Has not run in two years.');
+  });
+
+  it('keeps the constraints the reading already had', () => {
+    const before = createWorld(NOW);
+    before.profile.reading = {
+      letter: '',
+      goals: [],
+      baseline: '',
+      schedule: '',
+      constraints: ['Knee. No jumping.'],
+      works: [],
+      fails: [],
+      avoid: [],
+      observations: [],
+    };
     const state = applyAwakening(before, output({ profile: { constraints: [] } }), NOW);
-    expect(state.profile.constraints).toEqual(['Knee. No jumping.']);
+    expect(state.profile.reading?.constraints).toEqual(['Knee. No jumping.']);
   });
 
   it('writes the needs map', () => {

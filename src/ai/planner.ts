@@ -19,7 +19,14 @@ import { similarDayLines, similarDays, type SimilarDay } from '../engine/similar
 import { flattenLine } from '../engine/sanitize';
 import { WeeklyReviewSchema } from '../engine/reviewSchema';
 import { scaleDownPlan, validatePlan, type ValidationContext } from '../engine/validator';
-import { consecutiveNonRestDays, type WorldState } from '../engine/world';
+import {
+  consecutiveNonRestDays,
+  profileBaseline,
+  profileGoals,
+  profileReading,
+  profileSchedule,
+  type WorldState,
+} from '../engine/world';
 import { generateMap, renderSnapshot } from '../memory/map';
 import { MemorySearch, type MemorySnippet } from '../memory/search';
 import type { MemoryFile } from '../memory/files';
@@ -338,7 +345,7 @@ function buildValidationContext(
     .slice(-30);
 
   const injuryReported = tagFreeText(
-    [digest?.debrief?.note, ...state.profile.observations].filter(Boolean).join(' '),
+    [digest?.debrief?.note, ...profileReading(state.profile).observations].filter(Boolean).join(' '),
   ).includes('injury');
 
   return {
@@ -416,7 +423,7 @@ export interface PlanningPromptParts {
    * planner than the average of the last fortnight.
    */
   similar: SimilarDay[];
-  profile: unknown;
+  profile: ModelProfile;
   /**
    * plan.md 6.3 step 5 and 7.5 — the stats the System invented for this user.
    *
@@ -447,6 +454,48 @@ export interface PlanningPromptParts {
   /** What the last plan was warned about. */
   notes?: string[];
   task: string;
+}
+
+/**
+ * The profile the model reads.
+ *
+ * The world holds the app's bookkeeping as well as the user's own words: the
+ * id, the moments it was created and distilled, the mode lock, the flag that
+ * says the Awakening is over. None of it means anything to a model that
+ * writes a day, and all of it was going out with every night — twice over
+ * for the persona and the mode, which the prompt already carries. The prompt
+ * carries the profile the model reads and nothing else.
+ */
+export interface ModelProfile {
+  letter: string;
+  goals: string[];
+  baseline: string;
+  schedule: string;
+  failures: string;
+  constraints: string[];
+  works: string[];
+  fails: string[];
+  avoid: string[];
+  observations: string[];
+  needsMap: WorldState['profile']['needsMap'];
+}
+
+/** The profile, as the model reads it. */
+export function profileForModel(profile: WorldState['profile']): ModelProfile {
+  const reading = profileReading(profile);
+  return {
+    letter: profile.letter,
+    goals: profileGoals(profile),
+    baseline: profileBaseline(profile),
+    schedule: profileSchedule(profile),
+    failures: profile.failures,
+    constraints: reading.constraints,
+    works: reading.works,
+    fails: reading.fails,
+    avoid: reading.avoid,
+    observations: reading.observations,
+    needsMap: profile.needsMap,
+  };
 }
 
 export function buildPlanningUserPrompt(parts: PlanningPromptParts): string {
@@ -659,7 +708,7 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     pre,
     handoff,
     similar,
-    profile: state.profile,
+    profile: profileForModel(state.profile),
     stats: state.stats.map((stat) => ({
       name: stat.name,
       value: stat.value,

@@ -287,16 +287,19 @@ function writeLog(tools: MemoryTools, path: string, body: string): boolean {
  * the right memory location. The reason names the kind of thing the answer
  * is about, and code owns the mapping from that kind to a file: the AI
  * writes the content, the app decides where it belongs.
+ *
+ * Only two kinds are honoured. A goal goes to the goals file, which holds
+ * the goals the user named and never gives one up. Everything else goes to
+ * the answers log, which holds the learning.
+ *
+ * The kinds that were mapped to the profile file and the needs map are gone:
+ * those files are the mirror of the world, and the app rewrites them from
+ * the world. An answer filed there was wiped by the next write, so the
+ * answer was read once and then lost.
  */
 const ANSWER_TARGETS: Record<string, { path: string; section: string }> = {
   goal: { path: 'user/goals.md', section: 'goals' },
   goals: { path: 'user/goals.md', section: 'goals' },
-  need: { path: 'user/needs-map.md', section: 'map' },
-  needs: { path: 'user/needs-map.md', section: 'map' },
-  works: { path: 'user/profile.md', section: 'works' },
-  fails: { path: 'user/profile.md', section: 'fails' },
-  constraint: { path: 'user/profile.md', section: 'constraints' },
-  constraints: { path: 'user/profile.md', section: 'constraints' },
   learning: { path: 'user/answers.md', section: 'answers' },
   pattern: { path: 'user/answers.md', section: 'answers' },
   answer: { path: 'user/answers.md', section: 'answers' },
@@ -313,12 +316,11 @@ const ANSWER_LOG = 'user/answers.md';
 /**
  * The files whose sections are the user's own words.
  *
- * The goals, the constraints, the needs map and the answers are not a log.
- * The app does not get to drop a goal to make room for an answer, so a
- * section of one of these files is never trimmed: the line goes elsewhere
- * instead.
+ * The goals are not a log. The app does not get to drop a goal to make room
+ * for an answer, so a section of this file is never trimmed: the line goes
+ * elsewhere instead.
  */
-const PRECIOUS_FILES = new Set(['user/profile.md', 'user/goals.md', 'user/needs-map.md']);
+const PRECIOUS_FILES = new Set(['user/goals.md']);
 
 /**
  * Put one line into a file.

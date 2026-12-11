@@ -227,6 +227,42 @@ function migrateMarketStock(value: unknown): WorldState['marketStock'] {
 export function migrate(world: WorldState): WorldState {
   const base = createWorld();
   const savedProfile = asRecord(world.profile);
+  /**
+   * The System's picture of the user used to sit in the profile itself,
+   * next to the user's own words.
+   *
+   * The two are apart now: the profile holds what the user said and the
+   * reading holds what the model read out of it. A world saved before that
+   * carries the model's lines in the old places, and they are moved into the
+   * reading here — once, on the way in — so the lines the model wrote are
+   * not lost and the user's own words are not thrown away with them.
+   */
+  const {
+    constraints: legacyConstraints,
+    works: legacyWorks,
+    fails: legacyFails,
+    avoid: legacyAvoid,
+    observations: legacyObservations,
+    ...savedProfileRest
+  } = savedProfile;
+  const legacyLetter = typeof savedProfileRest.letter === 'string' ? savedProfileRest.letter : '';
+  const legacyReading = {
+    letter: legacyLetter,
+    goals: [],
+    baseline: '',
+    schedule: '',
+    constraints: stringLines(legacyConstraints),
+    works: stringLines(legacyWorks),
+    fails: stringLines(legacyFails),
+    avoid: stringLines(legacyAvoid),
+    observations: stringLines(legacyObservations),
+  };
+  const readingHasLines =
+    legacyReading.constraints.length > 0 ||
+    legacyReading.works.length > 0 ||
+    legacyReading.fails.length > 0 ||
+    legacyReading.avoid.length > 0 ||
+    legacyReading.observations.length > 0;
   // A world saved before the flag existed carries the proof that the
   // Awakening was finished: a letter, a plan, or a day that was lived. The
   // flag is filled in from that proof, so an old world does not wake up in
@@ -258,7 +294,17 @@ export function migrate(world: WorldState): WorldState {
   const merged: WorldState = {
     ...base,
     ...saved,
-    profile: { ...base.profile, ...savedProfile, onboarded },
+    profile: {
+      ...base.profile,
+      ...savedProfileRest,
+      onboarded,
+      goals: stringLines(savedProfileRest.goals),
+      baseline: typeof savedProfileRest.baseline === 'string' ? savedProfileRest.baseline : '',
+      schedule: typeof savedProfileRest.schedule === 'string' ? savedProfileRest.schedule : '',
+      failures: typeof savedProfileRest.failures === 'string' ? savedProfileRest.failures : '',
+      needsMap: asArray(savedProfileRest.needsMap) as WorldState['profile']['needsMap'],
+      ...(readingHasLines ? { reading: legacyReading } : {}),
+    },
     settings: { ...base.settings, ...asRecord(world.settings) },
     economy: { ...base.economy, ...asRecord(world.economy) },
     stats: asArray(world.stats).map((stat) => {
@@ -368,6 +414,16 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+}
+
+/**
+ * A list of lines, or an empty list.
+ *
+ * A field that is not a list of text is not a list of lines: it is dropped
+ * rather than carried into the world in a shape the code cannot read.
+ */
+function stringLines(value: unknown): string[] {
+  return asArray(value).filter((line): line is string => typeof line === 'string');
 }
 
 /**
