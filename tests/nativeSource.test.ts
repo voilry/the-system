@@ -378,4 +378,12 @@ describe('rule eight: the release build', () => {
     expect(pluginSource).toContain('-keep class com.thesystem.app.SystemNativeModule');
     expect(pluginSource).toContain('-keep class com.thesystem.app.SystemNativePackage');
   });
+
+  it('minifies without renaming', () => {
+    // Minification is two things: removing the code the app does not use,
+    // and shortening the names of what is left. The first is the size. The
+    // second is the only half that can break a function without an error,
+    // so the names stay.
+    expect(pluginSource).toContain('-dontobfuscate');
+  });
 });

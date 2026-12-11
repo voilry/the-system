@@ -432,7 +432,7 @@ Status: **todo**, **in progress**, **done**, **deviated**.
 | 20. Screens and UI grammar | done | Every listed window exists and renders from the fixed component set. The title-unlock window opens on the Space when the weekly review earns a title, and the title waits in the state until the user has seen it. **Pass 38 made it a queue.** The unlocks earned in one night play one after the other, and the moment is keyed by the unlock so each one gets its own beat. |
 | 21. Parked and out of scope | done | Nothing from the parked list was built. |
 | 22. Open decisions | done | Each lean is implemented and logged in section 5. |
-| 23. Validation and build order | in progress | The build order was followed. The hand-simulated chat prototype of step 0 was not run: it needs a human to judge plan quality. The code itself is held by 1528 tests in 78 files. **The Android build stopped at the manifest, not at the Kotlin** — the permissions were written outside the `<manifest>` element, and the manifest merger could not parse the file. Fixed, and the test now asks where the permissions ended up instead of asking the plugin about a document the test invented. The release build is now arm64-only and minified. |
+| 23. Validation and build order | in progress | The build order was followed. The hand-simulated chat prototype of step 0 was not run: it needs a human to judge plan quality. The code itself is held by 1529 tests in 78 files. **The Android build stopped at the manifest, not at the Kotlin** — the permissions were written outside the `<manifest>` element, and the manifest merger could not parse the file. Fixed, and the test now asks where the permissions ended up instead of asking the plugin about a document the test invented. The release build is now arm64-only and minified. |
 | 24. Glossary | done | The terms are used consistently in the code. |
 
 ### `docs/design.md`
@@ -999,7 +999,7 @@ Choices the documents did not specify, or where a lean was needed.
 | 514 | The APIs the bridge calls were checked against the published artifacts, not against memory. | `connect-client:1.1.0` was downloaded and its class files read: the permission contract, `readRecords`, the record request and `HealthPermission` are all as the bridge calls them, and none of them carries an experimental marker, so no opt-in flag is needed. The React Native APIs were checked against the sources in `node_modules`. |
 | 515 | The release build is minified, and it is arm64 only. | The owner asked for it. `expo-build-properties` owns both settings: `buildArchs: ["arm64-v8a"]` and `enableMinifyInReleaseBuilds: true`. The resource shrinker stays off — it removes resources reached only by name, and the app draws its own icons in code, so the win is smaller than the risk. The lint gate stays: the Usage Access permission is a special permission the lint checks do not understand. |
 | 516 | The minifier has one owner. | The plugin wrote the same Gradle property with the opposite value, and the last writer won: the configuration said minified and the build said not. The plugin does not write it any more, and a test says the plugin must not mention it. Two owners for one setting is how a build ends up doing the opposite of what it says. |
-| 517 | The bridge keeps its name under R8. | The module registry holds the module class's name as a string, and R8 renames what it cannot see. A renamed class is a bridge the app silently cannot find, and every feature that needs one quietly does nothing. The plugin writes the keep rules for the two bridge classes into the generated ProGuard file. |
+| 517 | The bridge keeps its name under R8, and so does everything else. | The module registry holds the module class's name as a string, and R8 renames what it cannot see. A renamed class is a bridge the app silently cannot find, and every feature that needs one quietly does nothing. The generated ProGuard file carries `-dontobfuscate`: R8 still removes the code the app does not use, which is where the size is, and it leaves every name alone. The plugin also writes keep rules for the two bridge classes. |
 
 ---
 
@@ -1042,7 +1042,7 @@ Choices the documents did not specify, or where a lean was needed.
 | Check | Command | Last result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries the strict flags, so this is the same check CI runs. |
-| Engine | `npm test` | 1528 tests, 78 files, all passing. |
+| Engine | `npm test` | 1529 tests, 78 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles. Last run before the machine changed; not re-run here — a Metro bundle is memory-hungry and this box has four gigabytes. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the Kotlin copies match the sources. |

@@ -215,8 +215,19 @@ const withSystemNative = (config) => {
  * module's class name is written into the module registry as a string, so a
  * renamed class is a module the registry cannot find, and the bridge is
  * silently absent from the app.
+ *
+ * The names are kept, but the code is still minified: R8 removes everything
+ * the app does not use, which is where the size is, and it leaves every name
+ * alone. A rename is the only half of minification that can break a
+ * function without an error, and the bridge is three files whose absence
+ * nobody would notice until the interrupt stopped arriving.
  */
 const PROGUARD_RULES = `
+# The names are not changed. R8 still removes the code the app does not use,
+# which is the size; a renamed class is a bridge the module registry cannot
+# find, and that failure is silent.
+-dontobfuscate
+
 # The System's bridge. The module's class name is written into the module
 # registry as a string, so R8 must not rename it, and its methods are called
 # from JavaScript by name.
@@ -234,7 +245,7 @@ function writeProguardRules(platformProjectRoot) {
   const file = path.join(platformProjectRoot, 'app', 'proguard-rules.pro');
   if (!fs.existsSync(file)) return;
   const contents = fs.readFileSync(file, 'utf8');
-  if (contents.includes('com.thesystem.app.SystemNativeModule')) return;
+  if (contents.includes('-dontobfuscate')) return;
   fs.writeFileSync(file, `${contents.trimEnd()}\n${PROGUARD_RULES}`);
 }
 

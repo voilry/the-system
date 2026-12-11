@@ -17725,12 +17725,15 @@ read, Health Connect) quietly does nothing.
 Native's own rules keep every `NativeModule` implementor with its members,
 but they do not keep the *name*, and the name is what the registry holds.
 
-**Fix.** The plugin writes the keep rules for the two bridge classes into
-the generated `proguard-rules.pro`, once, with a marker so a second
-prebuild does not double them. Health Connect ships its own rules, Expo's
-modules ship theirs, and React Native keeps the module implementors, so the
-bridge, the health client and the modules are all covered.
+**Fix.** Two things. The generated `proguard-rules.pro` carries
+`-dontobfuscate`: R8 still removes the code the app does not use, which is
+where the size is, and it leaves every name alone — so nothing that works by
+name can stop working. And the plugin writes keep rules for the two bridge
+classes, so the bridge is not stripped either, once, with a marker so a
+second prebuild does not double them. Health Connect ships its own rules,
+Expo's modules ship theirs, and React Native keeps the module implementors,
+so the bridge, the health client and the modules are all covered.
 
-**Verification.** `tests/nativeSource.test.ts` — the keep rules are in the
-plugin, and the generated ProGuard file was read back after
-`npx expo prebuild` with the rules in it, once.
+**Verification.** `tests/nativeSource.test.ts` — the keep rules and
+`-dontobfuscate` are in the plugin, and the generated ProGuard file was
+read back after `npx expo prebuild` with the rules in it, once.

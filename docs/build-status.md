@@ -59,13 +59,23 @@ debug key so the pipeline always produces something installable.
 runs on the phones people carry, so four architectures in the APK is four
 times the native build for one device — and one time, not four.
 
-Minification is R8, and R8 renames what it cannot see. The bridge's module
-class name is written into the module registry as a string, so a renamed
-class is a bridge the app silently cannot find. `plugins/withSystemNative.js`
-writes the keep rules for the two bridge classes into the generated
-`proguard-rules.pro`. React Native keeps every `NativeModule` implementor,
-Health Connect ships its own rules, and Expo's modules ship theirs, so the
-bridge, the health client and the modules are all covered.
+Minification is R8, and R8 does two things: it removes the code the app
+does not use, and it shortens the names of what is left. **Only the first is
+wanted here.** The bridge's module class name is written into the module
+registry as a string, so a renamed class is a bridge the app silently cannot
+find — no crash, no error, and the interrupt and the signals simply stop
+working.
+
+So the generated `proguard-rules.pro` carries `-dontobfuscate`: the code is
+still minified, and every name stays as it was written. The plugin also
+writes keep rules for the two bridge classes, so the bridge is not stripped
+either. React Native keeps every `NativeModule` implementor, Health Connect
+ships its own rules, and Expo's modules ship theirs, so the bridge, the
+health client and the modules are all covered.
+
+The APK is therefore a little larger than a fully obfuscated one and a lot
+smaller than an unminified one, and nothing that works by name can stop
+working.
 
 The resource shrinker is still off: `enableShrinkResourcesInReleaseBuilds`
 removes resources that are only ever reached by name, and the app draws its
