@@ -17699,6 +17699,13 @@ native build for one device.
 arm64 and minified, the plugin has one owner for the setting, and the
 generated `gradle.properties` agrees with both.
 
+**Update (owner decision).** The minifier was turned off again after this
+was fixed: the owner looked at the gain and did not think there was one. The
+finding stands — two owners for one setting is how a build ends up doing the
+opposite of what it says — and the configuration now says
+`enableMinifyInReleaseBuilds: false`. The arm64-only half of the same pass
+stands.
+
 ## B-718 — R8 would have renamed the bridge out of the module registry
 
 **File:** `plugins/withSystemNative.js`
@@ -17736,8 +17743,15 @@ Expo's modules ship theirs, and React Native keeps the module implementors,
 so the bridge, the health client and the modules are all covered.
 
 **Verification.** `tests/nativeSource.test.ts` — the keep rules and
-`-dontobfuscate` are in the plugin, and the generated ProGuard file was
+`-dontobfuscate` were in the plugin, and the generated ProGuard file was
 read back after `npx expo prebuild` with the rules in it, once.
+
+**Update (owner decision).** R8 does not run at all now — the minifier was
+turned off — so there is nothing to rename and nothing to keep. The plugin
+writes no ProGuard rules, and the generated file is the template's own. The
+finding stands for the day the minifier comes back: the module registry
+holds the class name as a string, and a renamed class is a bridge the app
+silently cannot find.
 
 ## B-719 — The JavaScript bundle was not minified in the release build
 
@@ -17761,4 +17775,9 @@ own flag and wins. The bundle is minified before Hermes compiles it, and the
 source map is still written, so a stack trace from a release build reads.
 
 **Verification.** `tests/nativeSource.test.ts` — the Gradle file the plugin
-writes carries the flag.
+wrote carried the flag.
+
+**Update (owner decision).** The bundle is not minified now. The finding
+stands as a reading of the build — React Native asks the bundler not to
+minify when Hermes is on, and nobody had looked at what that meant — but the
+decision was to leave the bundle as the bundler writes it.

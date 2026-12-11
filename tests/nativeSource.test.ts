@@ -333,8 +333,8 @@ describe('rule seven: the plugin asks for what the bridge needs', () => {
     // The bridge calls runBlocking, and a transitive dependency is not on the
     // compile classpath of the code that calls it.
     expect(contents).toContain('kotlinx-coroutines-android');
-    // The JavaScript bundle is minified in the release build.
-    expect(contents).toContain('extraPackagerArgs = ["--minify", "true"]');
+    // Nothing is minified.
+    expect(contents).not.toMatch(/^\s*extraPackagerArgs\s*=/m);
   });
 });
 
@@ -363,8 +363,11 @@ describe('rule eight: the release build', () => {
     expect(buildProperties?.android?.buildArchs).toEqual(['arm64-v8a']);
   });
 
-  it('is minified', () => {
-    expect(buildProperties?.android?.enableMinifyInReleaseBuilds).toBe(true);
+  it('is not minified', () => {
+    // The owner looked at the gain and decided there was not one worth the
+    // risk. R8 is off, the resource shrinker is off, and the JavaScript
+    // bundle is left as the bundler writes it.
+    expect(buildProperties?.android?.enableMinifyInReleaseBuilds).toBe(false);
   });
 
   it('has one owner for the minifier', () => {
@@ -374,27 +377,11 @@ describe('rule eight: the release build', () => {
     expect(pluginSource).not.toContain('enableShrinkResourcesInReleaseBuilds');
   });
 
-  it('keeps the bridge under the minifier', () => {
-    // R8 renames what it cannot see. The module's class name is written
-    // into the module registry as a string, so a renamed class is a bridge
-    // the app cannot find.
-    expect(pluginSource).toContain('-keep class com.thesystem.app.SystemNativeModule');
-    expect(pluginSource).toContain('-keep class com.thesystem.app.SystemNativePackage');
-  });
-
-  it('minifies without renaming', () => {
-    // Minification is two things: removing the code the app does not use,
-    // and shortening the names of what is left. The first is the size. The
-    // second is the only half that can break a function without an error,
-    // so the names stay.
-    expect(pluginSource).toContain('-dontobfuscate');
-  });
-
-  it('minifies the JavaScript bundle', () => {
-    // React Native asks the bundler not to minify when Hermes is on. The
-    // bundle is the app's own source, and minifying it before Hermes
-    // compiles it is a plain size win with no risk to it.
-    expect(pluginSource).toContain('extraPackagerArgs');
-    expect(pluginSource).toContain('"--minify"');
+  it('does not minify anything', () => {
+    // No R8, no resource shrinking, no bundle minifier. Nothing in the
+    // plugin renames a class, strips a class or rewrites the bundle.
+    expect(pluginSource).not.toContain('-dontobfuscate');
+    expect(pluginSource).not.toContain('proguard');
+    expect(pluginSource).not.toContain('extraPackagerArgs');
   });
 });
