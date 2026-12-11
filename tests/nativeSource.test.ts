@@ -320,6 +320,7 @@ describe('rule seven: the plugin asks for what the bridge needs', () => {
           '            def enableShrinkResources',
           '        }',
           '    }',
+          '    // extraPackagerArgs = []',
           '}',
         ].join('\n'),
       },
@@ -332,6 +333,8 @@ describe('rule seven: the plugin asks for what the bridge needs', () => {
     // The bridge calls runBlocking, and a transitive dependency is not on the
     // compile classpath of the code that calls it.
     expect(contents).toContain('kotlinx-coroutines-android');
+    // The JavaScript bundle is minified in the release build.
+    expect(contents).toContain('extraPackagerArgs = ["--minify", "true"]');
   });
 });
 
@@ -385,5 +388,13 @@ describe('rule eight: the release build', () => {
     // second is the only half that can break a function without an error,
     // so the names stay.
     expect(pluginSource).toContain('-dontobfuscate');
+  });
+
+  it('minifies the JavaScript bundle', () => {
+    // React Native asks the bundler not to minify when Hermes is on. The
+    // bundle is the app's own source, and minifying it before Hermes
+    // compiles it is a plain size win with no risk to it.
+    expect(pluginSource).toContain('extraPackagerArgs');
+    expect(pluginSource).toContain('"--minify"');
   });
 });

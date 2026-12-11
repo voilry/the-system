@@ -77,6 +77,20 @@ The APK is therefore a little larger than a fully obfuscated one and a lot
 smaller than an unminified one, and nothing that works by name can stop
 working.
 
+**The JavaScript bundle is minified too.** React Native asks the bundler not
+to minify when Hermes is on — Hermes' own bytecode is compact — but the bundle
+is the app's own source, and minifying it before Hermes compiles it is a plain
+size win with no risk to it. The plugin sets `extraPackagerArgs = ["--minify",
+"true"]` in the generated `build.gradle`, and the source map is still
+written, so a stack trace from a release build still reads.
+
+**What the size is made of**, so that the numbers are not a surprise: the
+native libraries (Hermes, React Native, Skia, Expo) are the bulk of the APK
+and R8 does not touch them — arm64 only is what cuts those by three quarters;
+the JavaScript bundle is minified and compiled to Hermes bytecode; the
+resources are untouched because the shrinker is off; and the dex is the only
+part R8 shrinks.
+
 The resource shrinker is still off: `enableShrinkResourcesInReleaseBuilds`
 removes resources that are only ever reached by name, and the app draws its
 own icons in code, so the win is smaller than the risk.

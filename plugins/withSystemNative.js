@@ -123,6 +123,20 @@ const withSystemNative = (config) => {
       );
     }
 
+    // The JavaScript bundle is minified in the release build.
+    //
+    // React Native asks the bundler not to minify when Hermes is on, and
+    // Hermes' own bytecode is compact — but the bundle is the app's own
+    // source, and minifying it before Hermes compiles it is a plain size
+    // win with no risk to it. The source map is still written, so a stack
+    // trace from a release build still reads.
+    if (!/^\s*extraPackagerArgs\s*=/m.test(contents)) {
+      contents = contents.replace(
+        '    // extraPackagerArgs = []',
+        '    extraPackagerArgs = ["--minify", "true"]',
+      );
+    }
+
     // The release build must not fail on lint: the Usage Access permission is
     // a special permission that the lint checks do not understand.
     if (!contents.includes('checkReleaseBuilds')) {

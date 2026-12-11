@@ -732,6 +732,7 @@ the history survives context loss.*
 | B-716 | tests/nativeSource | The test fed the plugin a document that is not the one Expo hands it | Fixed |
 | B-717 | plugins/withSystemNative | Two owners for the minifier, and the one that won turned it off | Fixed |
 | B-718 | plugins/withSystemNative | R8 would have renamed the bridge out of the module registry | Fixed |
+| B-719 | plugins/withSystemNative | The JavaScript bundle was not minified in the release build | Fixed |
 
 ---
 
@@ -17737,3 +17738,27 @@ so the bridge, the health client and the modules are all covered.
 **Verification.** `tests/nativeSource.test.ts` — the keep rules and
 `-dontobfuscate` are in the plugin, and the generated ProGuard file was
 read back after `npx expo prebuild` with the rules in it, once.
+
+## B-719 — The JavaScript bundle was not minified in the release build
+
+**File:** `plugins/withSystemNative.js`
+**Status:** Fixed
+
+**Symptom.** The release build was asked to minify, and the JavaScript in it
+was not minified. React Native's Gradle plugin sets the bundler's
+`--minify` flag to false whenever Hermes is on — Hermes' own bytecode is
+compact, so the team decided the minifier was not worth the build time — and
+Expo's `export:embed` honours the flag it is given. The bundle in the APK
+was the app's own source, unminified.
+
+**Root cause.** The setting was nobody's decision: it was a side effect of
+the Hermes plugin's default, and nobody had looked at what it did to the
+release APK.
+
+**Fix.** The plugin sets `extraPackagerArgs = ["--minify", "true"]` in the
+generated `build.gradle`, which reaches the bundler after React Native's
+own flag and wins. The bundle is minified before Hermes compiles it, and the
+source map is still written, so a stack trace from a release build reads.
+
+**Verification.** `tests/nativeSource.test.ts` — the Gradle file the plugin
+writes carries the flag.
