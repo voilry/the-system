@@ -503,10 +503,13 @@ plain-code day loop all work without the Kotlin.
 2. Fix the Kotlin, push, repeat. Expect one or two rounds. Each round is
    about three minutes with a warm Gradle cache.
 3. When `assembleDebug` passes, dispatch with `target: both`, and confirm
-   the debug APK installs on a real device: `adb install app-debug.apk`,
-   then `npx expo start --dev-client`. Install the release APK in that run
-   too — it is the one that is signed for shipping and stripped of the
-   development machinery, and only a phone can say whether it behaves.
+   the debug APK installs on a real device: `adb install app-debug.apk`, then
+   `adb reverse tcp:8081 tcp:8081` and `npx expo start`. The debug APK carries
+   no JavaScript — it loads it from Metro on the machine — so it needs both
+   commands, and `--dev-client` is not used: `expo-dev-client` is not a
+   dependency of this project, so there is no dev launcher to open. Install
+   the release APK in that run too — the whole app is inside it, it needs no
+   computer, and only a phone can say whether it behaves.
 4. On the device: grant Usage Access, grant Health Connect, allow the
    overlay, then play one full day — awaken, plan, complete, return.
 5. Run the pre-ship checklist (`docs/design.md` §21) on every screen at
