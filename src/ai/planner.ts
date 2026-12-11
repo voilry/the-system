@@ -11,14 +11,32 @@
  * the world never goes dark.
  */
 
-import type { DayDigest, Plan, UsageDigest, UserOverride, WeeklyReviewOutput } from '../engine/types';
+import type {
+  DayDigest,
+  FallbackReason,
+  Plan,
+  TokenSpend,
+  UsageDigest,
+  UserOverride,
+  WeeklyReviewOutput,
+} from '../engine/types';
 import { calibrate } from '../engine/calibration';
 import { USAGE_SIGNAL_RULES, PLAN_LIMITS } from '../engine/budgets';
+import { completedSets } from '../engine/gates';
 import { countNoun } from '../engine/copy';
 import { similarDayLines, similarDays, type SimilarDay } from '../engine/similarDays';
 import { flattenLine } from '../engine/sanitize';
 import { WeeklyReviewSchema } from '../engine/reviewSchema';
 import { scaleDownPlan, validatePlan, type ValidationContext } from '../engine/validator';
+import {
+  addSpend,
+  canAfford,
+  estimateCallTokens,
+  NO_SPEND,
+  spendOf,
+  spendLedger,
+  tokenLedger,
+} from '../engine/tokens';
 import {
   consecutiveNonRestDays,
   profileBaseline,
@@ -56,6 +74,34 @@ const MAX_TRANSPORT_ATTEMPTS = 2;
  * says less.
  */
 const CODEX_PROMPT_ENTRIES = 12;
+
+/**
+ * How many sets the prompt carries.
+ *
+ * plan.md 12.3 — the world bible holds "the stats, sets and rules the AI
+ * invented, and why. This prevents renaming, forgetting and contradiction."
+ * A set the user may still earn has to be there, because the plan may lean
+ * on it and because a set the model renames is a contradiction. A set that
+ * was finished months ago is history: the title it paid is already in the
+ * world, and the model does not need its theme to write tomorrow's day.
+ *
+ * The unfinished sets come first, and the finished ones fill the rest of the
+ * room. The sets used to go out in full, which meant the prompt grew by a
+ * line every time the model named a new one, for months.
+ */
+const SET_PROMPT_ENTRIES = 12;
+
+/**
+ * How many lines of the model's own reading the prompt carries.
+ *
+ * The reading is the model's notes on the user: what works, what fails, what
+ * to avoid, what it has noticed. The lines are written one at a time, over
+ * months, so the list grows without bound. The recent ones are the ones the
+ * day is written against — the last thing the model noticed is the thing it
+ * is thinking with — and the rest is in the memory files, where the model
+ * can read it when it matters.
+ */
+const READING_PROMPT_LINES = 8;
 
 export interface PlannerInput {
   state: WorldState;
@@ -111,6 +157,14 @@ export interface PlannerInput {
    * are the first thing the prompt asks the model to put right.
    */
   notes?: string[];
+  /**
+   * The clock, epoch ms.
+   *
+   * The token budget belongs to a day and to a month, so the planner has to
+   * know which day it is. The caller owns the clock — the app, not the
+   * planner — and the planner never reads one itself.
+   */
+  now?: number;
   signal?: AbortSignal;
 }
 
@@ -140,6 +194,30 @@ export interface PlannerResult {
    */
   cancelled?: boolean;
   usage?: CompletionResult['usage'];
+  /**
+   * What the session cost.
+   *
+   * plan.md 14.3 — the token budget. The session may have made more than one
+   * call, and the budget counts all of them.
+   */
+  spent?: TokenSpend;
+  /**
+   * The budget said no.
+   *
+   * plan.md 14.3: "When a budget is spent, tool calls fail with a clear
+   * message and the AI adapts." The message is here, and the day falls back
+   * to the plan the world already has.
+   */
+  budgetRefused?: string;
+  /**
+   * Why the night did not write the day.
+   *
+   * The three reasons are the three ways a night fails: the model could not
+   * be reached, the answer did not fit the day, and the budget would not pay
+   * for the call. The planner is the one that knows which one it was, so it
+   * says so here and the day says it on the screen.
+   */
+  reason?: FallbackReason;
   attempts: number;
 }
 
@@ -401,6 +479,13 @@ export function candidateDate(candidate: unknown): string | undefined {
  *
  * It is a pure function so the prompt can be read in a test. A prompt that
  * cannot be read cannot be checked.
+ *
+ * The retry is a shorter message. A retry answers "these are the errors in
+ * the plan you just wrote", and none of the errors are about the memory map,
+ * the identity votes or the collection: they are about the shape of the day.
+ * So the retry carries the parts that shape a day and leaves the rest out,
+ * which is the difference between paying for the whole world twice and
+ * paying for the day twice.
  */
 export interface PlanningPromptParts {
   map: string;
@@ -444,6 +529,14 @@ export interface PlanningPromptParts {
    */
   sets: Array<{ id: string; name: string; theme: string; size: number; completionReward: string }>;
   /**
+   * The names of the sets that were not detailed.
+   *
+   * The prompt carries the sets that still matter in full and the rest by
+   * name. A model that was shown a set's name does not invent a second set
+   * with the same name.
+   */
+  setNames?: string[];
+  /**
    * plan.md 11 — the votes the user has cast.
    *
    * Every quest carries an identity vote, and the cleared ones are written
@@ -483,33 +576,102 @@ export interface ModelProfile {
 /** The profile, as the model reads it. */
 export function profileForModel(profile: WorldState['profile']): ModelProfile {
   const reading = profileReading(profile);
+  /**
+   * The reading is written one line at a time, for months.
+   *
+   * The recent lines are the ones the day is written against — the last
+   * thing the model noticed is the thing it is thinking with — and the rest
+   * is in the memory files, where it can be read when it matters.
+   */
+  const recent = (lines: string[]): string[] => lines.slice(-READING_PROMPT_LINES);
   return {
     letter: profile.letter,
     goals: profileGoals(profile),
     baseline: profileBaseline(profile),
     schedule: profileSchedule(profile),
     failures: profile.failures,
-    constraints: reading.constraints,
-    works: reading.works,
-    fails: reading.fails,
-    avoid: reading.avoid,
-    observations: reading.observations,
+    constraints: recent(reading.constraints),
+    works: recent(reading.works),
+    fails: recent(reading.fails),
+    avoid: recent(reading.avoid),
+    observations: recent(reading.observations),
     needsMap: profile.needsMap,
   };
 }
 
-export function buildPlanningUserPrompt(parts: PlanningPromptParts): string {
+/**
+ * The sets the prompt carries.
+ *
+ * plan.md 12.3 — the world bible prevents "renaming, forgetting and
+ * contradiction". A set the user may still earn is carried in full, because
+ * the plan may lean on it and because a set the model renames is a
+ * contradiction. A set that was finished is carried by name only: the title
+ * it paid is already in the world, and the model does not need its theme to
+ * write tomorrow's day.
+ *
+ * The sets used to go out in full, which meant the prompt grew by a line
+ * every time the model named a new one, for months, and the night grew more
+ * expensive without the user ever knowing.
+ */
+export function setsForPrompt(
+  sets: Array<{ id: string; name: string; theme: string; size: number; completionReward: string }>,
+  finished: string[],
+): {
+  detailed: Array<{ id: string; name: string; theme: string; size: number; completionReward: string }>;
+  names: string[];
+} {
+  const done = new Set(finished);
+  const open = sets.filter((set) => !done.has(set.id));
+  const closed = sets.filter((set) => done.has(set.id));
+  const detailed = open.slice(-SET_PROMPT_ENTRIES);
+  const room = Math.max(0, SET_PROMPT_ENTRIES - detailed.length);
+  // `slice(-0)` is `slice(0)`, which is the whole list. A room of zero has
+  // to be caught before the slice, or every finished set comes back.
+  const named = room > 0 ? closed.slice(-room) : [];
+  // The names of the sets that were not detailed, so the model does not
+  // rename a set it was not shown.
+  const shown = new Set([...detailed, ...named].map((set) => set.id));
+  const names = sets
+    .filter((set) => !shown.has(set.id))
+    .map((set) => set.name)
+    .filter((name) => name.trim().length > 0)
+    .slice(-SET_PROMPT_ENTRIES * 3);
+  return { detailed: [...detailed, ...named], names };
+}
+
+/**
+ * The user message of the nightly call.
+ *
+ * `retry` asks for the shorter message. A retry answers "these are the
+ * errors in the plan you just wrote", and none of the errors are about the
+ * memory map, the identity votes, the collection or the world bible: they
+ * are about the shape of the day. So the retry carries the parts that shape
+ * a day — the state, the digest, the profile, the stats, the answers, the
+ * notes and the task — and leaves the rest out.
+ *
+ * That is the difference between paying for the whole world twice and paying
+ * for the day twice, and it is the difference plan.md 16.2 is about.
+ */
+export function buildPlanningUserPrompt(
+  parts: PlanningPromptParts,
+  options?: { retry?: boolean },
+): string {
+  const retry = options?.retry === true;
   return [
-    '# Map',
-    parts.map || '(no memory files yet)',
-    '',
+    ...(retry
+      ? []
+      : [
+          '# Map',
+          parts.map || '(no memory files yet)',
+          '',
+        ]),
     '# State snapshot',
     parts.snapshot,
     '',
     '# Digest of the day that closed',
     parts.digest ? JSON.stringify(parts.digest, null, 2) : '(none, this is the first plan)',
     ...(parts.pre.tags.length > 0 ? ['', '# On-device tags', parts.pre.tags.join(', ')] : []),
-    ...(parts.pre.notes.length > 0
+    ...(!retry && parts.pre.notes.length > 0
       ? [
           '',
           '# Relevant past notes',
@@ -518,7 +680,7 @@ export function buildPlanningUserPrompt(parts: PlanningPromptParts): string {
       : []),
     // plan.md 12.3 — the handoff. What the last runs left behind, so this
     // run starts from that instead of from the whole history.
-    ...(parts.handoff.length > 0
+    ...(!retry && parts.handoff.length > 0
       ? [
           '',
           '# Handoff from the last runs',
@@ -529,7 +691,7 @@ export function buildPlanningUserPrompt(parts: PlanningPromptParts): string {
     // plan.md 6.3 step 2 and 17.6 — the days that look like the one that
     // closed. They are the evidence about what this user does on a day like
     // this one.
-    ...(parts.similar.length > 0
+    ...(!retry && parts.similar.length > 0
       ? [
           '',
           '# Days like this one',
@@ -565,7 +727,7 @@ export function buildPlanningUserPrompt(parts: PlanningPromptParts): string {
       : []),
     // plan.md 11 — the votes the user has cast. The day is written against
     // the person these votes are making.
-    ...(parts.identity.length > 0
+    ...(!retry && parts.identity.length > 0
       ? [
           '',
           '# Who the user is becoming',
@@ -575,7 +737,7 @@ export function buildPlanningUserPrompt(parts: PlanningPromptParts): string {
       : []),
     // plan.md 9.4 — the codex is the user's collection. The plan may lean
     // on what the user has already won, so the model is told what it is.
-    ...(parts.codex.length > 0
+    ...(!retry && parts.codex.length > 0
       ? [
           '',
           '# What the user has won',
@@ -590,7 +752,7 @@ export function buildPlanningUserPrompt(parts: PlanningPromptParts): string {
     // The completion reward is the line the finished set's title carries.
     // The title itself is code's, so the reward has to be a line the title
     // can say and not a sentence about a title that does not exist yet.
-    ...(parts.sets.length > 0
+    ...(!retry && parts.sets.length > 0
       ? [
           '',
           '# The sets',
@@ -598,6 +760,16 @@ export function buildPlanningUserPrompt(parts: PlanningPromptParts): string {
             (set) =>
               `- ${set.name} (${set.id}) · ${set.size} entries · ${set.theme} · grants the title: ${set.completionReward}`,
           ),
+        ]
+      : []),
+    // The sets that were not detailed, by name. A model that was shown a
+    // name does not invent a second set with the same name.
+    ...(!retry && (parts.setNames?.length ?? 0) > 0
+      ? [
+          '',
+          '# Other sets that exist',
+          'These exist already. Do not rename them and do not make another one with the same name.',
+          (parts.setNames ?? []).join(' · '),
         ]
       : []),
     // The warnings the validator raised on the last plan. They did not stop
@@ -640,6 +812,9 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
   const system = systemPromptFor(state.profile.persona);
   // plan.md 6.2 — one or two days per plan.
   const dates = input.dates && input.dates.length > 0 ? input.dates : [date];
+  // The clock the whole call is judged by. The snapshot says what time it
+  // is, the ledger says what day it is, and both say the same day.
+  const clock = new Date(input.now ?? Date.now());
 
   const map = input.memory ? generateMap(input.memory.files).rendered : '';
   const snapshot = renderSnapshot({
@@ -650,7 +825,7 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
       (runtime) => runtime.state === 'accepted' || runtime.state === 'in-progress',
     ).length,
     whyThisRun: daysMissed > 0 ? `${countNoun(daysMissed, 'day')} missed` : 'daily plan',
-    time: new Date().toISOString(),
+    time: clock.toISOString(),
     ...(state.settings.override ? { override: state.settings.override } : {}),
   });
 
@@ -701,7 +876,7 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     sharedHealth: state.settings.sharedHealth,
   });
 
-  const user = buildPlanningUserPrompt({
+  const parts: PlanningPromptParts = {
     map,
     snapshot,
     ...(input.digest ? { digest: input.digest } : {}),
@@ -718,16 +893,27 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     answers,
     identity: identityVotes(input.memory?.files ?? []),
     codex: state.codex,
-    sets: state.codexSets.map((set) => ({
-      id: set.id,
-      name: set.name,
-      theme: set.theme,
-      size: set.size,
-      completionReward: set.completionReward,
-    })),
+    ...(() => {
+      const chosen = setsForPrompt(
+        state.codexSets.map((set) => ({
+          id: set.id,
+          name: set.name,
+          theme: set.theme,
+          size: set.size,
+          completionReward: set.completionReward,
+        })),
+        completedSets(state.codex, state.gatePool, state.codexSets),
+      );
+      return { sets: chosen.detailed, setNames: chosen.names };
+    })(),
     ...(input.notes && input.notes.length > 0 ? { notes: input.notes } : {}),
     task,
-  });
+  };
+
+  const user = buildPlanningUserPrompt(parts);
+  // The retry is the shorter message, so it is built once and used for every
+  // attempt after the first.
+  const retryUser = buildPlanningUserPrompt(parts, { retry: true });
 
   const issues: string[] = [];
   const notes: string[] = [];
@@ -741,6 +927,13 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
   // How many calls have not arrived. The answer that never came is tried
   // again once, and then the night falls back to the previous day.
   let transportAttempts = 0;
+  // plan.md 14.3 — the token budget. The ledger is the world's own record
+  // of the spend, and the night spends against it as it goes.
+  let ledger = tokenLedger(state, clock);
+  // What the session has cost so far.
+  let spent: TokenSpend = NO_SPEND;
+  // The budget said no. The message is the reason the day falls back.
+  let budgetRefused: string | undefined;
 
   while (attempts <= MAX_PLAN_RETRIES) {
     attempts += 1;
@@ -771,6 +964,23 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
             .map((issue) => `- ${issue}`)
             .join('\n')}\n\nFix these and return the full plan again.`
         : '';
+    /**
+     * The budget, asked before the call.
+     *
+     * plan.md 14.3 — the token budget is code's, and a call that does not fit
+     * is not made. The estimate is the size of the request that is about to
+     * go out, so the first attempt is judged on the full prompt and the
+     * retries on the shorter one.
+     */
+    const request = attempts === 1 ? user : `${retryUser}${retry}`;
+    const affordable = canAfford(
+      ledger,
+      estimateCallTokens(system, request, settings.maxTokens),
+    );
+    if (!affordable.ok) {
+      budgetRefused = affordable.reason ?? 'The budget is spent';
+      break;
+    }
     let completion: CompletionResult;
     try {
       completion = await completePlan(
@@ -780,7 +990,7 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
           messages: [
             {
               role: 'user',
-              content: attempts === 1 ? user : `${user}${retry}`,
+              content: request,
             },
           ],
         },
@@ -798,6 +1008,7 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
           error: lastError,
           usedFallback: false,
           cancelled: true,
+          spent,
           attempts,
         };
       }
@@ -810,6 +1021,16 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
       // was allowed to.
       continue;
     }
+
+    // The call is paid for. The spend goes on the ledger before the answer
+    // is read, so a call that answered with nonsense still counts: the
+    // provider charged for it either way.
+    const callSpend = spendOf(
+      completion.usage,
+      estimateCallTokens(system, request, settings.maxTokens),
+    );
+    spent = addSpend(spent, callSpend);
+    ledger = spendLedger(ledger, callSpend);
 
     let parsed: unknown;
     try {
@@ -897,6 +1118,7 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
         ...(notes.length > 0 ? { notes } : {}),
         usedFallback: false,
         usage: completion.usage,
+        spent,
         attempts,
       };
     }
@@ -926,7 +1148,15 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
     if (validated.ok && validated.plan) {
       // The fallback covers the first day only. The second day is planned by
       // the next call, or by the starter plan.
-      const fallbackPlan = { ...validated.plan, date: dates[0] ?? date, fallback: true };
+      // The day says why it is a fallback. "The model could not be
+      // reached" and "the budget was spent" are different facts, and a user
+      // who knows which one it was can do something about it.
+      const fallbackPlan = {
+        ...validated.plan,
+        date: dates[0] ?? date,
+        fallback: true,
+        fallbackReason: budgetRefused ? ('budget' as const) : ('invalid' as const),
+      };
       return {
         ok: true,
         plan: fallbackPlan,
@@ -941,6 +1171,11 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
           : {}),
         error: lastError,
         usedFallback: true,
+        spent,
+        ...(budgetRefused ? { budgetRefused } : {}),
+        // The reason is known here and nowhere else: the budget said no, or
+        // the answer did not fit the day.
+        reason: budgetRefused ? ('budget' as const) : ('invalid' as const),
         attempts,
       };
     }
@@ -949,8 +1184,18 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
   return {
     ok: false,
     issues,
-    error: lastError ?? 'The plan could not be validated',
+    error: lastError ?? (budgetRefused ?? 'The plan could not be validated'),
     usedFallback: false,
+    spent,
+    ...(budgetRefused ? { budgetRefused } : {}),
+    // Three ways a night fails, and the planner is the one that knows which
+    // one it was: the budget said no, the call never came back, or the
+    // answer did not fit the day.
+    reason: budgetRefused
+      ? ('budget' as const)
+      : lastError
+        ? ('unreachable' as const)
+        : ('invalid' as const),
     attempts,
   };
 }
@@ -983,6 +1228,15 @@ export interface WeeklyReviewResult {
    * the world marks exactly the plans the model saw.
    */
   dates?: string[];
+  /** What the review cost. plan.md 14.3 — the token budget. */
+  spent?: TokenSpend;
+  /**
+   * The budget said no.
+   *
+   * The review stays due. A week that could not be afforded is a week the
+   * review runs in later, not a week that is lost.
+   */
+  budgetRefused?: string;
 }
 
 /** Run the weekly review. A longer session that rewrites memory. */
@@ -992,6 +1246,8 @@ export async function runWeeklyReview(input: {
   daysSinceReview: number;
   /** The memory files, so the review can compact and merge them. */
   memory?: Array<{ path: string; body: string }>;
+  /** The clock, epoch ms. The budget belongs to a day and to a month. */
+  now?: number;
   signal?: AbortSignal;
 }): Promise<WeeklyReviewResult> {
   const system = systemPromptFor(input.state.profile.persona);
@@ -1009,6 +1265,27 @@ export async function runWeeklyReview(input: {
     ...(input.memory ? { memory: input.memory } : {}),
     ...(calibration ? { calibration: calibration.line } : {}),
   });
+
+  /**
+   * The budget, asked before the call.
+   *
+   * The review is one call a week, and it is the largest one: it reads the
+   * memory and the week's digests. It spends against the same budget as the
+   * night, because a week that cannot be afforded is a week the review does
+   * not happen in — and the review stays due, so it runs on a day that can.
+   */
+  const clock = new Date(input.now ?? Date.now());
+  const affordable = canAfford(
+    tokenLedger(input.state, clock),
+    estimateCallTokens(system, user, input.settings.maxTokens),
+  );
+  if (!affordable.ok) {
+    return {
+      ok: false,
+      error: affordable.reason ?? 'The budget is spent',
+      budgetRefused: affordable.reason ?? 'The budget is spent',
+    };
+  }
 
   try {
     // The review is not a plan. It is asked for in its own shape, so a
@@ -1033,6 +1310,10 @@ export async function runWeeklyReview(input: {
           .join('; ')}`,
         // The model answered. The review ran; the answer was wrong.
         reached: true,
+        spent: spendOf(
+          completion.usage,
+          estimateCallTokens(system, user, input.settings.maxTokens),
+        ),
       };
     }
     return {
@@ -1040,6 +1321,10 @@ export async function runWeeklyReview(input: {
       output: checked.data,
       reached: true,
       dates: digests.map((digest) => digest.date),
+      spent: spendOf(
+        completion.usage,
+        estimateCallTokens(system, user, input.settings.maxTokens),
+      ),
     };
   } catch (error) {
     // The model was never reached, or it refused the request. The review is

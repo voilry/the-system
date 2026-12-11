@@ -17,6 +17,7 @@ import {
   MODE_RULES,
   NO_BUDGET_USE,
   PLAN_LIMITS,
+  QUESTION_ANSWER_LIMIT,
   QUESTION_RULES,
   TWO_MINUTE_TARGET_MINUTES,
   USAGE_SIGNAL_RULES,
@@ -97,6 +98,7 @@ import type {
   SignalType,
   StatEntry,
   TitleEntry,
+  TokenLedger,
   UsageDigest,
   UserOverride,
   WeeklyReviewOutput,
@@ -327,6 +329,14 @@ export interface WorldState {
    * floor. Every unlock earns its moment, one after the other.
    */
   pendingUnlocks?: UnlockEntry[];
+  /**
+   * What the model calls have cost.
+   *
+   * plan.md 14.3 — the token budget. The ledger is the world's own record of
+   * the spend, so the night, the month and the Settings screen all read the
+   * same numbers, and a restart does not hand the user a fresh budget.
+   */
+  tokens?: TokenLedger;
 }
 
 /**
@@ -2647,7 +2657,16 @@ export function answerQuestion(
     typeof answer === 'string' ? answer.trim().slice(0, QUESTION_RULES.maxTextLength) : answer;
   const updated: WorldState = {
     ...state,
-    questionAnswers: [...state.questionAnswers, { cardId, answer: filed, at: now }],
+    /**
+     * The world's own copy of the answers is a working set.
+     *
+     * The prompt reads the last few, the review reads the week's, and the
+     * memory file keeps the words. The world is saved and parsed on every
+     * change, so it does not need to carry every answer the user ever gave.
+     */
+    questionAnswers: [...state.questionAnswers, { cardId, answer: filed, at: now }].slice(
+      -QUESTION_ANSWER_LIMIT,
+    ),
     questionQueue: queue,
   };
   return emit(updated, 'question_answered', 'question answered', now, { cardId });

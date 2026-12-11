@@ -304,6 +304,44 @@ describe('the world on the device', () => {
     expect(Object.keys(bundle?.world ?? {})).not.toContain('planning');
   });
 
+  it('keeps the token ledger of a world that was saved with it', async () => {
+    // The budget has to survive a restart. A ledger that forgets what it
+    // spent when the app is closed is not a budget.
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
+    const saved = {
+      ...world,
+      tokens: {
+        date: '2026-01-01',
+        month: '2026-01',
+        dayTokens: 4200,
+        monthTokens: 42_000,
+        calls: 5,
+      },
+    };
+    devices.ordinary.set(WORLD_KEY, JSON.stringify(saved));
+
+    const { bundle } = await loadWorld();
+
+    expect(bundle?.world.tokens?.dayTokens).toBe(4200);
+    expect(bundle?.world.tokens?.monthTokens).toBe(42_000);
+    expect(bundle?.world.tokens?.calls).toBe(5);
+  });
+
+  it('drops a token ledger that is not one', async () => {
+    // A ledger without a day is not a ledger: the counters mean nothing
+    // against a day they do not belong to.
+    const world = createWorld(new Date(2026, 0, 1, 7, 0).getTime());
+    const saved = {
+      ...world,
+      tokens: { date: 'yesterday', month: '2026', dayTokens: 4200, monthTokens: 42_000, calls: 5 },
+    };
+    devices.ordinary.set(WORLD_KEY, JSON.stringify(saved));
+
+    const { bundle } = await loadWorld();
+
+    expect(bundle?.world.tokens).toBeUndefined();
+  });
+
   it('repairs a world that is broken in a way no version wrote', async () => {
     // A purse that went negative, a card queued twice and a day record
     // keyed wrongly: the world is put back together when it is read, so a

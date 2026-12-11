@@ -78,6 +78,16 @@ export const WORLD_HISTORY_LIMIT = 90;
  */
 export const CLOSED_PLAN_LIMIT = 21;
 
+/**
+ * How many answered cards the world keeps.
+ *
+ * The prompt reads the last few answers and the review reads the week's. The
+ * words themselves are filed in the memory, and the world is saved and parsed
+ * on every change, so it does not need to carry every answer the user ever
+ * gave.
+ */
+export const QUESTION_ANSWER_LIMIT = 200;
+
 /* ------------------------------------------------------------------ *
  * Timers (plan.md 7.1) — the AI cannot issue something absurd.
  * ------------------------------------------------------------------ */
@@ -527,6 +537,46 @@ export interface LiveBudget {
   /** The cooldown of one interrupt, epoch ms. */
   cooldownUntil: (id: string) => number | undefined;
 }
+
+/**
+ * The budget of a call, a night and a month.
+ *
+ * plan.md 14.3 lists "a token budget" among the world's budgets, and 16.2
+ * promises one strong-model call per day landing "around cents per month".
+ * These numbers are the promise made concrete.
+ *
+ * They are code's, not the model's: the prompt reads them, the planner obeys
+ * them, and the Settings screen shows what they cost.
+ *
+ * The per-call ceiling is the one that does the work. The prompt grows with
+ * the world — every set, every stat, every vote — so without a ceiling the
+ * night would get more expensive every month for the same day. The per-night
+ * and per-month ceilings are the outer walls: they stop a night of retries
+ * and a month of bad weeks from adding up to a bill nobody saw coming.
+ *
+ * The numbers are the size of the request the app actually makes: the
+ * frozen prompt and the plan template are about six thousand tokens
+ * together, and a plan's answer is about four thousand more. A real night
+ * measures about eleven thousand tokens with a full prompt and a full
+ * world, so a ceiling of fourteen thousand leaves room for a day and
+ * refuses a prompt that has grown into a wall.
+ *
+ * The month is measured the same way. A night costs about eleven thousand
+ * tokens and a month holds thirty-one of them, with a review every seventh
+ * night and a retry on the nights the answer did not fit: about half a
+ * million tokens. The ceiling is six hundred thousand, so a month of
+ * ordinary nights fits and a month of bad weeks does not.
+ */
+export const TOKEN_BUDGET = {
+  /** What one request may cost, prompt and answer together. */
+  perCall: 14_000,
+  /** What one night may cost, every call it makes. */
+  perNight: 24_000,
+  /** What one calendar month may cost. */
+  perMonth: 600_000,
+  /** How many calls one night may make. */
+  callsPerNight: 6,
+} as const;
 
 /* ------------------------------------------------------------------ *
  * Convenience helpers

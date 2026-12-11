@@ -19,8 +19,17 @@
 import { bookIds, uniquePlanIds } from './planIds';
 import { sanitizeValue } from './sanitize';
 import { buildStarterPlan } from './starterPlan';
-import { DAY_TYPES, PLAN_STATES } from './types';
-import type { DayRuntime, IntensityMode, PersonaId, Plan, PlanState, Rank, UserOverride } from './types';
+import { DAY_TYPES, FALLBACK_REASONS, PLAN_STATES } from './types';
+import type {
+  DayRuntime,
+  FallbackReason,
+  IntensityMode,
+  PersonaId,
+  Plan,
+  PlanState,
+  Rank,
+  UserOverride,
+} from './types';
 
 /**
  * The plans for a window of days, with the gaps filled in.
@@ -51,6 +60,13 @@ export function plansForWindow(
   },
   /** The override, and the day it belongs to. */
   override?: { date: string; value: UserOverride },
+  /**
+   * Why the day is a fallback.
+   *
+   * The day the model did not write is filled in by the starter plan, and the
+   * reason the model did not write it belongs on that day too.
+   */
+  fallbackReason?: FallbackReason,
 ): Plan[] {
   const out = [...plans];
   for (const date of dates) {
@@ -64,6 +80,7 @@ export function plansForWindow(
         mode: profile.mode,
         ...(profile.rank ? { rank: profile.rank } : {}),
         ...(forDay ? { override: forDay } : {}),
+        ...(fallbackReason ? { fallbackReason } : {}),
       }),
     );
   }
@@ -201,6 +218,9 @@ export function migratePlan(raw: unknown, fallbackState: PlanState = 'validated'
     },
     decision: typeof plan.decision === 'string' ? plan.decision : undefined,
     fallback: typeof plan.fallback === 'boolean' ? plan.fallback : undefined,
+    fallbackReason: FALLBACK_REASONS.includes(plan.fallbackReason as FallbackReason)
+      ? (plan.fallbackReason as FallbackReason)
+      : undefined,
     amendedAt: typeof plan.amendedAt === 'number' ? plan.amendedAt : undefined,
     revealShownAt: typeof plan.revealShownAt === 'number' ? plan.revealShownAt : undefined,
     state,

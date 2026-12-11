@@ -20,7 +20,7 @@ import { Rise } from '../src/components/motion';
 import { Dock, Screen } from '../src/components/Shell';
 import { Text } from '../src/components/Text';
 import { beforeWakeTime, currentPlan, lastOpenDate } from '../src/domain/selectors';
-import { dungeonGateLine } from '../src/domain/lines';
+import { dungeonGateLine, fallbackLine } from '../src/domain/lines';
 import { dateKey, formatTimeOfDay, questTimerLabel } from '../src/engine/timers';
 import { targetUnit } from '../src/engine/copy';
 import { dungeonBroken, dungeonWaitReason, isFloorLocked, bossFloorId } from '../src/engine/world';
@@ -132,9 +132,7 @@ export default function TodayScreen(): React.ReactElement {
           // design.md 16.11 — say what happened and what is being done about
           // it. No placeholder tone, no apology.
           <Text variant="caption" color={colors['text-2']}>
-            {providerReady(provider)
-              ? "Couldn't plan the day. Using a lighter version."
-              : 'No model set up. A starter day runs today.'}
+            {fallbackLine(plan, providerReady(provider))}
           </Text>
         ) : null}
 

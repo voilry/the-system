@@ -32,6 +32,7 @@ import { useAppForeground } from '../src/hooks/useAppForeground';
 import { useSignalSync } from '../src/hooks/useSignalSync';
 import { MODE_CHOICES, PERSONA_CHOICES, settingsSummary } from '../src/domain/settings';
 import { recordGroups } from '../src/domain/profile';
+import { modelUsage } from '../src/domain/usage';
 import { leaveScreen } from '../src/services/navigation';
 import { exactAlarmGranted, requestExactAlarmPermission } from '../src/services/notifications';
 import { isAutoRunRegistered, setAutoRun } from '../src/services/scheduler';
@@ -61,6 +62,10 @@ export default function SettingsScreen(): React.ReactElement {
   const [revealOpen, setRevealOpen] = useState(false);
   const [goalsOpen, setGoalsOpen] = useState(false);
   const [overrideOpen, setOverrideOpen] = useState(false);
+  // What the model calls have cost. plan.md 16.2 — the promise that a night
+  // lands around cents a month is a number, so the number is on the screen.
+  const [usageOpen, setUsageOpen] = useState(false);
+  const usage = modelUsage(state, new Date());
   const [apiKey, setApiKey] = useState(provider.apiKey);
   const [baseUrl, setBaseUrl] = useState(provider.baseUrl);
   const [model, setModel] = useState(provider.model);
@@ -376,6 +381,11 @@ export default function SettingsScreen(): React.ReactElement {
           <Text variant="caption" color={colors['text-3']}>
             Planner
           </Text>
+          <Row
+            label="Model usage"
+            value={usage.value}
+            onPress={() => setUsageOpen(true)}
+          />
           <Input
             label="Endpoint"
             value={baseUrl}
@@ -473,6 +483,31 @@ export default function SettingsScreen(): React.ReactElement {
         visible={providerNote !== undefined}
         onGone={() => setProviderNote(undefined)}
       />
+
+      {/* What the calls cost, and what is left. A budget the user
+          cannot see is a budget the user cannot trust. */}
+      <Sheet
+        visible={usageOpen}
+        onClose={() => setUsageOpen(false)}
+        title="Model usage"
+        scroll
+      >
+        {usage.lines.map((line) => (
+          <View key={line.label} style={styles.usageRow}>
+            <Text variant="body" color={colors['text-2']}>
+              {line.label}
+            </Text>
+            <Text variant="body" color={colors['text-1']}>
+              {line.value}
+            </Text>
+          </View>
+        ))}
+        <View style={styles.sheetSpacer} />
+        <Text variant="caption" color={colors['text-3']}>
+          {usage.note}
+        </Text>
+        <View style={styles.sheetSpacer} />
+      </Sheet>
 
       <Sheet visible={letterOpen} onClose={() => setLetterOpen(false)} title="Letter">
         <Input label="Who are you?" value={letter} onChangeText={setLetter} variant="letter" />
@@ -866,6 +901,17 @@ const styles = StyleSheet.create({
   },
   sheetSpacer: {
     height: spacing.x4,
+  },
+  usageRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.x4,
+    minHeight: sizes.secondaryHeight,
+    paddingHorizontal: spacing.x4,
+    paddingVertical: spacing.x3,
+    backgroundColor: colors['surface-1'],
+    borderRadius: radii['r-md'],
   },
   recordGroup: {
     gap: spacing.x2,

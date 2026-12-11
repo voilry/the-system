@@ -174,10 +174,31 @@ export function nightlyPlanningPrompt(options: {
     : multi
       ? `Write the plans for ${dates.join(' and ')}.`
       : `Write tomorrow's plan for ${options.date}.`;
+  /**
+   * The shape of the answer.
+   *
+   * The shape is taught once, even when the answer holds two days. It used
+   * to be taught twice — the whole template, once per date — and the second
+   * copy was the same two thousand tokens with a different date in it. The
+   * days differ in their date and nothing else, so the dates are listed and
+   * the shape is written once.
+   */
   const outputShape = multi
-    ? `One JSON object with a "plans" array, one plan per date, in the order ${dates.join(', ')}.\nNo prose. No markdown fence.\n\n{\n  "plans": [\n${dates
-        .map((date) => indent(planTemplate(date, verification), 4))
-        .join(',\n')}\n  ]\n}`
+    ? `One JSON object with a "plans" array, one plan per date, in the order ${dates.join(', ')}.
+No prose. No markdown fence.
+
+Every plan in the array has this shape, with "date" set to the date of that plan:
+
+${planTemplate('the date of that plan', verification)}
+
+So:
+
+{
+  "plans": [
+    { the shape above, with "date": "${dates[0]}" },
+    { the shape above, with "date": "${dates[1] ?? dates[0]}" }
+  ]
+}`
     : `One JSON object matching the plan schema. No prose. No markdown fence.\n\n${planTemplate(options.date, verification)}`;
   return `${heading}
 
@@ -529,14 +550,6 @@ function planTemplate(date: string, verification: string[]): string {
 }
 
 /** Indent every line of a block, for the two-day answer. */
-function indent(block: string, spaces: number): string {
-  const pad = ' '.repeat(spaces);
-  return block
-    .split('\n')
-    .map((line) => `${pad}${line}`)
-    .join('\n');
-}
-
 /** Minutes after midnight, as a clock the model can read. */
 function clockLabel(minutes: number): string {
   const hours = Math.floor(minutes / 60);

@@ -42,6 +42,37 @@ export function dayShapeLine(plan: Plan): string {
 }
 
 /**
+ * Why the day is a fallback, in one line.
+ *
+ * design.md 16.11 — say what happened and what is being done about it. No
+ * placeholder tone, no apology.
+ *
+ * The three reasons are the three ways a night fails, and they are different
+ * facts: a model that could not be reached, an answer that did not fit the
+ * day, and a budget that would not pay for the call. A user who knows which
+ * one it was can do something about it — wait for the month to turn over, or
+ * change the endpoint, or do nothing at all.
+ *
+ * A day that is not a fallback has no line.
+ */
+export function fallbackLine(plan: Plan, modelReady: boolean): string | undefined {
+  if (!plan.fallback) return undefined;
+  if (!modelReady) return 'No model set up. A starter day runs today.';
+  if (plan.fallbackReason === 'budget') {
+    return "The model's budget is spent. Using a lighter version.";
+  }
+  if (plan.fallbackReason === 'unreachable') {
+    return "Couldn't reach the model. Using a lighter version.";
+  }
+  if (plan.fallbackReason === 'invalid') {
+    return "Couldn't plan the day. Using a lighter version.";
+  }
+  // The night worked and this day was not in it: the model wrote the other
+  // day of a two-day answer and left this one out.
+  return 'The System did not write this day. A starter day runs today.';
+}
+
+/**
  * The line that opens an interrupt, when the plan did not write one.
  *
  * The line names what actually happened. A completion is called a floor when

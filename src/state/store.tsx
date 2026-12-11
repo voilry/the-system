@@ -81,6 +81,7 @@ import { countNoun } from '../engine/copy';
 import { plansForWindow, replaceWaitingPlan, stagePlans } from '../engine/planBook';
 import { answerLabel } from '../engine/questions';
 import { dateKey, daysBetween } from '../engine/timers';
+import { recordTokenSpend } from '../engine/tokens';
 import { staleOpenDate, planWaits } from '../domain/selectors';
 import { answerVerb, dayCanClose, overrideVerb } from '../domain/verbs';
 import { canRequestPlan, canRequestReplan, planWindow } from '../domain/planning';
@@ -682,7 +683,14 @@ export function StoreProvider({
           // the files it needs, and only as much of them as the week can
           // carry. The whole brain went out before, raw archive included.
           memory: reviewMemory(memoryRef.current),
+          // The clock, so the token budget knows which day it is spending.
+          now: now(),
         });
+        // plan.md 14.3 — the token budget. What the review cost is
+        // written down, exactly as the night's spend is.
+        if (result.spent && result.spent.totalTokens > 0) {
+          update((previous) => recordTokenSpend(previous, result.spent!, new Date(now())));
+        }
         if (result.ok && result.output) {
           const output = result.output;
           // plan.md 14.4 — a class change is a gated act. The gate is asked
@@ -771,6 +779,8 @@ export function StoreProvider({
             // the model has to guess at.
             ...(reason.trim().length > 0 ? { rewriteReason: reason.trim() } : {}),
             memory: { files: memoryRef.current },
+            // The clock, so the token budget knows which day it is spending.
+            now: now(),
           });
           if (!result.plan) return;
           update((previous) => {
@@ -848,6 +858,8 @@ export function StoreProvider({
             daysMissed,
             digest: current.history[current.history.length - 1],
             memory: { files: memoryRef.current },
+            // The clock, so the token budget knows which day it is spending.
+            now: now(),
             // The override belongs to the day it was set on. It lasts until
             // that day closes, so it shapes the day the user is living and
             // not the day after it.
@@ -855,6 +867,13 @@ export function StoreProvider({
             ...(current.planNotes && current.planNotes.length > 0 ? { notes: current.planNotes } : {}),
           });
           setLastPlanResult(result);
+
+          // plan.md 14.3 — the token budget. What the call cost is written
+          // down, so the night, the month and the Settings screen read the
+          // same number and the next night knows what it has left.
+          if (result.spent && result.spent.totalTokens > 0) {
+            update((previous) => recordTokenSpend(previous, result.spent!, new Date(now())));
+          }
 
           // A cancelled call is not a failed plan. The day is left exactly as
           // it is: no starter plan, no fallback, nothing written over what
@@ -879,6 +898,10 @@ export function StoreProvider({
             // that day closes, so it shapes the day the user is living and
             // not the day after it.
             override ? { date, value: override } : undefined,
+            // The day the model did not write says why it was not written.
+            // The planner is the one that knows which of the three failures
+            // it was, so it says so and the day carries it.
+            result.reason,
           );
 
           // The plan for the day that was asked for is the one that goes
@@ -961,6 +984,8 @@ export function StoreProvider({
               persona: current.profile.persona,
               mode: current.profile.mode,
               rank: current.economy.rank,
+              // The provider threw. The day says what happened.
+              fallbackReason: 'unreachable',
               // The override belongs to the day it was set on: the day after
               // it is a normal day, even when the model is not there to
               // write one.
@@ -1224,7 +1249,14 @@ export function StoreProvider({
           const result = await runAwakening({
             state: current,
             settings: providerRef.current,
+            // The clock, so the token budget knows which day it is spending.
+            now: now(),
           });
+          // plan.md 14.3 — the token budget. The distillation is a call like
+          // any other, and it is written down like any other.
+          if (result.spent && result.spent.totalTokens > 0) {
+            update((previous) => recordTokenSpend(previous, result.spent!, new Date(now())));
+          }
           if (!result.ok || !result.output) return;
           const output = result.output;
           update((previous) => applyAwakening(previous, output, now()));

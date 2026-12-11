@@ -13,7 +13,15 @@
 import { TIMER_BOUNDS } from './budgets';
 import { STARTER_GATE_POOL } from './gatePool';
 import { overrideRules } from './overrides';
-import type { PersonaId, Plan, Quest, Rank, ReplyLineSet, UserOverride } from './types';
+import type {
+  FallbackReason,
+  PersonaId,
+  Plan,
+  Quest,
+  Rank,
+  ReplyLineSet,
+  UserOverride,
+} from './types';
 
 const PERSONA_LINES: Record<PersonaId, ReplyLineSet> = {
   system: {
@@ -126,6 +134,15 @@ export interface StarterPlanInput {
    * day from the local content as well, not only from the model.
    */
   override?: UserOverride;
+  /**
+   * Why the day is a fallback.
+   *
+   * The starter day is the day the app runs when the model could not write
+   * one. The reason is carried so the screen can say which of the three
+   * failures it was: the model was unreachable, the answer did not fit, or
+   * the budget would not pay for the call.
+   */
+  fallbackReason?: FallbackReason;
 }
 
 /**
@@ -308,6 +325,7 @@ export function buildStarterPlan(input: StarterPlanInput): Plan {
     predictions: { dayCompletion: 0.75 },
     // plan.md 18 — pre-generated content. The day says what it is.
     fallback: true,
+    ...(input.fallbackReason ? { fallbackReason: input.fallbackReason } : {}),
     state: 'validated',
   };
 

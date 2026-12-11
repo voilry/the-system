@@ -733,6 +733,19 @@ the history survives context loss.*
 | B-717 | plugins/withSystemNative | Two owners for the minifier, and the one that won turned it off | Fixed |
 | B-718 | plugins/withSystemNative | R8 would have renamed the bridge out of the module registry | Fixed |
 | B-719 | plugins/withSystemNative | The JavaScript bundle was not minified in the release build | Fixed |
+| B-720 | engine/tokens | The night had no token budget: nothing counted what the calls cost | Fixed |
+| B-721 | ai/planner | The prompt grew with the world: the sets and the reading were sent in full | Fixed |
+| B-722 | ai/prompts/tasks | The two-day answer taught its shape twice | Fixed |
+| B-723 | ai/planner | The retry asked for a fix and paid for the whole world again | Fixed |
+| B-724 | engine/budgets | The first call of a night was refused by the budget's own ceiling | Fixed |
+| B-725 | app/settings | The budget was invisible: the user could not see what the calls cost | Fixed |
+| B-726 | engine/tokens | A provider that reports no usage was free forever | Fixed |
+| B-727 | services/scheduler | The night that ran in the background cost nothing against the budget | Fixed |
+| B-728 | services/scheduler | The background worker's notes were written on a stale world and thrown away | Fixed |
+| B-729 | state/store | The distillation's spend was never written down | Fixed |
+| B-730 | domain/lines | The day said the same thing whatever had gone wrong | Fixed |
+| B-731 | engine/world | The world kept every answer the user had ever given | Fixed |
+| B-732 | ai/planner | The snapshot said the time of the machine, not the time of the world | Fixed |
 
 ---
 
@@ -17781,3 +17794,295 @@ wrote carried the flag.
 stands as a reading of the build — React Native asks the bundler not to
 minify when Hermes is on, and nobody had looked at what that meant — but the
 decision was to leave the bundle as the bundler writes it.
+
+## B-720 — The night had no token budget: nothing counted what the calls cost
+
+**File:** `src/engine/tokens.ts` (new), `src/engine/budgets.ts`, `src/ai/planner.ts`, `src/ai/awakening.ts`, `src/state/store.tsx`, `src/state/persistence.ts`
+**Status:** Fixed
+
+**Symptom.** Every night wrote a plan with a strong model, and nothing
+measured what that night cost. The prompt carried more of the world every
+month — more sets, more reading, more codex — so the same day cost more to
+write in December than in January, and the owner had no number to look at.
+plan.md 14.3 lists "a token budget" among the world's budgets, and 16.2 makes
+a promise about money ("around cents per month") that no code was keeping.
+
+**Root cause.** The budget was never written. The engine had budgets for the
+day's effort, the market and the gate, and none for the model.
+
+**Fix.** The budget is code's, in `src/engine/budgets.ts`:
+
+```ts
+export const TOKEN_BUDGET = {
+  perCall: 14_000,
+  perNight: 24_000,
+  perMonth: 600_000,
+  callsPerNight: 6,
+} as const;
+```
+
+The ledger lives in the world (`WorldState.tokens?`), so it survives a
+restart: a budget that forgets what it spent when the app is closed is not a
+budget. Every call is asked before it is made — the nightly plan, the weekly
+review and the distillation — and the answer that comes back is counted on
+the ledger. A call that does not fit is not made; the day falls back to the
+plan it already has and says why.
+
+The estimate is a character count divided by four (`CHARS_PER_TOKEN`), which
+errs on the generous side, which is the side a ceiling wants.
+
+**Verification.** `tests/tokenBudget.test.ts` (31 tests) — the estimate, the
+day and month rollover, the four refusals, the recording of a spend, and a
+full night measured against the ceiling.
+
+## B-721 — The prompt grew with the world: the sets and the reading were sent in full
+
+**File:** `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** The nightly prompt carried every set the world had invented and
+every line of the reading the model had written. A user with three months of
+history sent a bigger request every night, for the same day. The request cost
+grew while the answer stayed the same size.
+
+**Root cause.** Two lists in the prompt had no cap. The codex had one
+(`CODEX_PROMPT_ENTRIES = 12`) and the stats had one
+(`PLAN_LIMITS.maxStats = 12`); the sets and the reading did not.
+
+**Fix.** `setsForPrompt()` carries at most `SET_PROMPT_ENTRIES = 12` sets
+in full — the unfinished ones first, because those are the ones a night can
+still work on — and names the rest, so the model cannot rename a set it was
+not shown. `profileForModel()` carries at most `READING_PROMPT_LINES = 8`
+lines of each reading group.
+
+The bug in `setsForPrompt()` was the one the codebase had already met once:
+`slice(-0)` is `slice(0)`, so a list with no room left came back whole. The
+room is worked out before the slice now.
+
+**Verification.** `tests/tokenBudget.test.ts` — the sets that still matter are
+carried in full, the names of the rest are carried, and the reading carries
+eight lines and no more.
+
+## B-722 — The two-day answer taught its shape twice
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** A two-day request taught the whole plan template twice — once
+per date — and the two copies differed by a date in a string. The second copy
+was about two thousand tokens of the same words.
+
+**Root cause.** The output shape was built by mapping the template over the
+dates.
+
+**Fix.** The shape is taught once. The days are listed, and the two plans are
+shown as the shape with their own dates. The prompt for two days is now the
+same size as the prompt for one: 17,096 characters for one day and 17,461 for
+two, where it used to be 25,919.
+
+**Verification.** `tests/tokenBudget.test.ts` — the two-day prompt is under
+one and a half times the one-day prompt and names both dates.
+
+## B-723 — The retry asked for a fix and paid for the whole world again
+
+**File:** `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** The retry answers "these are the errors in the plan you just
+wrote". None of the errors are about the memory map or the collection, and
+the retry carried all of it anyway: the map, the retrieved notes, the
+handoff, the similar days, the identity votes, the codex and the sets. A
+rejected plan cost nearly twice a good one.
+
+**Root cause.** The retry was the same prompt with the errors appended.
+
+**Fix.** `buildPlanningUserPrompt(parts, { retry: true })` builds the shorter
+message. The retry keeps the snapshot, the digest, the tags, the profile, the
+stats, the answers, the notes and the task — the things the errors can be
+about — and drops the map, the retrieved notes, the handoff, the similar
+days, the identity votes, the codex and the sets.
+
+**Verification.** `tests/tokenBudget.test.ts` — the retry carries no map and
+is shorter than the first attempt.
+
+## B-724 — The first call of a night was refused by the budget's own ceiling
+
+**File:** `src/engine/budgets.ts`, `src/engine/tokens.ts`
+**Status:** Fixed
+
+**Symptom.** The budget was introduced with a ceiling of 8,000 tokens for one
+call, and the request the app actually makes is bigger than that: the frozen
+prompt is about 1,460 tokens and the plan template about 4,300, and the rest
+of the night — the map, the digest, the profile, the stats, the sets — makes
+about 11,200 in all. Every night was refused by its own budget, and the app
+would have run the starter plan forever.
+
+**Root cause.** The ceiling was a guess, and the estimate did not count the
+answer. A ceiling that ignores the answer is a ceiling on something else.
+
+**Fix.** The request is measured, not guessed: the frozen prompt, the user
+message and the most the answer may be (`settings.maxTokens`, 4,096) are
+counted together. The ceiling is 14,000 — room for a full day and a refusal
+for a prompt that has grown into a wall. The month is 600,000, which holds a
+month of nights, four reviews and the retries that come with them.
+
+**Verification.** `tests/tokenBudget.test.ts` — a full night, with the
+largest world the app can have, is measured and has to fit inside the
+ceiling. The test fails if the prompt grows past it.
+
+## B-725 — The budget was invisible: the user could not see what the calls cost
+
+**File:** `src/domain/usage.ts` (new), `app/settings.tsx`
+**Status:** Fixed
+
+**Symptom.** The budget existed and the app obeyed it, and the user had no way
+to know what it had spent. A month of model calls is a bill, and the first
+the owner heard of it would be the provider's invoice.
+
+**Root cause.** The ledger was written for code and shown to nobody.
+
+**Fix.** Settings has a "Model usage" row, and a sheet behind it with the
+day's spend, the month's spend, the calls, what is left tonight and what is
+left this month, and the three ceilings. The numbers are written by
+`src/domain/usage.ts` — figures, with the noun in agreement, and a
+thousands separator — so the view has no arithmetic in it and the wording can
+be asked about.
+
+**Verification.** `tests/tokenBudget.test.ts` — the figures, the "nothing
+yet" case and the day's spend.
+
+## B-726 — A provider that reports no usage was free forever
+
+**File:** `src/engine/tokens.ts`, `src/ai/planner.ts`, `src/ai/awakening.ts`
+**Status:** Fixed
+
+**Symptom.** The ledger counted what the provider reported in its usage
+field. A local server, a proxy, or any endpoint that leaves the field out
+reports nothing, so every call cost zero and the budget never ran out.
+
+**Root cause.** The provider's report was the only source.
+
+**Fix.** `spendOf(usage, fallbackTotal)` in the engine counts the provider's
+number when it has one and the estimate when it does not. A call that costs
+nothing in the ledger would let a night spend without end.
+
+**Verification.** `tests/tokenBudget.test.ts` — a call with a report and a
+call without one.
+
+## B-727 — The night that ran in the background cost nothing against the budget
+
+**File:** `src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** The auto-run worker asks the planner for the next day and writes
+the answer down. What that call cost was never recorded: the ledger only
+learned about the calls the app made while it was open. A user who never
+opens the app had a budget that never moved.
+
+**Root cause.** The worker writes the world directly, and the spend was
+recorded by the store, which the worker does not have.
+
+**Fix.** The worker holds the spend and writes it on the world it reads again
+after the call — the same world the app and the worker agree on.
+
+**Verification.** `tests/scheduler.test.ts` — the worker's night is on the
+ledger.
+
+## B-728 — The background worker's notes were written on a stale world and thrown away
+
+**File:** `src/services/scheduler.ts`
+**Status:** Fixed
+
+**Symptom.** The notes of a plan are what the app says about the model's
+answer; the next night reads them. The worker wrote them on the copy of the
+world it started with, and then replaced that copy with the world it read
+again after the call. The notes were gone before the worker saved anything.
+
+**Root cause.** The worker reads the world again after the model call, because
+the app may have written it in the meantime. The notes were written before
+that read.
+
+**Fix.** The notes are held and written on the fresh world, next to the
+spend.
+
+**Verification.** `tests/scheduler.test.ts` — the notes of the plan the
+worker wrote are on the world it saved.
+
+## B-729 — The distillation's spend was never written down
+
+**File:** `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The Awakening — the first call a user ever sees the cost of —
+was checked against the budget but its spend was never recorded. The budget
+was checked against a ledger that did not know about it.
+
+**Root cause.** The store recorded the night's spend and the review's, and
+the distillation was added later without the same line.
+
+**Fix.** The distillation is recorded like the other two.
+
+**Verification.** The store's own path; the call itself is covered by
+`tests/awakeningModel.test.ts`.
+
+## B-730 — The day said the same thing whatever had gone wrong
+
+**File:** `src/domain/lines.ts`, `src/engine/types.ts`, `app/today.tsx`
+**Status:** Fixed
+
+**Symptom.** A day that fell back said "Couldn't plan the day. Using a lighter
+version." Whether the model could not be reached, the answer did not fit, or
+the budget would not pay for the call, the line was the same. A user who
+knows which of the three it was can do something about it: wait for the month
+to turn over, change the endpoint, or do nothing at all.
+
+**Root cause.** The plan carried a boolean (`fallback`) and no reason.
+
+**Fix.** `Plan.fallbackReason` carries one of three reasons —
+`unreachable`, `invalid`, `budget` — and `fallbackLine()` writes the
+line. The planner is the one that knows which of the three it was, so it
+says so on the result (`PlannerResult.reason`), and the store and the
+background worker carry it onto the starter day that fills the gap. A day
+the model simply did not write — the other day of a two-day answer — says
+that instead, because "couldn't plan the day" would be a lie: the night
+worked.
+
+**Verification.** `tests/tokenBudget.test.ts` — the three lines, the line for
+the day the model did not write, the day that is not a fallback and has no
+line, and the planner's own reason on each of the three failures.
+
+## B-731 — The world kept every answer the user had ever given
+
+**File:** `src/engine/world.ts`, `src/engine/budgets.ts`
+**Status:** Fixed
+
+**Symptom.** Every answer to a question card was appended to
+`world.questionAnswers` and kept there for good. The world is saved and
+parsed on every change, and the prompt reads only the last few answers and
+the review reads the week's. The words are filed in the memory.
+
+**Root cause.** The world's copy of the answers had no bound, the way the
+history and the closed plans do.
+
+**Fix.** `QUESTION_ANSWER_LIMIT = 200` answered cards are kept. The memory
+still holds the user's own words.
+
+**Verification.** `tests/tokenBudget.test.ts` — the world keeps a working
+set, and the oldest answer falls off the end.
+
+## B-732 — The snapshot said the time of the machine, not the time of the world
+
+**File:** `src/ai/planner.ts`
+**Status:** Fixed
+
+**Symptom.** The prompt's state snapshot said `new Date().toISOString()`,
+while the budget and the ledger were judged by the clock the caller gave.
+The same call could therefore say one date and be judged against another.
+
+**Root cause.** The clock was read at the moment the snapshot was built, and
+a second clock was read later for the ledger.
+
+**Fix.** One clock, read once, used by the snapshot, the ledger and the
+budget.
+
+**Verification.** `tests/tokenBudget.test.ts` and `tests/planner.test.ts`.

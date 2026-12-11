@@ -223,6 +223,31 @@ function migrateMarketStock(value: unknown): WorldState['marketStock'] {
   });
 }
 
+/**
+ * The token ledger, read back from the world.
+ *
+ * The ledger is the app's own record of what the model calls cost, so it is
+ * read as carefully as the purse. A number that is not a number is zero, a
+ * negative number is zero, and a ledger with no date is no ledger: the day
+ * and the month counters are only meaningful against the day they belong to.
+ */
+function migrateTokens(value: unknown): WorldState['tokens'] {
+  const record = asRecord(value);
+  const date = typeof record.date === 'string' ? record.date : '';
+  const month = typeof record.month === 'string' ? record.month : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined;
+  if (!/^\d{4}-\d{2}$/.test(month)) return undefined;
+  const count = (raw: unknown): number =>
+    typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
+  return {
+    date,
+    month,
+    dayTokens: count(record.dayTokens),
+    monthTokens: count(record.monthTokens),
+    calls: count(record.calls),
+  };
+}
+
 /** Forward compatibility: fill in anything a newer version added. */
 export function migrate(world: WorldState): WorldState {
   const base = createWorld();
@@ -373,6 +398,9 @@ export function migrate(world: WorldState): WorldState {
     // The last closed plan is a plan too. It is the raw material of the
     // scaled-down fallback, and it is read the same way.
     lastPlan: migratePlan(world.lastPlan, 'closed') ?? undefined,
+    // The token ledger. A world saved before the budget existed has none,
+    // and the first night after the update starts a fresh budget.
+    tokens: migrateTokens(world.tokens),
   };
   // The active day points at a plan in the book. If that plan could not be
   // repaired it is not in the book any more, and the pointer would send the

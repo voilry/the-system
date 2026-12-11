@@ -96,6 +96,17 @@ export const PERSONA_IDS = ['system', 'sarcastic', 'cute'] as const;
 export type PersonaId = (typeof PERSONA_IDS)[number];
 export type Rank = 'E' | 'D' | 'C' | 'B' | 'A' | 'S';
 
+/**
+ * Why a day is a fallback.
+ *
+ * The three reasons are the three ways a night fails. The day carries the
+ * reason so the screen can say what happened: "the model could not be
+ * reached" and "the budget was spent" are different facts, and a user who
+ * knows which one it was can do something about it.
+ */
+export const FALLBACK_REASONS = ['unreachable', 'invalid', 'budget'] as const;
+export type FallbackReason = (typeof FALLBACK_REASONS)[number];
+
 /** plan.md 8 — once Hard or No Mercy is picked it cannot be dropped for 7 days. */
 export const MODE_LOCK_DAYS = 7;
 
@@ -408,6 +419,16 @@ export interface Plan {
    * the day can say what it is instead of pretending.
    */
   fallback?: boolean;
+  /**
+   * Why the day is a fallback.
+   *
+   * The three reasons are the three ways a night fails: the model could not
+   * be reached, the answer did not fit the day, or the budget would not pay
+   * for the call. plan.md 14.3 — "When a budget is spent, tool calls fail
+   * with a clear message and the AI adapts" — so the day says which one it
+   * was, in words, and not a generic apology.
+   */
+  fallbackReason?: FallbackReason;
   /**
    * plan.md 6.4 — a mid-day wake rewrites the rest of the day. The plan
    * carries the moment it was rewritten, so the day can say that it changed.
@@ -778,4 +799,42 @@ export interface DayDigest {
   rewards: { xp: number; gold: number; keys: number };
   penalties: { xp: number; gold: number; rankDrop: boolean };
   label?: string;
+}
+
+/**
+ * What the model calls have cost.
+ *
+ * plan.md 14.3 — "a token budget" among the world's budgets, and 16.2 — the
+ * promise that a night lands "around cents per month". The ledger is what
+ * makes the promise a number instead of a hope.
+ *
+ * It lives in the world so it survives a restart: a budget that forgets what
+ * it spent when the app is closed is not a budget.
+ */
+export interface TokenLedger {
+  /** The day the day counters belong to, "YYYY-MM-DD". */
+  date: string;
+  /** The month the month counter belongs to, "YYYY-MM". */
+  month: string;
+  /** The tokens spent today, by every call. */
+  dayTokens: number;
+  /** The tokens spent this month, by every call. */
+  monthTokens: number;
+  /** The calls made today. */
+  calls: number;
+}
+
+/**
+ * What one session of calls cost.
+ *
+ * A night may make more than one call: a validation error is worth one more
+ * try. The spend is the sum of the calls, so the ledger counts what was
+ * really spent and not what one call cost.
+ */
+export interface TokenSpend {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  /** How many calls the spend was made of. */
+  calls: number;
 }

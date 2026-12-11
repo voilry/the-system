@@ -318,6 +318,54 @@ describe('the auto-run worker', () => {
     expect(lastWorld().settings.wakeTime).toBe('05:00');
   });
 
+  it('writes down what the night cost', async () => {
+    // plan.md 14.3 — the token budget. The night that runs in the background
+    // is a night like any other, and what it cost is written on the world
+    // that is saved. A budget that only counts the calls the app made is not
+    // a budget.
+    const written = validPlan({ date: TOMORROW });
+    worker.planNextDay.mockImplementation(async () => ({
+      ok: true,
+      plan: written,
+      plans: [written],
+      issues: [],
+      usedFallback: false,
+      attempts: 1,
+      spent: {
+        promptTokens: 5200,
+        completionTokens: 1800,
+        totalTokens: 7000,
+        calls: 1,
+      },
+    }));
+
+    await runWorker();
+
+    expect(lastWorld().tokens?.dayTokens).toBe(7000);
+    expect(lastWorld().tokens?.calls).toBe(1);
+  });
+
+  it('keeps the notes of the plan it wrote', async () => {
+    // The notes are what the app says about the model's answer. The next
+    // night reads them, so they have to survive the worker: they used to be
+    // written on the copy the task started with, which was thrown away when
+    // the world was read again.
+    const written = validPlan({ date: TOMORROW });
+    worker.planNextDay.mockImplementation(async () => ({
+      ok: true,
+      plan: written,
+      plans: [written],
+      issues: [],
+      notes: ['The focus line was too long.'],
+      usedFallback: false,
+      attempts: 1,
+    }));
+
+    await runWorker();
+
+    expect(lastWorld().planNotes).toEqual(['The focus line was too long.']);
+  });
+
   it('is the task the app registers', () => {
     expect(AUTO_RUN_TASK).toBe('the-system-auto-run');
   });

@@ -23,6 +23,8 @@ import { lastOpenDate } from '../domain/selectors';
 import { clockToMinutes, dateKey, dateWindow, nextDayKey } from '../engine/timers';
 import type { Plan } from '../engine/types';
 import { closeDay, markMissedDays, profileGoals, type WorldState } from '../engine/world';
+import { recordTokenSpend } from '../engine/tokens';
+import type { FallbackReason, TokenSpend } from '../engine/types';
 import { journalDay, journalPlan } from '../memory/journal';
 import type { MemoryFile } from '../memory/files';
 import { loadProviderSettings, loadWorld, saveWorld } from '../state/persistence';
@@ -123,6 +125,14 @@ try {
         // plan.md 6.2 — one or two days per plan, according to the setting.
         const dates = dateWindow(nextDate, world.settings.planLengthDays);
 
+        // What the call cost, and what it said about the plan. Both are
+        // written on the world that is read again below, because that world
+        // is the one the app and the worker agree on.
+        let plannedSpend: TokenSpend | undefined;
+        let plannedNotes: string[] | undefined;
+        // Why the night did not write the day, when it did not.
+        let plannedReason: FallbackReason | undefined;
+
         if (providerReady(provider)) {
           try {
             const planned = await planNextDay({
@@ -139,9 +149,13 @@ try {
               // reads the world and nothing else, so the notes have to live in
               // the world for the night plan to see them.
               ...(world.planNotes && world.planNotes.length > 0 ? { notes: world.planNotes } : {}),
+              // The clock, so the token budget knows which day it is spending.
+              now,
             });
             plans = planned.plans ?? (planned.plan ? [planned.plan] : []);
-            if (planned.notes) world = { ...world, planNotes: planned.notes };
+            if (planned.spent) plannedSpend = planned.spent;
+            if (planned.notes) plannedNotes = planned.notes;
+            if (planned.reason) plannedReason = planned.reason;
           } catch {
             // The model call failed. The day that was closed stays closed:
             // the starter plan runs the next one. A planning failure never
@@ -170,19 +184,39 @@ try {
         world = fresh.bundle.world;
         memory = fresh.bundle.memory;
 
+        // plan.md 14.3 — the token budget. The spend of the night's call is
+        // written on the world that is about to be saved, so the next night
+        // knows what is left of the month.
+        if (plannedSpend && plannedSpend.totalTokens > 0) {
+          world = recordTokenSpend(world, plannedSpend, new Date(Date.now()));
+        }
+        // The notes of the plan that was written go to the next night. They
+        // are written on the fresh world: the copy this task started with is
+        // a moment old, and writing on it would throw the user's work away.
+        if (plannedNotes) world = { ...world, planNotes: plannedNotes };
+
         // The world never goes dark. Without a plan, the starter plan runs.
         //
         // The days the model did not write are filled in the same way the
         // store fills them in: the night written in the background is the
         // night the app would have written.
-        plans = plansForWindow(plans, dates, {
-          goals: profileGoals(world.profile),
-          persona: world.profile.persona,
-          mode: world.profile.mode,
-          // The starter dungeon is ranked where the user stands.
-          rank: world.economy.rank,
-        });
-
+        plans = plansForWindow(
+          plans,
+          dates,
+          {
+            goals: profileGoals(world.profile),
+            persona: world.profile.persona,
+            mode: world.profile.mode,
+            // The starter dungeon is ranked where the user stands.
+            rank: world.economy.rank,
+          },
+          // The override belongs to the day it was set on, and the worker
+          // writes the day after the one that closed.
+          undefined,
+          // The day the model did not write says why it was not written. The
+          // planner is the one that knows which of the three failures it was.
+          plannedReason,
+        );
         const [first, ...rest] = plans;
         // The plan is for tomorrow. It waits in the book for its date: the
         // day opens when the user comes back for it. Opening it the night

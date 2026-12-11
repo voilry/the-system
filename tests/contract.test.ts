@@ -120,14 +120,15 @@ export type _WakeSchemaKeysExist = Assert<
 /**
  * Every key the type names that the schema does not is a mark code owns.
  *
- * The plan's lifecycle state, the fallback flag, the moment the day was
- * amended, the mark that says the reveal has played, and the mark that says
- * a market item was bought: the app writes them and the model never does.
+ * The plan's lifecycle state, the fallback flag and the reason beside it,
+ * the moment the day was amended, the mark that says the reveal has played,
+ * and the mark that says a market item was bought: the app writes them and
+ * the model never does.
  */
 export type _PlanCodeOwnedKeys = Assert<
   SameKeys<
     Exclude<Extract<keyof Plan, string>, PlanSchemaKeys>,
-    'state' | 'fallback' | 'amendedAt' | 'revealShownAt'
+    'state' | 'fallback' | 'fallbackReason' | 'amendedAt' | 'revealShownAt'
   >
 >;
 export type _MarketCodeOwnedKeys = Assert<
