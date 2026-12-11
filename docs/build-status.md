@@ -63,7 +63,7 @@ source of release-day failures.
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries `--noUnusedLocals --noUnusedParameters`, so CI and the local machine ask the same question. |
-| Engine | `npm test` | 1482 tests, 76 files, all passing. |
+| Engine | `npm test` | 1497 tests, 77 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. **Not re-run on the current machine** — a Metro bundle is memory-hungry and this box has four gigabytes; the check belongs on GitHub. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte. |
@@ -223,6 +223,14 @@ marks that are read but not seen, the ids have a shape, every issue leaves on
 one line, and a stored plan and a stored digest are cleaned on the way in. All
 of it is TypeScript, and the next prebuild produces the same native project as
 the last one.
+
+**Pass 61 did not touch the native project either.** It is the shape the model
+is asked for: the plan, the set of plans, the weekly review and the Awakening
+are four answers, and each is now built from the schema that checks it. The
+bounds of the review's free text reach the provider, the keywords a provider
+may refuse are dropped on the way out, and the rule that refuses an empty
+answer is in the prompts as well as in the schemas. All of it is TypeScript,
+and the next prebuild produces the same native project as the last one.
 
 ---
 

@@ -647,6 +647,8 @@ Rules: every stat declares the evidence that moves it. At most one new stat. A n
 
 At most 4 titles and 4 sets. A weight and a confidence run from 0 to 1.
 
+The answer carries at least one thing: a summary, a pattern, a needs map, a stat, a title, a set, a class or a handoff. An answer with nothing in it is refused.
+
 A finished set grants a title, and the title is named after the set: the completionReward is the line that title carries, one sentence about what finishing the set means for the user. It is not a description of the reward — code hands out the title itself.`;
 }
 
@@ -706,5 +708,8 @@ The profile lines are read every night. Baseline is where the user starts,
 schedule is when the day can happen, constraints are what the user cannot do,
 works are what has worked, fails are what has failed, and avoid is what the
 System must never ask for. Keep each line to one short sentence, and leave a
-line out rather than inventing it.`;
+line out rather than inventing it.
+
+The answer carries at least one thing: a profile, a needs map, a stat, a title,
+a set or a handoff. An answer with nothing in it is refused.`;
 }

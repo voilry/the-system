@@ -15,11 +15,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const client = vi.hoisted(() => ({
   completePlan: vi.fn(),
+  completeStructured: vi.fn(),
 }));
 
 vi.mock('../src/ai/client', async () => {
   const actual = await vi.importActual<typeof import('../src/ai/client')>('../src/ai/client');
-  return { ...actual, completePlan: client.completePlan };
+  return { ...actual, completePlan: client.completePlan, completeStructured: client.completeStructured };
 });
 
 import { AIError } from '../src/ai/client';
@@ -621,13 +622,13 @@ describe('planNextDay', () => {
 
 describe('the weekly review', () => {
   beforeEach(() => {
-    client.completePlan.mockReset();
+    client.completeStructured.mockReset();
   });
 
   it('says the model answered when the answer did not fit', async () => {
     // The model was reached. The review ran; the answer was wrong. The week
     // is spent.
-    client.completePlan.mockResolvedValue(answer(JSON.stringify({ nonsense: true })));
+    client.completeStructured.mockResolvedValue(answer(JSON.stringify({ nonsense: true })));
 
     const result = await runWeeklyReview({
       state: createWorld(new Date(2026, 0, 8, 7, 0).getTime()),
@@ -642,7 +643,7 @@ describe('the weekly review', () => {
   it('says the model was never reached when the call failed', async () => {
     // A dropped connection is not a review. The review stays due, so one bad
     // night does not cost the user a week of review.
-    client.completePlan.mockRejectedValue(new Error('the connection dropped'));
+    client.completeStructured.mockRejectedValue(new Error('the connection dropped'));
 
     const result = await runWeeklyReview({
       state: createWorld(new Date(2026, 0, 8, 7, 0).getTime()),

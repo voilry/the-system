@@ -15,15 +15,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const client = vi.hoisted(() => ({
   text: '{}',
   fail: false,
-  calls: [] as Array<{ settings: unknown; request: unknown }>,
+  calls: [] as Array<{ settings: unknown; request: unknown; shape: unknown }>,
 }));
 
 vi.mock('../src/ai/client', async () => {
   const actual = await vi.importActual<typeof import('../src/ai/client')>('../src/ai/client');
   return {
     ...actual,
-    completePlan: vi.fn(async (settings: unknown, request: unknown) => {
-      client.calls.push({ settings, request });
+    completeStructured: vi.fn(async (settings: unknown, request: unknown, shape: unknown) => {
+      client.calls.push({ settings, request, shape });
       if (client.fail) throw new Error('the endpoint refused the call');
       return {
         text: client.text,

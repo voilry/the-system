@@ -712,7 +712,11 @@ the history survives context loss.*
 | B-696 | memory/journal | An answer the user typed could break the file it was filed in | Fixed |
 | B-697 | engine/planBook | A save from before the app cleaned its own text came back dirty | Fixed |
 | B-698 | engine/planIds | The app's own renames could push an id past the bound | Fixed |
-| B-699 | ai/client | The review and the awakening were asked for a plan | Open |
+| B-699 | ai/client | The review and the awakening were asked for a plan | Fixed |
+| B-700 | ai/shapes | The review and the awakening lost their bounds on the way out | Fixed |
+| B-701 | ai/prompts | The model was never told that an empty answer is refused | Fixed |
+| B-702 | ai/shapes | The shapes carried keywords a provider may refuse | Fixed |
+| B-703 | ai/planner | The review's answer was handed on untyped and cast at the far end | Fixed |
 
 ---
 
@@ -17220,7 +17224,7 @@ itself are kept; `tests/planIds.test.ts` — the renames still hold.
 ## B-699 — The review and the awakening were asked for a plan
 
 **File:** `src/ai/client.ts`, `src/ai/planner.ts`, `src/ai/awakening.ts`
-**Status:** Open
+**Status:** Fixed
 
 **Symptom.** The weekly review and the awakening distillation both call
 `completePlan`, which sends the plan's JSON schema with the request. A
@@ -17233,8 +17237,101 @@ shape and checks another.
 inherited the plan's shape. The review and the awakening were written after
 the helper and reused it without noticing what it carried.
 
-**Fix.** Open. The client grows a way to send a shape of its own, the review
-and the awakening send theirs, and the shape they are checked against is the
-shape they were asked for.
+**Fix.** The client grows a second door: `completeStructured` sends a shape
+of its own, and `completePlan` is the plan's door built on top of it. The
+shapes live in `src/ai/shapes.ts`, and each is built from the schema that
+checks the answer: `plan`, `plan-set`, `weekly-review` and `awakening`. The
+review and the awakening send theirs.
 
-**Verification.** Pending.
+**Verification.** `tests/modelShape.test.ts` — each call sends the name of
+its own shape, the review's shape carries the review's fields and not the
+plan's, and the shapes are the ones the schemas own.
+
+## B-700 — The review and the awakening lost their bounds on the way out
+
+**File:** `src/ai/shapes.ts`, `src/engine/reviewSchema.ts`
+**Status:** Fixed
+
+**Symptom.** The free text of a review and of a distillation is bounded by a
+length the app enforces: a summary is at most 1,200 characters, a pattern at
+most 400. The provider was told nothing. The bounds lived in a `.transform()`
+followed by a `.pipe()`, and the input side of that shape is a plain string
+with no length on it — so the shape the provider was given said "a string"
+where the app meant "a line".
+
+**Root cause.** The shape was built from the input side of the schema. The
+input side is the side the model writes against for a field the model may
+leave out; for a field with a bound it is the side that lost the bound.
+
+**Fix.** The review's shape and the awakening's shape are built from the
+output side of their schemas, which carries the lengths, the counts and the
+ranges. The plan's shape stays on the input side: the plan has a field the
+model may leave out and the app fills in, and the output side would ask the
+model for it.
+
+**Verification.** `tests/modelShape.test.ts` — the review's shape carries
+the 1,200-character bound and the plan's carries its own.
+
+## B-701 — The model was never told that an empty answer is refused
+
+**File:** `src/ai/prompts/tasks.ts`
+**Status:** Fixed
+
+**Symptom.** Every field of a review and of a distillation is optional, and
+the schema refuses an answer that carries nothing: the week was spent and
+the world learned nothing. The model was never told. It answered with the
+shape it was asked for, and an empty object fitted it.
+
+**Root cause.** The rule was written into the schema and not into the
+prompt. The prompt is what the model reads, and a rule that lives only in
+the validator is a rule the model cannot follow.
+
+**Fix.** Both prompts carry the rule: the answer has to hold at least one
+thing, and an answer with nothing in it is refused.
+
+**Verification.** `tests/prompts.test.ts` — the review prompt and the
+awakening prompt both say it.
+
+## B-702 — The shapes carried keywords a provider may refuse
+
+**File:** `src/ai/shapes.ts`
+**Status:** Fixed
+
+**Symptom.** Every shape carried `$schema`, the URL that names the dialect,
+and `default`, a hint about a field the app fills in itself. Neither is part
+of the subset the common structured-output modes accept. A provider that
+validates the schema it was given refuses the whole call when it finds one —
+before the model is ever asked, so the night falls back to the starter plan
+and the review is written off.
+
+**Root cause.** The shapes were the schemas' own JSON, handed over as it
+came.
+
+**Fix.** The shapes are scrubbed on the way out: `$schema` and `default` are
+dropped, and the app's own defaults are applied when the answer is parsed.
+A field that happens to be *named* `default` is not the keyword, and it
+stays.
+
+**Verification.** `tests/modelShape.test.ts` — no shape carries either
+keyword, and a property named `default` survives.
+
+## B-703 — The review's answer was handed on untyped and cast at the far end
+
+**File:** `src/ai/planner.ts`, `src/ai/awakening.ts`, `src/state/store.tsx`
+**Status:** Fixed
+
+**Symptom.** The weekly review's result was typed as a bag of unknown
+fields, and the store cast it to the type the engine reads. A field the
+schema had renamed, dropped or changed its type would have been caught by
+nothing: the cast silenced the difference between the shape the app accepts
+and the shape the engine reads.
+
+**Root cause.** The review's schema was written after the result type, and
+the two were never tied together.
+
+**Fix.** The result carries `WeeklyReviewOutput`, the type the engine
+already reads, and the schema's own output is assigned to it without a
+cast. The awakening's answer is cast no more either.
+
+**Verification.** `npm run typecheck` — the schema's output and the
+engine's type are one thing, and the compiler says so.

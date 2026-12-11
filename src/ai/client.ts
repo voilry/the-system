@@ -9,8 +9,8 @@
  * call per day.
  */
 
-import { PlanSchema, PlanSetSchema } from '../engine/planSchema';
 import type { ProviderSettings } from '../domain/settings';
+import { planShape, type JsonShape } from './shapes';
 import {
   chatEndpoint,
   compat,
@@ -34,7 +34,7 @@ export interface CompletionRequest {
   system: string;
   messages: ChatMessage[];
   /** When set, the model must answer with JSON matching this schema. */
-  jsonSchema?: { name: string; schema: Record<string, unknown>; strict?: boolean };
+  jsonSchema?: JsonShape;
   maxTokens?: number;
   temperature?: number;
 }
@@ -101,23 +101,6 @@ export function providerReady(settings: ProviderSettings): boolean {
   if (settings.apiKey.trim().length > 0) return true;
   return isLocalEndpoint(settings.baseUrl);
 }
-
-const PLAN_JSON_SCHEMA = (): { name: string; schema: Record<string, unknown>; strict: boolean } => {
-  const schema = PlanSchema.toJSONSchema({
-    target: 'draft-2020-12',
-    io: 'input',
-  }) as unknown as Record<string, unknown>;
-  return { name: 'plan', schema, strict: false };
-};
-
-/** plan.md 6.2 — a plan may carry two days, so the answer is a list. */
-const PLAN_SET_JSON_SCHEMA = (): { name: string; schema: Record<string, unknown>; strict: boolean } => {
-  const schema = PlanSetSchema.toJSONSchema({
-    target: 'draft-2020-12',
-    io: 'input',
-  }) as unknown as Record<string, unknown>;
-  return { name: 'plan-set', schema, strict: false };
-};
 
 /** How long a single completion may take before it is given up on. */
 export const COMPLETION_TIMEOUT_MS = 90_000;
@@ -288,6 +271,23 @@ export async function complete(
   return { text, usage, raw: payload };
 }
 
+/**
+ * Ask the model for an answer in a shape of its own.
+ *
+ * plan.md 16.2 — the structured-output mode is used where the provider
+ * supports it. The shape belongs to the call: a plan, a weekly review and
+ * the Awakening are three different answers, and a provider that is asked
+ * for one shape answers in that shape.
+ */
+export async function completeStructured(
+  settings: ProviderSettings,
+  request: Omit<CompletionRequest, 'jsonSchema'>,
+  shape: JsonShape,
+  signal?: AbortSignal,
+): Promise<CompletionResult> {
+  return complete(settings, { ...request, jsonSchema: shape }, signal);
+}
+
 /** Ask for a plan in structured output mode. */
 export async function completePlan(
   settings: ProviderSettings,
@@ -295,8 +295,7 @@ export async function completePlan(
   signal?: AbortSignal,
   days = 1,
 ): Promise<CompletionResult> {
-  const jsonSchema = days > 1 ? PLAN_SET_JSON_SCHEMA() : PLAN_JSON_SCHEMA();
-  return complete(settings, { ...request, jsonSchema }, signal);
+  return completeStructured(settings, request, planShape(days), signal);
 }
 
 /** Pull the JSON object out of a model answer. */

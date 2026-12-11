@@ -25,7 +25,8 @@ import {
   SAFETY_FLOOR,
   STAKE_CEILINGS,
 } from '../src/engine/budgets';
-import { CONTINGENCY_EFFECT_TYPES } from '../src/engine/planSchema';
+import { CONTINGENCY_EFFECT_TYPES, PlanSchema } from '../src/engine/planSchema';
+import { AwakeningSchema, WeeklyReviewSchema } from '../src/engine/reviewSchema';
 
 const nightly = nightlyPlanningPrompt({
   date: '2026-01-02',
@@ -78,6 +79,28 @@ function templateOf(prompt: string): TemplatePlan {
   const end = prompt.indexOf('\n# ', start);
   const block = prompt.slice(start, end < 0 ? undefined : end).trim();
   return JSON.parse(block) as TemplatePlan;
+}
+
+/**
+ * The JSON a prompt shows the model.
+ *
+ * The review and the awakening write their shape out in full. The block is
+ * read as JSON so the tests can look at the fields the engine will read.
+ */
+function jsonBlockOf(prompt: string): Record<string, unknown> {
+  const start = prompt.lastIndexOf('\n{');
+  const end = prompt.lastIndexOf('}');
+  return JSON.parse(prompt.slice(start + 1, end + 1)) as Record<string, unknown>;
+}
+
+/** The fields a schema names. */
+function schemaFields(schema: {
+  toJSONSchema: (options: { target: 'draft-2020-12'; io: 'input' }) => unknown;
+}): string[] {
+  const json = schema.toJSONSchema({ target: 'draft-2020-12', io: 'input' }) as {
+    properties?: Record<string, unknown>;
+  };
+  return Object.keys(json.properties ?? {}).sort();
 }
 
 describe('the nightly prompt', () => {
@@ -334,6 +357,14 @@ describe('the plan template', () => {
     expect(() => templateOf(nightly)).not.toThrow();
   });
 
+  it('names the fields the plan schema names', () => {
+    // The prompt is what the model reads when the provider has no
+    // structured-output mode, and the schema is what the app accepts. The
+    // two have to name the same fields, or one of them is a lie.
+    const taught = Object.keys(templateOf(nightly) as unknown as Record<string, unknown>).sort();
+    expect(taught).toEqual(schemaFields(PlanSchema));
+  });
+
   it('teaches a standalone quest without a floor id', () => {
     // The template used to teach only the floor, so a standalone quest had
     // to guess what to leave out. A quest outside a dungeon that carries a
@@ -442,6 +473,17 @@ describe('the weekly review prompt', () => {
   it('teaches the target the difficulty is tuned toward', () => {
     expect(review).toContain(`The mode's target completion is ${MODE_RULES.standard.targetCompletion}`);
   });
+
+  it('names the fields the review schema names', () => {
+    const taught = Object.keys(jsonBlockOf(review)).sort();
+    expect(taught).toEqual(schemaFields(WeeklyReviewSchema));
+  });
+
+  it('says that an answer with nothing in it is refused', () => {
+    // The schema refuses an empty review, and the model was never told.
+    expect(review).toContain('The answer carries at least one thing');
+    expect(review).toContain('An answer with nothing in it is refused.');
+  });
 });
 
 describe('the awakening prompt', () => {
@@ -485,5 +527,16 @@ describe('the awakening prompt', () => {
 
   it('teaches the caps the distillation answers inside', () => {
     expect(awakening).toContain('At most 4 titles and 4 sets.');
+  });
+
+  it('names the fields the awakening schema names', () => {
+    const taught = Object.keys(jsonBlockOf(awakening)).sort();
+    expect(taught).toEqual(schemaFields(AwakeningSchema));
+  });
+
+  it('says that an answer with nothing in it is refused', () => {
+    // The schema refuses an empty distillation, and the model was never told.
+    expect(awakening).toContain('The answer carries at least one thing');
+    expect(awakening).toContain('An answer with nothing in it is refused.');
   });
 });

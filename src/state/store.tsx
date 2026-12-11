@@ -28,7 +28,7 @@ import { AppState } from 'react-native';
 import type { ProviderSettings } from '../domain/settings';
 import { AIError, providerReady } from '../ai/client';
 import { planNextDay, runWeeklyReview, type PlannerResult } from '../ai/planner';
-import type { DebriefInput, Plan, Rank, WeeklyReviewOutput } from '../engine/types';
+import type { DebriefInput, Plan, Rank } from '../engine/types';
 import type { Rng } from '../engine/economy';
 import { rankIndex } from '../engine/economy';
 import { DAY_BUDGET_LIMITS, type LiveBudget } from '../engine/budgets';
@@ -672,7 +672,7 @@ export function StoreProvider({
           memory: memoryRef.current.map((file) => ({ path: file.path, body: file.body })),
         });
         if (result.ok && result.output) {
-          const output = result.output as unknown as WeeklyReviewOutput;
+          const output = result.output;
           // plan.md 14.4 — a class change is a gated act. The gate is asked
           // before the review is applied, so a refusal is a signal the app
           // records and the user can see in the event log.

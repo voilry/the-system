@@ -17,7 +17,8 @@
 import type { AwakeningOutput } from '../engine/types';
 import { AwakeningSchema } from '../engine/reviewSchema';
 import type { WorldState } from '../engine/world';
-import { completePlan, extractJson, type CompletionResult } from './client';
+import { completeStructured, extractJson, type CompletionResult } from './client';
+import { awakeningShape } from './shapes';
 import type { ProviderSettings } from '../domain/settings';
 import { systemPromptFor } from './prompts/frozen';
 import { awakeningPrompt } from './prompts/tasks';
@@ -63,9 +64,13 @@ export async function runAwakening(input: {
   });
 
   try {
-    const completion = await completePlan(
+    // The distillation is not a plan. It is asked for in its own shape, so a
+    // provider that follows the schema answers with a profile and not with
+    // dungeons.
+    const completion = await completeStructured(
       settings,
       { system, messages: [{ role: 'user', content: user }] },
+      awakeningShape(),
       input.signal,
     );
     const parsed = extractJson(completion.text);
@@ -83,7 +88,7 @@ export async function runAwakening(input: {
     }
     return {
       ok: true,
-      output: checked.data as AwakeningOutput,
+      output: checked.data,
       usage: completion.usage,
     };
   } catch (error) {

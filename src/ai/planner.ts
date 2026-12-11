@@ -11,7 +11,7 @@
  * the world never goes dark.
  */
 
-import type { DayDigest, Plan, UsageDigest, UserOverride } from '../engine/types';
+import type { DayDigest, Plan, UsageDigest, UserOverride, WeeklyReviewOutput } from '../engine/types';
 import { calibrate } from '../engine/calibration';
 import { USAGE_SIGNAL_RULES, PLAN_LIMITS } from '../engine/budgets';
 import { countNoun } from '../engine/copy';
@@ -24,7 +24,8 @@ import { generateMap, renderSnapshot } from '../memory/map';
 import { MemorySearch, type MemorySnippet } from '../memory/search';
 import type { MemoryFile } from '../memory/files';
 import { recentAnswers } from '../engine/questions';
-import { AIError, completePlan, extractJson, type CompletionResult } from './client';
+import { AIError, completePlan, completeStructured, extractJson, type CompletionResult } from './client';
+import { weeklyReviewShape } from './shapes';
 import type { ProviderSettings } from '../domain/settings';
 import { isTransientStatus } from './providerCompat';
 import { systemPromptFor } from './prompts/frozen';
@@ -907,7 +908,15 @@ export async function planNextDay(input: PlannerInput): Promise<PlannerResult> {
 
 export interface WeeklyReviewResult {
   ok: boolean;
-  output?: Record<string, unknown>;
+  /**
+   * What the review handed back.
+   *
+   * The shape is the one the schema owns, so the answer the app accepts and
+   * the type the engine reads are the same thing. The review used to be
+   * handed on as an untyped bag of fields and cast at the far end, which
+   * hid every difference between the two.
+   */
+  output?: WeeklyReviewOutput;
   error?: string;
   /**
    * The model answered.
@@ -953,9 +962,13 @@ export async function runWeeklyReview(input: {
   });
 
   try {
-    const completion = await completePlan(
+    // The review is not a plan. It is asked for in its own shape, so a
+    // provider that follows the schema answers with a review and not with
+    // dungeons.
+    const completion = await completeStructured(
       input.settings,
       { system, messages: [{ role: 'user', content: user }] },
+      weeklyReviewShape(),
       input.signal,
     );
     const parsed = extractJson(completion.text);
@@ -975,7 +988,7 @@ export async function runWeeklyReview(input: {
     }
     return {
       ok: true,
-      output: checked.data as unknown as Record<string, unknown>,
+      output: checked.data,
       reached: true,
       dates: digests.map((digest) => digest.date),
     };
