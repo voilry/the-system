@@ -17,8 +17,9 @@
  * is run.
  */
 
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -335,6 +336,142 @@ describe('rule seven: the plugin asks for what the bridge needs', () => {
     expect(contents).toContain('kotlinx-coroutines-android');
     // Nothing is minified.
     expect(contents).not.toMatch(/^\s*extraPackagerArgs\s*=/m);
+  });
+});
+
+/**
+ * The workshop build.
+ *
+ * The dev build is the Expo development build: the launcher and the dev
+ * menu, and the JavaScript served from the computer. It is a different app
+ * from the one the user lives in, so it must not be able to replace it —
+ * and it must not be able to write over the history the release app has.
+ * The suffix gives it its own id, its own data and its own permissions, so
+ * the two sit on the phone side by side.
+ */
+describe('rule nine: the workshop build is another app', () => {
+  const plugin = require('../plugins/withSystemNative.js') as (
+    config: Record<string, unknown>,
+  ) => {
+    mods: {
+      android: {
+        appBuildGradle: (config: {
+          modResults: { contents: string; language: string };
+          modRequest: Record<string, unknown>;
+        }) => Promise<{ modResults: { contents: string } }>;
+        dangerous: (
+          config: {
+            modResults: unknown;
+            modRequest: { platformProjectRoot: string; projectRoot: string };
+          },
+        ) => Promise<unknown>;
+      };
+    };
+  };
+
+  const GRADLE = [
+    'dependencies {',
+    '    packagingOptions {',
+    '    signingConfigs {',
+    '        debug {',
+    '    buildTypes {',
+    '        debug {',
+    '            signingConfig signingConfigs.debug',
+    '        }',
+    '        release {',
+    '            signingConfig signingConfigs.debug',
+    '            def enableShrinkResources',
+    '        }',
+    '    }',
+    '}',
+  ].join('\n');
+
+  it('has its own id', async () => {
+    const config = plugin({ name: 'The System', slug: 'the-system' });
+    const gradle = await config.mods.android.appBuildGradle({
+      modResults: { language: 'groovy', contents: GRADLE },
+      modRequest: { platformProjectRoot: '/tmp/the-system', projectRoot: '/tmp/the-system' },
+    });
+
+    expect(gradle.modResults.contents).toContain('applicationIdSuffix ".dev"');
+  });
+
+  it('keeps its own id off the release build', async () => {
+    // The suffix is in the debug variant only. The release app keeps the id
+    // the user knows, and the release app is the one that holds the history.
+    const config = plugin({ name: 'The System', slug: 'the-system' });
+    const gradle = await config.mods.android.appBuildGradle({
+      modResults: { language: 'groovy', contents: GRADLE },
+      modRequest: { platformProjectRoot: '/tmp/the-system', projectRoot: '/tmp/the-system' },
+    });
+
+    const contents = gradle.modResults.contents;
+    const buildTypes = contents.slice(contents.indexOf('buildTypes {'));
+    const debugBlock = buildTypes.slice(0, buildTypes.indexOf('release {'));
+    const releaseBlock = buildTypes.slice(buildTypes.indexOf('release {'));
+    expect(debugBlock).toContain('applicationIdSuffix ".dev"');
+    expect(releaseBlock).not.toContain('applicationIdSuffix');
+  });
+
+  it('says which app it is on the phone', async () => {
+    // Two icons with the same name are how the wrong one gets opened, and
+    // the dev build without Metro is an app that sits on the splash screen.
+    const root = mkdtempSync(join(tmpdir(), 'the-system-dev-'));
+    try {
+      const config = plugin({ name: 'The System', slug: 'the-system' });
+      await config.mods.android.dangerous({
+        modResults: null,
+        modRequest: { platformProjectRoot: root, projectRoot: root },
+      });
+
+      const strings = readFileSync(
+        join(root, 'app', 'src', 'debug', 'res', 'values', 'strings.xml'),
+        'utf8',
+      );
+      expect(strings).toContain('The System (dev)');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('is an Expo development build', () => {
+    // The launcher is what makes a dev build a dev build: it opens the
+    // project and serves the JavaScript from the computer.
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
+      dependencies?: Record<string, string>;
+    };
+    expect(pkg.dependencies?.['expo-dev-client']).toBeDefined();
+  });
+});
+
+/**
+ * The build the owner installs.
+ *
+ * The workflow hands out an APK and nothing else — no bundle, no `.aab`.
+ * The default is the release APK: the whole app is inside it and it needs
+ * no computer. The debug APK is the workshop build, and installed on its own
+ * it sits on the splash screen waiting for Metro.
+ */
+describe('rule ten: the build hands out the APK the owner installs', () => {
+  const workflow = readFileSync(join(ROOT, '.github', 'workflows', 'android-apk.yml'), 'utf8');
+
+  it('builds an APK and nothing else', () => {
+    expect(workflow).toContain('assembleRelease');
+    expect(workflow).toContain('assembleDebug');
+    // No app bundle, no iOS build, no cloud build.
+    expect(workflow).not.toContain('bundleRelease');
+    expect(workflow).not.toContain('assembleIos');
+    expect(workflow).not.toContain('eas build');
+  });
+
+  it('defaults to the release APK', () => {
+    expect(workflow).toMatch(/default:\s*release/);
+  });
+
+  it('runs only when it is asked for', () => {
+    expect(workflow).toContain('workflow_dispatch');
+    expect(workflow).not.toMatch(/^\s*push:/m);
+    expect(workflow).not.toMatch(/^\s*pull_request:/m);
   });
 });
 

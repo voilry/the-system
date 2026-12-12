@@ -27,9 +27,25 @@ when someone asks for an APK from the Actions page. The dispatch takes a
 
 | `target` | What it builds | When |
 |---|---|---|
-| `debug` (default) | `assembleDebug` only | The loop for fixing the Kotlin: one Gradle build, not two. |
-| `release` | `assembleRelease` only | The signed APK, without paying for the debug build again. |
-| `both` | Both, and both artifacts | The ship. |
+| `release` (default) | `assembleRelease` only | **The one to install.** The whole app is inside the APK — the JavaScript is bundled and compiled to Hermes bytecode — so it runs on the phone with no computer and no Metro. |
+| `debug` | `assembleDebug` only | The workshop build: it carries **no JavaScript** and loads the code from Metro on the machine while you work. Installed on its own, it sits on the splash screen forever. |
+| `both` | Both, and both artifacts | The two in one run. |
+
+There is no bundle in this workflow: the output is always an APK. No `.aab`,
+no iOS, no EAS, no cloud build.
+
+**The two builds are two apps.** The debug build is `com.thesystem.app.dev`
+and is called "The System (dev)" on the phone; the release build is
+`com.thesystem.app` and is called "The System". They install side by side
+and keep their own data, so a test build never touches the history of the
+app the owner lives in.
+
+**A permission granted to one is not granted to the other.** The overlay and
+the Usage Access grant belong to the app that asks for them, so the
+workshop build has to be given the overlay in the system settings on its
+own. That is the price of the two apps living side by side, and it is the
+right way round: the app the owner lives in keeps the permission it was
+given, and a test build cannot take it away.
 
 The `checks` job runs on every dispatch, whatever the target, so nothing
 reaches Gradle with a type error or a failing engine test.
@@ -51,6 +67,24 @@ runs.
 repository secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`,
 `ANDROID_KEY_PASSWORD`). Without them the release build falls back to the
 debug key so the pipeline always produces something installable.
+
+**The workshop build is another app.** The debug variant carries
+`applicationIdSuffix ".dev"` and names itself "The System (dev)". So the two
+sit on the phone side by side: the workshop build has its own data, its own
+permissions and its own history, and it can never replace the app the owner
+lives in or write over the days that app has lived. The release build keeps
+the id `com.thesystem.app` and the name "The System".
+
+**The workshop build is an Expo development build.** `expo-dev-client` is a
+dependency, so the debug APK carries the launcher and the dev menu and can
+be opened with `npx expo start --dev-client`. Both the launcher and the dev
+menu are stubs in the release variant (`disableInRelease` source sets), so
+nothing of the workshop reaches the shipped APK.
+
+The app's own bridge is in both builds — that is why the native code is
+ours and not a module — and the Kotlin package is the same in both, because
+the suffix changes the id the phone knows the app by, not the package the
+code lives in.
 
 **The release build is arm64 only, and it is not minified.**
 `expo-build-properties` in `app.json` owns both settings:
@@ -85,12 +119,12 @@ special permission that the Android lint checks do not understand.
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | Clean. The script carries `--noUnusedLocals --noUnusedParameters`, so CI and the local machine ask the same question. |
-| Engine | `npm test` | 1569 tests, 79 files, all passing. |
+| Engine | `npm test` | 1576 tests, 79 files, all passing. |
 | Bundle | `npx expo export --platform android` | Bundles, 2270 modules. **Not re-run on the current machine** — a Metro bundle is memory-hungry and this box has four gigabytes; the check belongs on GitHub. |
 | Config | `npx expo-doctor@latest` | 20/20 checks pass. |
 | Native project | `npx expo prebuild --platform android --no-install` | Succeeds and is idempotent; the copied Kotlin matches the sources byte for byte, the manifest parses with one root key, the ProGuard file is the template's own, and the Gradle properties say `arm64-v8a` and `enableMinifyInReleaseBuilds=false`. |
 | CI, TypeScript | GitHub Actions, `checks` job | **Passing** when it last ran. It now runs only on a dispatch. |
-| CI, Gradle | GitHub Actions, `apk` job | **Failing at the manifest**, not at the Kotlin. The reason is known and fixed — see section 3.4. |
+| CI, Gradle | GitHub Actions, `apk` job | **Passing** for `assembleDebug` (2026-12-11) — the Kotlin compiles. The release variant has not been built yet. |
 | On-device | Manual | Not yet run. No APK has ever installed. |
 
 **The background is a Skia canvas and a generated PNG tile.**
@@ -262,7 +296,7 @@ and the next prebuild produces the same native project as the last one.
 
 ---
 
-## 3. The three runs
+## 3. The runs
 
 ### Run 1 — the workflow file was rejected before it started
 
@@ -331,16 +365,60 @@ of asking the plugin about the object the test invented (B-715, B-716). The
 generated manifest was read back after `npx expo prebuild` and parses with
 one root key.
 
-**What this means.** The Kotlin has still never been compiled: the manifest
+**What this means.** The Kotlin had still never been compiled: the manifest
 task runs before it. The next dispatch is the first one that reaches the
 Kotlin.
+
+### Run 5 — the build passed
+
+The manifest fix worked. The `apk` job ran `assembleDebug` to completion on
+2026-12-11: **the Kotlin compiled**. `native/system-native/*.kt` — the Usage
+Access read, the Health Connect read, the overlay, the permissions — has been
+through a real compiler for the first time, and the debug APK was produced.
+
+**What this closes.** The longest-standing unknown of the whole project: the
+bridge was written by hand, checked against the published AndroidX artifacts
+and against the React Native sources in `node_modules`, and never compiled.
+It compiles.
+
+**What it does not close.** The release variant has still never been built, and
+a release variant is a different build: the JavaScript is bundled and compiled
+to Hermes bytecode during the Gradle run, and the signing block is used. The
+release APK is also the one the owner installs — the debug APK carries no
+JavaScript and sits on the splash screen without Metro — so the next dispatch
+is `target: release`.
+
+The Kotlin is not yet *exercised*: a compiler is not a phone. The Health
+Connect flow, the overlay, the exact-alarm permission and the usage digest are
+still unverified on hardware.
+
+### Run 6 — the workshop build became a real development build
+
+The owner installed the debug APK and it sat on the splash screen: the debug
+build carries no JavaScript and was waiting for Metro that was not there.
+The owner asked for an Expo development build instead, and the debug APK
+became one.
+
+**What changed.** `expo-dev-client` is a dependency, so the debug APK
+carries the launcher and the dev menu and is opened with `npx expo start
+--dev-client`. The debug variant also got its own id
+(`com.thesystem.app.dev`) and its own name on the phone ("The System
+(dev)"), so the workshop build can never replace the app the owner lives
+in or write over its history. The workflow's default target moved to
+`release`, which is the APK that is actually installed.
+
+**What it does not change.** The release APK. The launcher and the dev menu
+are stubs in the release variant (`disableInRelease` source sets), so
+nothing of the workshop reaches the shipped build.
 
 ---
 
 ## 4. The open issue
 
 **The Gradle/Kotlin compiler output could not be read from outside the
-account that owns the repository.**
+account that owns the repository.** *(Historical: the build has since passed,
+so nothing is hidden today. The wiring below is what made it possible to see
+the failures that got here.)*
 
 GitHub gates both the job log and the artifact download behind a signed-in
 account. The API is reachable but unauthenticated, and it is rate-limited to
@@ -496,20 +574,15 @@ plain-code day loop all work without the Kotlin.
 
 ## 6. Next steps, in order
 
-1. Dispatch the workflow by hand, with `target: debug`. The manifest is
-   fixed, so this is the first run that reaches the Kotlin: read the
-   compiler error from the job summary, or paste the `build-debug.log`
-   artifact here.
-2. Fix the Kotlin, push, repeat. Expect one or two rounds. Each round is
-   about three minutes with a warm Gradle cache.
-3. When `assembleDebug` passes, dispatch with `target: both`, and confirm
-   the debug APK installs on a real device: `adb install app-debug.apk`, then
-   `adb reverse tcp:8081 tcp:8081` and `npx expo start`. The debug APK carries
-   no JavaScript — it loads it from Metro on the machine — so it needs both
-   commands, and `--dev-client` is not used: `expo-dev-client` is not a
-   dependency of this project, so there is no dev launcher to open. Install
-   the release APK in that run too — the whole app is inside it, it needs no
-   computer, and only a phone can say whether it behaves.
+1. **The Kotlin compiles.** `assembleDebug` passed on GitHub Actions on
+   2026-12-11 — the first run of `native/system-native/*.kt` through a real
+   compiler. The bridge is no longer unverified.
+2. Dispatch the workflow with `target: release` (the default). The release
+   APK is the one to install: the whole app is inside it and it needs no
+   computer. If it fails, the compiler error is in the job summary — read it
+   there, or paste the `build-release.log` artifact here.
+3. `adb install app-release.apk`, open it, and play one full day: the
+   Awakening, the endpoint in Settings, the plan, a quest, Complete Day.
 4. On the device: grant Usage Access, grant Health Connect, allow the
    overlay, then play one full day — awaken, plan, complete, return.
 5. Run the pre-ship checklist (`docs/design.md` §21) on every screen at
@@ -517,6 +590,22 @@ plain-code day loop all work without the Kotlin.
 6. Configure a provider endpoint in Settings, play three days end to end,
    then tune the numbers in `src/engine/budgets.ts`.
 7. Sign and publish the release APK with a real keystore.
+
+**The debug build is the workshop, not the product.** It carries no
+JavaScript: it loads the code from Metro on the machine while you work.
+It is an Expo development build — it carries the launcher and the dev menu —
+so the commands are:
+
+```bash
+adb install app-debug.apk
+adb reverse tcp:8081 tcp:8081    # the phone's localhost:8081 → the machine
+npx expo start --dev-client      # the launcher opens the project
+```
+
+Installed on its own, with no Metro behind it, it sits on the splash screen
+for ever. That is what a workshop build does, not a fault. The release APK
+has everything inside it and needs no computer at all. The two are separate
+apps on the phone: "The System (dev)" and "The System".
 
 ---
 

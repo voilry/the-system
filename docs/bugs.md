@@ -746,6 +746,9 @@ the history survives context loss.*
 | B-730 | domain/lines | The day said the same thing whatever had gone wrong | Fixed |
 | B-731 | engine/world | The world kept every answer the user had ever given | Fixed |
 | B-732 | ai/planner | The snapshot said the time of the machine, not the time of the world | Fixed |
+| B-733 | plugins/withSystemNative | The workshop build was the same app as the one the user lives in | Fixed |
+| B-734 | .github/workflows | The build handed out the workshop APK by default | Fixed |
+| B-735 | docs/build-status | The docs told the owner to run a command that could not work | Fixed |
 
 ---
 
@@ -18086,3 +18089,68 @@ a second clock was read later for the ledger.
 budget.
 
 **Verification.** `tests/tokenBudget.test.ts` and `tests/planner.test.ts`.
+
+## B-733 — The workshop build was the same app as the one the user lives in
+
+**File:** `plugins/withSystemNative.js`
+**Status:** Fixed
+
+**Symptom.** The debug build and the release build shared the application id
+`com.thesystem.app`. Installing one over the other replaced it, and the two
+apps shared one set of data, one set of permissions and one history. A test
+build could write over the days the user had actually lived.
+
+**Root cause.** The id came from `app.json` and the debug variant had no
+suffix. The dev client is a different app from the release app in every way
+that matters on a phone, and nothing said so.
+
+**Fix.** The debug variant carries `applicationIdSuffix ".dev"`, so the
+workshop build is `com.thesystem.app.dev`: its own data, its own
+permissions, its own history. The release build keeps the id the user
+knows. The suffix is written into the `debug` block only, and the name on
+the phone ("The System (dev)") is written into the debug source set only,
+so the release build is not touched by either.
+
+**Verification.** `tests/nativeSource.test.ts` — the suffix is in the debug
+block and not in the release block, and the name is written to
+`app/src/debug/res/values/strings.xml`.
+
+## B-734 — The build handed out the workshop APK by default
+
+**File:** `.github/workflows/android-apk.yml`
+**Status:** Fixed
+
+**Symptom.** The workflow's `target` input defaulted to `debug`. The first
+thing the owner did was install the build that carries no JavaScript: the
+app opened, waited for Metro that was not there, and sat on the splash
+screen for ever.
+
+**Root cause.** The default was chosen when the debug build was the thing
+being debugged. It never changed when the release build became the one the
+owner installs.
+
+**Fix.** The default is `release`, and the options are ordered `release`,
+`debug`, `both` — the first is the one to install. The workflow still
+builds an APK and nothing else: there is no bundle, no `.aab`, no
+`.app`.
+
+**Verification.** `tests/nativeSource.test.ts` reads the workflow and the
+docs for the default; `docs/build-status.md` carries the same table.
+
+## B-735 — The docs told the owner to run a command that could not work
+
+**File:** `docs/build-status.md`
+**Status:** Fixed
+
+**Symptom.** The build status said to run `npx expo start --dev-client`.
+`expo-dev-client` was not a dependency of the project, so the flag asked
+for a dev launcher that did not exist in the APK.
+
+**Root cause.** The command was written for the Expo development build and
+the project had never had one; the build was a plain React Native debug
+build.
+
+**Fix.** The command is `npx expo start`, with `adb reverse tcp:8081
+tcp:8081` before it. `expo-dev-client` is now a dependency, so the debug
+build is a real Expo development build with the launcher, and the flag is
+right for the first time.

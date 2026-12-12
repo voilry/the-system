@@ -6,8 +6,12 @@ name: Android APK
 #
 # The build is manual on purpose: it runs only when it is dispatched from the
 # Actions page, so a push never spends a runner and never leaves a stale APK
-# in the way. The `target` input says which APK to make — `debug` alone is
-# the fast loop for fixing the Kotlin, `both` is the ship.
+# in the way. The `target` input says which APK to make — `release` is the
+# default and is what you install: the whole app is inside it and it needs no
+# computer. `debug` is the workshop build (no JavaScript inside; it loads the
+# code from Metro while you work), and `both` makes the two in one run.
+#
+# There is no bundle here: the output is always an APK.
 
 on:
   workflow_dispatch:
@@ -16,10 +20,10 @@ on:
         description: Which APK to build
         type: choice
         options:
-          - debug
           - release
+          - debug
           - both
-        default: debug
+        default: release
 
 concurrency:
   group: android-apk-${{ github.ref }}

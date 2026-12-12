@@ -132,6 +132,26 @@ const withSystemNative = (config) => {
       );
     }
 
+    // The workshop build gets its own app id.
+    //
+    // The dev build is the Expo development build: it carries the launcher and
+    // the dev menu, and it loads the JavaScript from the computer. It is a
+    // different app from the one the user lives in, so it must not be able to
+    // replace it — and it must not be able to write over the history the
+    // release app has. The suffix gives it its own name ("The System (dev)"),
+    // its own data and its own permissions, so the two sit on the phone side
+    // by side and the release app is never the one being tested.
+    if (!contents.includes('applicationIdSuffix')) {
+      contents = contents.replace(
+        '        debug {\n            signingConfig signingConfigs.debug\n        }',
+        `        debug {
+            signingConfig signingConfigs.debug
+            // The workshop build is another app. docs/build-status.md.
+            applicationIdSuffix ".dev"
+        }`,
+      );
+    }
+
     // Release signing. The keystore is supplied by the CI through Gradle
     // properties. Without them the release build falls back to the debug key
     // so that the pipeline always produces an installable APK.
@@ -200,6 +220,36 @@ const withSystemNative = (config) => {
         if (!file.endsWith('.kt')) continue;
         fs.copyFileSync(path.join(SOURCE_DIR, file), path.join(target, file));
       }
+      return cfg;
+    },
+  ]);
+
+  /**
+   * The workshop build names itself.
+   *
+   * The dev build is another app — it has its own id, its own data and its
+   * own permissions — so it has to say so on the phone. Two icons with the
+   * same name are how the wrong one gets opened, and the dev build without
+   * Metro is an app that sits on the splash screen.
+   *
+   * The name lives in the debug source set, so the release build is not
+   * touched by it at all.
+   */
+  config = withDangerousMod(config, [
+    'android',
+    (cfg) => {
+      const dir = path.join(cfg.modRequest.platformProjectRoot, 'app', 'src', 'debug', 'res', 'values');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'strings.xml'),
+        [
+          '<resources>',
+          '  <string name="app_name">The System (dev)</string>',
+          '</resources>',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
       return cfg;
     },
   ]);
